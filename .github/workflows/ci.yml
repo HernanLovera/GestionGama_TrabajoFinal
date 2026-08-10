@@ -1,0 +1,67 @@
+name: CI
+
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+    branches: [main, develop]
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: gestion_gama_test
+          POSTGRES_USER: gama_user
+          POSTGRES_PASSWORD: gama_pass
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+
+      - name: Install dependencies
+        run: |
+          pip install -r requirements.txt
+          pip install -r requirements-dev.txt
+
+      - name: Lint (Ruff + Black check)
+        run: |
+          ruff check .
+          black --check .
+
+      - name: Run tests with coverage
+        env:
+          DB_NAME: gestion_gama_test
+          DB_USER: gama_user
+          DB_PASSWORD: gama_pass
+          DB_HOST: localhost
+          DB_PORT: 5432
+          SECRET_KEY: test-secret-key
+          MERCADOPAGO_ACCESS_TOKEN: test-token
+          WHATSAPP_API_TOKEN: test-token
+          EMAIL_HOST: localhost
+          EMAIL_HOST_USER: test@test.com
+          EMAIL_HOST_PASSWORD: test
+          EMAIL_PORT: 587
+        run: |
+          pytest --cov=apps --cov-report=xml --cov-fail-under=80
+
+      - name: Upload coverage report
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-report
+          path: coverage.xml
