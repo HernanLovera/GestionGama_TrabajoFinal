@@ -16,8 +16,18 @@ Including another URLconf
 """
 
 from django.contrib import admin
-from django.urls import path
+from django.urls import include, path
+from django.views.generic import RedirectView
 
 urlpatterns = [
     path("admin/", admin.site.urls),
+    # La raíz del sitio redirige al login, de modo que al entrar a
+    # http://127.0.0.1:8000/ aparezca directamente esa pantalla.
+    #
+    # Se usa una redirección en lugar de apuntar la raíz a la vista del login
+    # porque más adelante, cuando exista la pantalla principal, esta ruta va a
+    # decidir a dónde mandar al usuario según si tiene sesión activa o no.
+    path("", RedirectView.as_view(pattern_name="usuarios:login"), name="inicio"),
+    # Rutas del módulo de usuarios, sin prefijo: el login queda en /login/
+    path("", include("apps.usuarios.urls")),
 ]

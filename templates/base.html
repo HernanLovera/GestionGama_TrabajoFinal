@@ -1,0 +1,99 @@
+{% load static django_htmx %}
+<!DOCTYPE html>
+{% comment %}
+  El atributo data-tema en <html> es el que controla todo el sistema de temas.
+  Al vivir en el elemento raíz, un solo cambio afecta simultáneamente al fondo
+  global y a todas las pantallas, sin necesidad de coordinarlos entre sí.
+{% endcomment %}
+<html lang="es" data-tema="oscuro">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{% block title %}Gestión Gama{% endblock %}</title>
+
+    {% comment %}
+      El orden de las hojas de estilo importa:
+
+      1. temas.css define las variables de color. Debe ir primero porque todas
+         las demás hojas dependen de sus valores.
+      2. base.css define la estructura y tipografía general.
+      3. fondo.css define el fondo animado global.
+      4. extra_css permite a cada pantalla cargar su propia hoja.
+    {% endcomment %}
+    <link rel="stylesheet" href="{% static 'css/temas.css' %}">
+    <link rel="stylesheet" href="{% static 'css/base.css' %}">
+    <link rel="stylesheet" href="{% static 'css/fondo.css' %}">
+
+    {% block extra_css %}{% endblock %}
+</head>
+<body>
+
+    {% comment %}
+      FONDO GLOBAL
+
+      Va como primer elemento del body, antes de cualquier contenido. No es
+      estrictamente necesario por su posición en el HTML (el z-index negativo
+      ya lo manda al fondo), pero declararlo primero deja explícito que es la
+      capa base sobre la que se dibuja todo lo demás.
+
+      Es un div vacío a propósito: su única función es pintar el patrón. No
+      contiene ni debe contener contenido, porque pointer-events: none haría
+      que cualquier elemento interactivo dentro de él quedara inutilizable.
+
+      Se declara una sola vez acá y todas las pantallas que extiendan este
+      template lo heredan automáticamente.
+    {% endcomment %}
+    <div class="fondo-global" aria-hidden="true"></div>
+
+    {% comment %}
+      Barra de navegación.
+
+      Solo se renderiza si hay un usuario autenticado, lo que resuelve dos
+      cosas de una: en el login (donde el usuario es anónimo) no aparece, y en
+      el resto del sistema sí.
+
+      Las opciones exclusivas del gerente se filtran con user.rol, de modo que
+      las restricciones de acceso del RF-19 se reflejan en la interfaz sin
+      repetir la condición en cada pantalla. Importante: esto oculta los
+      enlaces, no protege las vistas — cada vista debe validar los permisos
+      del lado del servidor de todas formas.
+
+      Queda comentada hasta que existan las URLs de esos módulos; descomentar
+      a medida que se vayan implementando.
+    {% endcomment %}
+    {% comment %}
+    {% if user.is_authenticated %}
+        <nav class="nav-principal">
+            <a href="#">Inventario</a>
+            <a href="#">Ventas</a>
+            <a href="#">Pedidos</a>
+            {% if user.rol == "gerente" %}
+                <a href="#">Proveedores</a>
+                <a href="#">Informes</a>
+                <a href="#">Auditoría</a>
+                <a href="#">Usuarios</a>
+            {% endif %}
+            <span class="nav-usuario">{{ user.get_full_name|default:user.email }}</span>
+            <button type="button" onclick="alternarTema()">Cambiar tema</button>
+            <a href="#">Cerrar sesión</a>
+        </nav>
+    {% endif %}
+    {% endcomment %}
+
+    {# Contenido propio de cada pantalla #}
+    {% block content %}{% endblock %}
+
+    {% comment %}
+      HTMX se carga al final del body y no en el head: así el navegador muestra
+      el HTML primero y procesa el script después, dando una carga inicial
+      percibida más rápida. HTMX escanea el DOM al terminar de cargar, así que
+      igual detecta todos los atributos hx-* de la página.
+    {% endcomment %}
+    <script src="{% static 'js/htmx.min.js' %}" defer></script>
+
+    {# Script de django-htmx: mejora el reporte de errores en desarrollo #}
+    {% django_htmx_script %}
+
+    {% block extra_js %}{% endblock %}
+</body>
+</html>

@@ -1,0 +1,182 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% comment %}
+  Pantalla de login — Gestión Gama
+  Diseño original: Uiverse.io by santhosh_2608 (adaptado de React a Django)
+
+  Estado actual: SOLO VISUAL. El formulario todavía no envía datos ni valida
+  nada. En el Paso 3 se le agregan: method="post", el token CSRF, la acción
+  de la vista y el renderizado real de errores.
+
+  Los comentarios usan {% templatetag openblock %} comment {% templatetag closeblock %}
+  porque los de la forma {# ... #} solo funcionan en UNA línea: si abarcan
+  varias, Django los imprime como texto visible en la página.
+{% endcomment %}
+
+{% block title %}Iniciar sesión — Gestión Gama{% endblock %}
+
+{% block extra_css %}
+    <link rel="stylesheet" href="{% static 'css/login.css' %}">
+{% endblock %}
+
+{% block content %}
+<div class="login-pantalla">
+
+    {% comment %}
+      Botón temporal para alternar entre tema oscuro y claro, útil para
+      verificar visualmente ambos temas durante el desarrollo.
+
+      Cuando se implemente el RNF-10 de forma definitiva, este control se mueve
+      a la barra de navegación global y la preferencia se guarda en el perfil
+      del usuario en base de datos — no en el navegador — porque el equipo del
+      local es compartido entre el gerente y el empleado.
+    {% endcomment %}
+    <button type="button" class="toggle-tema" onclick="alternarTema()">
+        Cambiar tema
+    </button>
+
+    <div class="login-card">
+        <div class="login-contenido">
+
+            {# Encabezado: icono + nombre del sistema #}
+            <div class="login-encabezado">
+                <svg class="icono-titulo" viewBox="0 0 24 24" fill="none"
+                     stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+                    <path d="M3 7v10a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-6l-2-2H5a2 2 0 00-2 2z"></path>
+                </svg>
+                <p class="titulo">Gama</p>
+            </div>
+
+            <form class="login-form">
+
+                {% comment %}
+                  Campo de correo electrónico.
+
+                  - name="email" es el nombre que va a leer la vista en el Paso 3.
+                    Debe coincidir con el USERNAME_FIELD del modelo Usuario, que
+                    es "email" y no "username" (ver Paso 6 del setup).
+                  - type="email" hace que el navegador valide el formato básico y,
+                    en celulares, muestre el teclado con la arroba.
+                  - autocomplete permite al navegador ofrecer credenciales
+                    guardadas.
+                  - required evita el envío con el campo vacío. Es una validación
+                    del navegador, no de seguridad: la vista debe validar igual
+                    del lado del servidor.
+                {% endcomment %}
+                <div class="login-campo">
+                    <div class="icono-caja">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                             stroke-width="1.5" aria-hidden="true">
+                            <path d="M20 21v-2a4 4 0 00-4-4H8a4 4 0 00-4 4v2"></path>
+                            <circle cx="12" cy="7" r="4"></circle>
+                        </svg>
+                    </div>
+                    <div class="campo-contenido">
+                        <label for="id_email">Correo electrónico</label>
+                        <input type="email"
+                               name="email"
+                               id="id_email"
+                               placeholder="nombre@correo.com"
+                               autocomplete="email"
+                               required>
+                    </div>
+                </div>
+
+                {# Campo de contraseña #}
+                <div class="login-campo">
+                    <div class="icono-caja">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                             stroke-width="1.5" aria-hidden="true">
+                            <rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect>
+                            <path d="M7 11V7a5 5 0 0110 0v4"></path>
+                        </svg>
+                    </div>
+                    <div class="campo-contenido">
+                        <label for="id_password">Contraseña</label>
+                        <input type="password"
+                               name="password"
+                               id="id_password"
+                               placeholder="Ingrese su contraseña"
+                               autocomplete="current-password"
+                               required>
+                    </div>
+                </div>
+
+                {% comment %}
+                  Espacio para los mensajes de error.
+                  La vista del Paso 3 va a pasar la variable "error" con el
+                  mensaje correspondiente: credenciales inválidas (CU-24) o
+                  cuenta pendiente de aprobación del gerente (RF-18).
+                {% endcomment %}
+                {% if error %}
+                    <div class="login-error">{{ error }}</div>
+                {% endif %}
+
+                <button class="login-btn" type="submit">
+                    <span>Ingresar</span>
+                    <span class="flecha" aria-hidden="true">&rarr;</span>
+                </button>
+            </form>
+
+            <div class="login-separador">
+                <div class="linea"></div>
+                <p class="texto">O continuar con</p>
+                <div class="linea"></div>
+            </div>
+
+            {% comment %}
+              Ingreso con Google.
+
+              El diseño original ofrecía tres proveedores (Google, GitHub y X).
+              Se quitaron GitHub y X porque el RF-17 define únicamente correo
+              electrónico y cuenta de Google como métodos de acceso, y ofrecer
+              proveedores que el sistema no implementa generaría botones muertos.
+
+              Es un <button type="button"> y no un enlace porque todavía no
+              existe la URL de allauth. En el Paso 3 (o cuando se instale
+              django-allauth para CU-23/CU-24) pasa a ser:
+                  <a class="login-proveedor" href="{% templatetag openblock %} provider_login_url 'google' {% templatetag closeblock %}">
+            {% endcomment %}
+            <button type="button" class="login-proveedor" aria-label="Ingresar con Google">
+                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" aria-hidden="true">
+                    <path d="M16.318 13.714v5.484h9.078c-0.37 2.354-2.745 6.901-9.078 6.901-5.458 0-9.917-4.521-9.917-10.099s4.458-10.099 9.917-10.099c3.109 0 5.193 1.318 6.38 2.464l4.339-4.182c-2.786-2.599-6.396-4.182-10.719-4.182-8.844 0-16 7.151-16 16s7.156 16 16 16c9.234 0 15.365-6.49 15.365-15.635 0-1.052-0.115-1.854-0.255-2.651z"></path>
+                </svg>
+                <span>Google</span>
+            </button>
+
+            {% comment %}
+              Enlace al registro. Corresponde al CU-23 (Registrarse), donde el
+              usuario crea su cuenta y queda en estado "Pendiente de aprobación"
+              hasta que el gerente la confirme mediante el CU-18.
+
+              El href queda en "#" hasta que exista la vista de registro.
+            {% endcomment %}
+            <p class="login-pie">
+                ¿No tenés una cuenta? <a href="#">Registrate</a>
+            </p>
+
+        </div>
+    </div>
+</div>
+
+<script>
+    /**
+     * Alterna el tema visual del sistema entre oscuro y claro.
+     *
+     * El tema se controla con el atributo data-tema del elemento <html>, que
+     * temas.css lee para decidir qué juego de variables de color aplicar.
+     * Como el atributo vive en <html>, el cambio afecta simultáneamente a la
+     * pantalla y al fondo global, sin necesidad de coordinarlos.
+     *
+     * El tema NO se persiste: al recargar vuelve al valor por defecto. Eso es
+     * intencional en esta etapa — la persistencia corresponde al RNF-10 y debe
+     * guardarse en el perfil del usuario en base de datos.
+     */
+    function alternarTema() {
+        const html = document.documentElement;
+        const temaActual = html.getAttribute("data-tema") || "oscuro";
+        html.setAttribute("data-tema", temaActual === "oscuro" ? "claro" : "oscuro");
+    }
+</script>
+{% endblock %}
