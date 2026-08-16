@@ -79,6 +79,26 @@
     --fondo-vineta: #000000;
     --fondo-grilla-primaria: rgba(3, 233, 244, 0.1);
     --fondo-grilla-secundaria: rgba(217, 3, 244, 0.05);
+
+    /* ---- Sidebar ---- */
+    --sidebar-ancho: 230px;
+    --sidebar-ancho-min: 62px;
+
+    /* ---- Acciones de tabla ---- */
+    --accion-editar: #4a9eff;
+    --accion-editar-borde: rgba(74, 158, 255, 0.45);
+    --accion-editar-fondo: rgba(74, 158, 255, 0.12);
+    --accion-eliminar: #ff5c5c;
+    --accion-eliminar-borde: rgba(255, 92, 92, 0.45);
+    --accion-eliminar-fondo: rgba(255, 92, 92, 0.12);
+
+    /* ---- Acciones de tabla ---- */
+    --accion-editar: #4a9eff;
+    --accion-editar-borde: rgba(74, 158, 255, 0.45);
+    --accion-editar-fondo: rgba(74, 158, 255, 0.12);
+    --accion-eliminar: #ff5c5c;
+    --accion-eliminar-borde: rgba(255, 92, 92, 0.45);
+    --accion-eliminar-fondo: rgba(255, 92, 92, 0.12);
 }
 
 /* ---------------------------------------------------------------------------
@@ -138,6 +158,22 @@
     --fondo-vineta: rgba(0, 0, 0, 0.12);
     --fondo-grilla-primaria: rgba(3, 140, 150, 0.16);
     --fondo-grilla-secundaria: rgba(150, 3, 170, 0.07);
+
+    /* ---- Acciones de tabla ---- */
+    --accion-editar: #1d6fd0;
+    --accion-editar-borde: rgba(29, 111, 208, 0.45);
+    --accion-editar-fondo: rgba(29, 111, 208, 0.1);
+    --accion-eliminar: #c22c2c;
+    --accion-eliminar-borde: rgba(194, 44, 44, 0.45);
+    --accion-eliminar-fondo: rgba(194, 44, 44, 0.1);
+
+    /* ---- Acciones de tabla ---- */
+    --accion-editar: #1d6fd0;
+    --accion-editar-borde: rgba(29, 111, 208, 0.45);
+    --accion-editar-fondo: rgba(29, 111, 208, 0.1);
+    --accion-eliminar: #c22c2c;
+    --accion-eliminar-borde: rgba(194, 44, 44, 0.45);
+    --accion-eliminar-fondo: rgba(194, 44, 44, 0.1);
 }
 
 /* ---------------------------------------------------------------------------

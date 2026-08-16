@@ -1,0 +1,256 @@
+{% comment %}
+  SIDEBAR GLOBAL — Gestión Gama
+  ----------------------------------------------------------------------------
+  Barra de navegación lateral compartida por las 9 pantallas principales de
+  gestión. Se incluye desde base.html con:
+
+      {% templatetag openblock %} include "partials/sidebar.html" {% templatetag closeblock %}
+
+  Se creó como partial y no dentro de base.html directamente para que, más
+  adelante, se pueda condicionar su aparición: las subpantallas que no deban
+  mostrarla simplemente no la incluirán.
+
+  VISIBILIDAD POR ROL
+  Las opciones exclusivas del gerente se filtran con user.rol, de modo que las
+  restricciones del RF-19 se reflejan en la interfaz. Importante: esto oculta
+  los enlaces, NO protege las vistas. Cada vista debe validar los permisos del
+  lado del servidor de todas formas, porque un empleado podría escribir la URL
+  a mano.
+
+  URLS
+  Los href quedan en "#" hasta que existan las apps y sus urls.py. A medida que
+  se implemente cada módulo se reemplazan por:
+      href="{% templatetag openblock %} url 'inventario:listar' {% templatetag closeblock %}"
+{% endcomment %}
+
+<aside class="sidebar" aria-label="Navegación principal">
+
+    {# Encabezado: marca del sistema + botón de despliegue #}
+    <div class="sidebar-encabezado">
+
+        <div class="sidebar-marca">
+            <svg class="icono-titulo" viewBox="0 0 24 24" fill="none"
+                 stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+                <path d="M3 7v10a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-6l-2-2H5a2 2 0 00-2 2z"></path>
+            </svg>
+            <p class="titulo">Gama</p>
+        </div>
+
+        {% comment %}
+          Botón hamburguesa.
+          Las tres barras son elementos <span> reales y no un icono SVG, para
+          poder animarlas: al colapsar, la del medio se acorta al 60%, dando
+          una señal visual del estado sin necesidad de cambiar de icono.
+          Los span son decorativos, por eso van con aria-hidden.
+        {% endcomment %}
+        <button type="button" class="sidebar-hamburguesa" onclick="alternarSidebar()"
+                aria-label="Contraer o expandir el menú lateral"
+                aria-expanded="true" aria-controls="sidebar-nav">
+            <span aria-hidden="true"></span>
+            <span aria-hidden="true"></span>
+            <span aria-hidden="true"></span>
+        </button>
+
+    </div>
+
+    <nav class="sidebar-nav" id="sidebar-nav">
+
+        {% comment %}
+          GRUPO 1 — OPERACIÓN DIARIA
+          Pantallas que el empleado usa de forma habitual durante la jornada.
+          Accesibles para ambos roles según el RF-19.
+
+          El atributo data-etiqueta alimenta el tooltip que aparece cuando la
+          sidebar está colapsada (ver sidebar.css).
+
+          La clase "activo" marca la pantalla actual. Cuando existan las URLs se
+          resolverá comparando request.resolver_match.app_name en lugar de
+          escribirla a mano.
+        {% endcomment %}
+        <span class="sidebar-grupo">Operación</span>
+
+        <a href="{% url 'inventario:inventario' %}" class="sidebar-item {% if request.resolver_match.app_name == 'inventario' %}activo{% endif %}" data-etiqueta="Inventario">
+            <span class="icono-caja">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                     stroke-width="1.5" aria-hidden="true">
+                    <path d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4"></path>
+                </svg>
+            </span>
+            <span class="etiqueta">Inventario</span>
+        </a>
+
+        <a href="#" class="sidebar-item {% if request.resolver_match.app_name == 'ventas' %}activo{% endif %}" data-etiqueta="Ventas">
+            <span class="icono-caja">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                     stroke-width="1.5" aria-hidden="true">
+                    <circle cx="9" cy="21" r="1"></circle>
+                    <circle cx="20" cy="21" r="1"></circle>
+                    <path d="M1 1h4l2.68 13.39a2 2 0 002 1.61h9.72a2 2 0 002-1.61L23 6H6"></path>
+                </svg>
+            </span>
+            <span class="etiqueta">Ventas</span>
+        </a>
+
+        <a href="#" class="sidebar-item {% if request.resolver_match.app_name == 'pedidos' %}activo{% endif %}" data-etiqueta="Pedidos">
+            <span class="icono-caja">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                     stroke-width="1.5" aria-hidden="true">
+                    <path d="M16 16h6M19 13v6"></path>
+                    <path d="M21 10V8a2 2 0 00-1-1.73l-7-4a2 2 0 00-2 0l-7 4A2 2 0 003 8v8a2 2 0 001 1.73l7 4a2 2 0 002 0l1-.57"></path>
+                    <path d="M3.27 6.96L12 12.01l8.73-5.05"></path>
+                </svg>
+            </span>
+            <span class="etiqueta">Pedidos</span>
+        </a>
+
+        <a href="#" class="sidebar-item {% if request.resolver_match.app_name == 'clientes' %}activo{% endif %}" data-etiqueta="Clientes">
+            <span class="icono-caja">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                     stroke-width="1.5" aria-hidden="true">
+                    <path d="M17 21v-2a4 4 0 00-4-4H5a4 4 0 00-4 4v2"></path>
+                    <circle cx="9" cy="7" r="4"></circle>
+                    <path d="M23 21v-2a4 4 0 00-3-3.87M16 3.13a4 4 0 010 7.75"></path>
+                </svg>
+            </span>
+            <span class="etiqueta">Clientes</span>
+        </a>
+
+        <a href="#" class="sidebar-item {% if request.resolver_match.app_name == 'descuentos' %}activo{% endif %}" data-etiqueta="Descuentos">
+            <span class="icono-caja">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                     stroke-width="1.5" aria-hidden="true">
+                    <line x1="19" y1="5" x2="5" y2="19"></line>
+                    <circle cx="6.5" cy="6.5" r="2.5"></circle>
+                    <circle cx="17.5" cy="17.5" r="2.5"></circle>
+                </svg>
+            </span>
+            <span class="etiqueta">Descuentos</span>
+        </a>
+
+        {% comment %}
+          GRUPO 2 — ADMINISTRACIÓN
+          Pantallas restringidas al rol Gerente según el RF-19. El empleado no
+          debe ver siquiera los enlaces.
+
+          En esta maqueta el bloque {% templatetag openblock %} if {% templatetag closeblock %}
+          está comentado para poder previsualizar todas las opciones. Al
+          integrar, descomentarlo.
+        {% endcomment %}
+        <span class="sidebar-grupo">Administración</span>
+
+        {# {% if user.rol == "gerente" %} #}
+
+        <a href="#" class="sidebar-item {% if request.resolver_match.app_name == 'proveedores' %}activo{% endif %}" data-etiqueta="Proveedores">
+            <span class="icono-caja">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                     stroke-width="1.5" aria-hidden="true">
+                    <rect x="1" y="3" width="15" height="13"></rect>
+                    <path d="M16 8h4l3 3v5h-7V8z"></path>
+                    <circle cx="5.5" cy="18.5" r="2.5"></circle>
+                    <circle cx="18.5" cy="18.5" r="2.5"></circle>
+                </svg>
+            </span>
+            <span class="etiqueta">Proveedores</span>
+        </a>
+
+        <a href="#" class="sidebar-item {% if request.resolver_match.app_name == 'informes' %}activo{% endif %}" data-etiqueta="Informes de venta">
+            <span class="icono-caja">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                     stroke-width="1.5" aria-hidden="true">
+                    <line x1="18" y1="20" x2="18" y2="10"></line>
+                    <line x1="12" y1="20" x2="12" y2="4"></line>
+                    <line x1="6" y1="20" x2="6" y2="14"></line>
+                </svg>
+            </span>
+            <span class="etiqueta">Informes</span>
+        </a>
+
+        <a href="#" class="sidebar-item {% if request.resolver_match.app_name == 'auditoria' %}activo{% endif %}" data-etiqueta="Auditoría">
+            <span class="icono-caja">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                     stroke-width="1.5" aria-hidden="true">
+                    <path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"></path>
+                    <path d="M14 2v6h6M16 13H8M16 17H8M10 9H8"></path>
+                </svg>
+            </span>
+            <span class="etiqueta">Auditoría</span>
+        </a>
+
+        <a href="#" class="sidebar-item {% if request.resolver_match.app_name == 'usuarios' %}activo{% endif %}" data-etiqueta="Usuarios">
+            <span class="icono-caja">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                     stroke-width="1.5" aria-hidden="true">
+                    <path d="M16 21v-2a4 4 0 00-4-4H6a4 4 0 00-4 4v2"></path>
+                    <circle cx="9" cy="7" r="4"></circle>
+                    <path d="M22 11l-3 3-1.5-1.5"></path>
+                </svg>
+            </span>
+            <span class="etiqueta">Usuarios</span>
+        </a>
+
+        {# {% endif %} #}
+
+    </nav>
+
+    {# Pie: datos del usuario, cambio de tema y cierre de sesión #}
+    <div class="sidebar-pie">
+
+        {% comment %}
+          Avatar con la inicial del usuario.
+          En la integración real:
+              {% templatetag openvariable %} user.first_name.0|upper {% templatetag closevariable %}
+              {% templatetag openvariable %} user.get_full_name|default:user.email {% templatetag closevariable %}
+              {% templatetag openvariable %} user.get_rol_display {% templatetag closevariable %}
+        {% endcomment %}
+        <div class="sidebar-usuario">
+            <span class="avatar">G</span>
+            <div class="datos">
+                <p class="nombre">Gama Admin</p>
+                <p class="rol">Gerente</p>
+            </div>
+        </div>
+
+        <button type="button" class="sidebar-accion" onclick="alternarTema()">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                 stroke-width="1.5" aria-hidden="true">
+                <path d="M21 12.79A9 9 0 1111.21 3 7 7 0 0021 12.79z"></path>
+            </svg>
+            <span class="etiqueta">Cambiar tema</span>
+        </button>
+
+        <a href="#" class="sidebar-accion">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                 stroke-width="1.5" aria-hidden="true">
+                <path d="M9 21H5a2 2 0 01-2-2V5a2 2 0 012-2h4"></path>
+                <path d="M16 17l5-5-5-5M21 12H9"></path>
+            </svg>
+            <span class="etiqueta">Cerrar sesión</span>
+        </a>
+
+    </div>
+</aside>
+
+<script>
+    /**
+     * Alterna la sidebar entre expandida y colapsada.
+     *
+     * El estado se guarda como una clase en el <body>, que el CSS lee para
+     * ajustar simultáneamente el ancho de la sidebar, el margen del contenido
+     * y la animación del botón hamburguesa.
+     *
+     * También actualiza aria-expanded, para que los lectores de pantalla
+     * anuncien correctamente el estado del menú.
+     *
+     * El estado NO se persiste: al recargar vuelve a expandida. Igual que con
+     * el tema, la persistencia corresponde al perfil del usuario en base de
+     * datos y no al navegador, porque el equipo del local es compartido entre
+     * el gerente y el empleado (RNF-10).
+     */
+    function alternarSidebar() {
+        const colapsada = document.body.classList.toggle("sidebar-colapsada");
+        const boton = document.querySelector(".sidebar-hamburguesa");
+        if (boton) {
+            boton.setAttribute("aria-expanded", colapsada ? "false" : "true");
+        }
+    }
+</script>

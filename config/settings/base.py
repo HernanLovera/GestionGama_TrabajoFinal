@@ -41,6 +41,7 @@ INSTALLED_APPS = [
     "django.contrib.staticfiles",
     "django_htmx",
     "apps.usuarios",
+    "apps.inventario",
 ]
 
 AUTH_USER_MODEL = "usuarios.Usuario"
@@ -147,4 +148,4 @@ LOGIN_URL = "usuarios:login"
 # URL a la que se redirige después de un login exitoso.
 # Por ahora apunta al propio login porque la pantalla principal no existe;
 # se actualiza en el Paso 3.
-LOGIN_REDIRECT_URL = "usuarios:login"
+LOGIN_REDIRECT_URL = "inventario:inventario"

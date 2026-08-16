@@ -30,4 +30,5 @@ urlpatterns = [
     path("", RedirectView.as_view(pattern_name="usuarios:login"), name="inicio"),
     # Rutas del módulo de usuarios, sin prefijo: el login queda en /login/
     path("", include("apps.usuarios.urls")),
+    path("inventario/", include("apps.inventario.urls")),
 ]

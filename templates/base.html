@@ -23,6 +23,7 @@
     <link rel="stylesheet" href="{% static 'css/temas.css' %}">
     <link rel="stylesheet" href="{% static 'css/base.css' %}">
     <link rel="stylesheet" href="{% static 'css/fondo.css' %}">
+    <link rel="stylesheet" href="{% static 'css/sidebar.css' %}">
 
     {% block extra_css %}{% endblock %}
 </head>
@@ -46,54 +47,18 @@
     <div class="fondo-global" aria-hidden="true"></div>
 
     {% comment %}
-      Barra de navegación.
-
-      Solo se renderiza si hay un usuario autenticado, lo que resuelve dos
-      cosas de una: en el login (donde el usuario es anónimo) no aparece, y en
-      el resto del sistema sí.
-
-      Las opciones exclusivas del gerente se filtran con user.rol, de modo que
-      las restricciones de acceso del RF-19 se reflejan en la interfaz sin
-      repetir la condición en cada pantalla. Importante: esto oculta los
-      enlaces, no protege las vistas — cada vista debe validar los permisos
-      del lado del servidor de todas formas.
-
-      Queda comentada hasta que existan las URLs de esos módulos; descomentar
-      a medida que se vayan implementando.
+      La sidebar no viene por defecto: cada pantalla que la necesite la activa
+      sobreescribiendo estos dos bloques. Así el login queda sin sidebar sin
+      tener que hacer nada, y las pantallas de gestión la piden explícitamente.
     {% endcomment %}
-    {% comment %}
-    {% if user.is_authenticated %}
-        <nav class="nav-principal">
-            <a href="#">Inventario</a>
-            <a href="#">Ventas</a>
-            <a href="#">Pedidos</a>
-            {% if user.rol == "gerente" %}
-                <a href="#">Proveedores</a>
-                <a href="#">Informes</a>
-                <a href="#">Auditoría</a>
-                <a href="#">Usuarios</a>
-            {% endif %}
-            <span class="nav-usuario">{{ user.get_full_name|default:user.email }}</span>
-            <button type="button" onclick="alternarTema()">Cambiar tema</button>
-            <a href="#">Cerrar sesión</a>
-        </nav>
-    {% endif %}
-    {% endcomment %}
+    {% block sidebar %}{% endblock %}
 
-    {# Contenido propio de cada pantalla #}
-    {% block content %}{% endblock %}
+    <div class="{% block clase_layout %}{% endblock %}">
+        {% block content %}{% endblock %}
+    </div>
 
-    {% comment %}
-      HTMX se carga al final del body y no en el head: así el navegador muestra
-      el HTML primero y procesa el script después, dando una carga inicial
-      percibida más rápida. HTMX escanea el DOM al terminar de cargar, así que
-      igual detecta todos los atributos hx-* de la página.
-    {% endcomment %}
     <script src="{% static 'js/htmx.min.js' %}" defer></script>
-
-    {# Script de django-htmx: mejora el reporte de errores en desarrollo #}
     {% django_htmx_script %}
-
     {% block extra_js %}{% endblock %}
 </body>
 </html>

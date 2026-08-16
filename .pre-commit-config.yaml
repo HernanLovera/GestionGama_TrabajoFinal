@@ -15,3 +15,6 @@ repos:
       - id: bandit
         args: ["-r", "apps"]
         exclude: ^apps/.*/tests/
+        # Sin esto, pre-commit pasa los archivos modificados ADEMÁS del -r apps,
+        # y bandit termina escaneando el mismo código dos veces.
+        pass_filenames: false
