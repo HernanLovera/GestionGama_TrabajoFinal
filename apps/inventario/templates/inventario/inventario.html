@@ -8,9 +8,9 @@
   inventario) y da acceso a las subpantallas de alta (CU-01, CU-04),
   modificacion (CU-02, CU-05), baja (CU-03, CU-06) y fraccionamiento (CU-10).
 
-  Los productos llegan desde la vista en la variable "productos", ya filtrados
-  y paginados. Los filtros viajan por GET dentro de un unico formulario, de modo
-  que el estado de la busqueda queda reflejado en la URL.
+  La lista mezcla productos empaquetados y fraccionados. Ambos comparten los
+  campos heredados de ProductoBase, y se distinguen por el atributo
+  es_fraccionado, que cada modelo define como constante de clase.
 {% endcomment %}
 
 {% block title %}Inventario - Gestion Gama{% endblock %}
@@ -86,10 +86,10 @@
 
                     <a href="#" class="btn btn-secundario btn-chico">
                         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                             stroke-width="1.5" aria-hidden="true">
-                            <path d="M11 4H4a2 2 0 00-2 2v14a2 2 0 002 2h14a2 2 0 002-2v-7"></path>
-                            <path d="M18.5 2.5a2.12 2.12 0 013 3L12 15l-4 1 1-4 9.5-9.5z"></path>
-                        </svg>
+                                 stroke-width="1.5" aria-hidden="true">
+                                <path d="M11 4H4a2 2 0 00-2 2v14a2 2 0 002 2h14a2 2 0 002-2v-7"></path>
+                                <path d="M18.5 2.5a2.12 2.12 0 013 3L12 15l-4 1 1-4 9.5-9.5z"></path>
+                            </svg>
                         Modificar
                     </a>
                 </div>
@@ -183,8 +183,7 @@
               Grilla con los filtros por atributo.
 
               Las opciones se generan a partir de los valores que realmente
-              existen en el inventario, para no ofrecer filtros que devolverian
-              cero resultados. Las de estado salen del propio modelo.
+              existen en el inventario, combinando los de ambos modelos.
             {% endcomment %}
             <div class="filtros-derecha">
 
@@ -274,12 +273,23 @@
                   de una celda, porque necesita ocupar todo el ancho de la tabla
                   (colspan), algo imposible desde dentro de una sola columna.
 
-                  El pk del producto identifica ambas filas entre si.
+                  El identificador de las filas combina tipo y pk: como la lista
+                  mezcla dos modelos con numeracion independiente, un producto
+                  empaquetado y uno fraccionado pueden tener el mismo pk, lo que
+                  haria que el despliegue abriera la fila equivocada.
                 {% endcomment %}
                 {% for producto in productos %}
 
-                <tr class="fila-producto" data-producto="{{ producto.pk }}"
-                    onclick="alternarDetalle('{{ producto.pk }}')">
+                {% comment %}
+                El identificador combina tipo y clave primaria. Se arma directamente en el
+                atributo en lugar de precalcularlo con filtros encadenados: el filtro "add"
+                intenta primero una suma numérica y solo concatena si esta falla, lo que da
+                resultados impredecibles al mezclar texto con un entero.
+                {% endcomment %}
+                {% with fid=producto.tipo_display|lower|stringformat:"s" %}
+
+                <tr class="fila-producto" data-producto="{{ fid }}-{{ producto.pk }}"
+                    onclick="alternarDetalle('{{ fid }}-{{ producto.pk }}')">
                     <td class="col-nombre">
                         <span class="nombre-contenido">
                             <span class="flecha-expandir" aria-hidden="true">
@@ -292,17 +302,33 @@
                         </span>
                     </td>
                     <td class="col-codigo">{{ producto.codigo }}</td>
-                    <td><span class="tag tag-empaquetado">Empaquetado</span></td>
+
+                    {# El tipo se resuelve con el discriminador del modelo #}
+                    <td>
+                        {% if producto.es_fraccionado %}
+                            <span class="tag tag-fraccionado">Fraccionado</span>
+                        {% else %}
+                            <span class="tag tag-empaquetado">Empaquetado</span>
+                        {% endif %}
+                    </td>
 
                     <td>{% if producto.marca %}{{ producto.marca }}{% else %}<span class="vacio">&mdash;</span>{% endif %}</td>
                     <td>{% if producto.modelo %}{{ producto.modelo }}{% else %}<span class="vacio">&mdash;</span>{% endif %}</td>
                     <td>{% if producto.categoria %}{{ producto.categoria }}{% else %}<span class="vacio">&mdash;</span>{% endif %}</td>
                     <td>{% if producto.tamano %}{{ producto.tamano }}{% else %}<span class="vacio">&mdash;</span>{% endif %}</td>
 
-                    {# floatformat con separador de miles, formato local #}
+                    {% comment %}
+                      Los precios de fraccionados suelen ser fracciones pequenas
+                      (un gramo, un tornillo), asi que se muestran con dos
+                      decimales; los de empaquetados, redondeados a entero.
+                    {% endcomment %}
                     <td class="num">
                         {% if producto.precio_venta %}
-                            $ {{ producto.precio_venta|floatformat:"0g" }}
+                            {% if producto.es_fraccionado %}
+                                $ {{ producto.precio_venta|floatformat:"2g" }}
+                            {% else %}
+                                $ {{ producto.precio_venta|floatformat:"0g" }}
+                            {% endif %}
                         {% else %}
                             <span class="vacio">&mdash;</span>
                         {% endif %}
@@ -363,54 +389,97 @@
                     </td>
                 </tr>
 
-                <tr class="fila-detalle" data-detalle="{{ producto.pk }}">
+                <tr class="fila-detalle" data-detalle="{{ fid }}-{{ producto.pk }}">
                     <td colspan="10">
                         <div class="detalle-cuerpo">
 
-                            <div class="detalle-campo">
-                                <span class="etiqueta">Precio de compra</span>
-                                <span class="valor numero">
-                                    {% if producto.precio_compra %}
-                                        $ {{ producto.precio_compra|floatformat:"0g" }}
-                                    {% else %}
-                                        &mdash;
-                                    {% endif %}
-                                </span>
-                            </div>
-
-                            <div class="detalle-campo">
-                                <span class="etiqueta">Unidad / peso por paquete</span>
-                                <span class="valor numero">{{ producto.unidades_por_paquete_texto }}</span>
-                            </div>
-
                             {% comment %}
-                              Indicador de fraccionable.
+                              El detalle cambia segun el tipo de producto:
 
-                              NO es un input type="checkbox": es un span decorativo.
-                              Un checkbox real seria presionable y sugeriria que el
-                              atributo se puede cambiar desde la tabla, cuando solo
-                              se modifica al editar el producto.
-
-                              Los dos iconos (tilde y cruz) estan siempre en el DOM;
-                              el CSS decide cual mostrar segun la clase si/no.
+                              - El empaquetado muestra su precio de compra, la
+                                cantidad por paquete y si es fraccionable.
+                              - El fraccionado muestra su paquete de origen y el
+                                precio de compra derivado de el (RF-02), que no
+                                es un campo almacenado sino un calculo.
                             {% endcomment %}
-                            <div class="indicador-check {% if producto.es_fraccionable %}si{% else %}no{% endif %}"
-                                 role="img"
-                                 aria-label="Este producto {% if not producto.es_fraccionable %}no {% endif %}es fraccionable">
-                                <span class="caja" aria-hidden="true">
-                                    <svg class="icono-si" viewBox="0 0 24 24" fill="none"
-                                         stroke="currentColor" stroke-width="3">
-                                        <path d="M20 6L9 17l-5-5"></path>
-                                    </svg>
-                                    <svg class="icono-no" viewBox="0 0 24 24" fill="none"
-                                         stroke="currentColor" stroke-width="3">
-                                        <path d="M18 6L6 18M6 6l12 12"></path>
-                                    </svg>
-                                </span>
-                                <span class="texto">
-                                    {% if producto.es_fraccionable %}Fraccionable{% else %}No fraccionable{% endif %}
-                                </span>
-                            </div>
+                            {% if producto.es_fraccionado %}
+
+                                <div class="detalle-campo">
+                                    <span class="etiqueta">Paquete de origen</span>
+                                    <span class="valor">{{ producto.paquete_origen.nombre }}</span>
+                                </div>
+
+                                <div class="detalle-campo">
+                                    <span class="etiqueta">Codigo del paquete</span>
+                                    <span class="valor numero">{{ producto.paquete_origen.codigo }}</span>
+                                </div>
+
+                                <div class="detalle-campo">
+                                    <span class="etiqueta">Precio de compra por {{ producto.unidad_texto }}</span>
+                                    <span class="valor numero">
+                                        {% if producto.precio_compra %}
+                                            $ {{ producto.precio_compra|floatformat:"4g" }}
+                                        {% else %}
+                                            &mdash;
+                                        {% endif %}
+                                    </span>
+                                </div>
+
+                                <div class="detalle-campo">
+                                    <span class="etiqueta">Contenido del paquete</span>
+                                    <span class="valor numero">{{ producto.paquete_origen.unidades_por_paquete_texto }}</span>
+                                </div>
+
+                            {% else %}
+
+                                <div class="detalle-campo">
+                                    <span class="etiqueta">Precio de compra</span>
+                                    <span class="valor numero">
+                                        {% if producto.precio_compra %}
+                                            $ {{ producto.precio_compra|floatformat:"0g" }}
+                                        {% else %}
+                                            &mdash;
+                                        {% endif %}
+                                    </span>
+                                </div>
+
+                                <div class="detalle-campo">
+                                    <span class="etiqueta">Unidad / peso por paquete</span>
+                                    <span class="valor numero">{{ producto.unidades_por_paquete_texto }}</span>
+                                </div>
+
+                                {% comment %}
+                                  Indicador de fraccionable.
+
+                                  NO es un input type="checkbox": es un span
+                                  decorativo. Un checkbox real seria presionable
+                                  y sugeriria que el atributo se puede cambiar
+                                  desde la tabla, cuando solo se modifica al
+                                  editar el producto.
+
+                                  Los dos iconos (tilde y cruz) estan siempre en
+                                  el DOM; el CSS decide cual mostrar segun la
+                                  clase si/no.
+                                {% endcomment %}
+                                <div class="indicador-check {% if producto.es_fraccionable %}si{% else %}no{% endif %}"
+                                     role="img"
+                                     aria-label="Este producto {% if not producto.es_fraccionable %}no {% endif %}es fraccionable">
+                                    <span class="caja" aria-hidden="true">
+                                        <svg class="icono-si" viewBox="0 0 24 24" fill="none"
+                                             stroke="currentColor" stroke-width="3">
+                                            <path d="M20 6L9 17l-5-5"></path>
+                                        </svg>
+                                        <svg class="icono-no" viewBox="0 0 24 24" fill="none"
+                                             stroke="currentColor" stroke-width="3">
+                                            <path d="M18 6L6 18M6 6l12 12"></path>
+                                        </svg>
+                                    </span>
+                                    <span class="texto">
+                                        {% if producto.es_fraccionable %}Fraccionable{% else %}No fraccionable{% endif %}
+                                    </span>
+                                </div>
+
+                            {% endif %}
 
                             <div class="detalle-campo">
                                 <span class="etiqueta">Medicion</span>
@@ -429,26 +498,22 @@
                             </div>
 
                             <div class="detalle-acciones">
-                                <button type="button" class="btn-icono editar"
-                                        aria-label="Modificar producto">
-                                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                                         stroke-width="1.5" aria-hidden="true">
-                                        <path d="M11 4H4a2 2 0 00-2 2v14a2 2 0 002 2h14a2 2 0 002-2v-7"></path>
-                                        <path d="M18.5 2.5a2.12 2.12 0 013 3L12 15l-4 1 1-4 9.5-9.5z"></path>
-                                    </svg>
+                            </svg>
                                 </button>
                                 <button type="button" class="btn-icono eliminar"
                                         aria-label="Dar de baja producto">
                                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                                         stroke-width="1.5" aria-hidden="true">
-                                        <path d="M3 6h18M8 6V4a1 1 0 011-1h6a1 1 0 011 1v2m3 0v14a2 2 0 01-2 2H7a2 2 0 01-2-2V6"></path>
-                                    </svg>
+                                 stroke-width="1.5" aria-hidden="true">
+                                <path d="M3 6h18M8 6V4a1 1 0 011-1h6a1 1 0 011 1v2m3 0v14a2 2 0 01-2 2H7a2 2 0 01-2-2V6"></path>
+                            </svg>
                                 </button>
                             </div>
 
                         </div>
                     </td>
                 </tr>
+
+                {% endwith %}
 
                 {% empty %}
                 {% comment %}
@@ -499,7 +564,7 @@
 
             {% comment %}
               El rango viene ya calculado desde la vista: los templates de
-              Django no pueden llamar métodos con argumentos.
+              Django no pueden llamar metodos con argumentos.
             {% endcomment %}
             {% for numero in rango_paginas %}
                 {% if numero == elipsis %}
@@ -530,14 +595,16 @@
     /**
      * Despliega u oculta la fila de detalle de un producto.
      *
-     * Cada producto tiene dos filas asociadas por un identificador comun:
-     *   - data-producto="N"  -> la fila visible
-     *   - data-detalle="N"   -> la fila de detalle
+     * Cada producto tiene dos filas asociadas por un identificador comun que
+     * combina tipo y clave primaria (por ejemplo "empaquetado-14"):
+     *   - data-producto="tipo-N"  -> la fila visible
+     *   - data-detalle="tipo-N"   -> la fila de detalle
      *
-     * La funcion alterna la clase "abierta" en ambas simultaneamente: en la
-     * fila visible hace rotar la flecha, y en la de detalle la vuelve visible.
+     * Se incluye el tipo porque la lista mezcla dos modelos con numeracion
+     * independiente: un empaquetado y un fraccionado pueden tener el mismo pk,
+     * y sin el prefijo el despliegue abriria la fila equivocada.
      *
-     * @param {string} id  Clave primaria del producto.
+     * @param {string} id  Identificador combinado de la fila.
      */
     function alternarDetalle(id) {
         const fila = document.querySelector('[data-producto="' + id + '"]');
@@ -565,3 +632,4 @@
 </script>
 
 {% endblock %}
+

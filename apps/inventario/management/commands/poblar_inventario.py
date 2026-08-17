@@ -6,25 +6,26 @@ Uso:
     python manage.py poblar_inventario --cantidad 80
     python manage.py poblar_inventario --limpiar
 
-Se implementa como comando de management y no como fixture JSON porque es
-legible, parametrizable y se puede volver a ejecutar sin conflictos de claves
-primarias. Los datos son ficticios y solo sirven para desarrollo: no deben
-cargarse en el entorno del negocio.
+Genera productos empaquetados y, a partir de los que son fraccionables, sus
+productos fraccionados correspondientes.
+
+Los datos son ficticios y solo sirven para desarrollo: no deben cargarse en el
+entorno del negocio.
 """
 
-import random  # nosec B311 - datos de prueba, no criptografía
+import random
 from decimal import Decimal
 
 from django.core.management.base import BaseCommand
 from django.db import transaction
 
-from apps.inventario.models import ProductoEmpaquetado
+from apps.inventario.models import ProductoEmpaquetado, ProductoFraccionado
 
 # ----------------------------------------------------------------------------
 # Catálogo de productos de ejemplo
 #
 # Cada entrada define: (nombre base, categoría, prefijo de código, tamaños
-# posibles, si suele ser fraccionable, unidad de medición)
+# posibles, si es fraccionable, unidad de medición)
 # ----------------------------------------------------------------------------
 CATALOGO = [
     ("Martillo carpintero", "Herramientas", "HRM", ["300 g", "500 g", "800 g"], False, "unidades"),
@@ -74,16 +75,20 @@ CATALOGO = [
 
 MARCAS = ["Stanley", "Bahco", "Tramontina", "Black+Decker", "Sika", "Alba", "Generica"]
 
+# Margen provisional para calcular el precio de venta. Cuando se implemente el
+# CU-08, este valor debe salir de la fórmula configurada por el gerente.
+MARGEN = Decimal("1.62")
+
 
 class Command(BaseCommand):
-    help = "Carga productos empaquetados de prueba en el inventario."
+    help = "Carga productos empaquetados y fraccionados de prueba en el inventario."
 
     def add_arguments(self, parser):
         parser.add_argument(
             "--cantidad",
             type=int,
             default=50,
-            help="Cantidad de productos a generar (por defecto: 50).",
+            help="Cantidad de productos empaquetados a generar (por defecto: 50).",
         )
         parser.add_argument(
             "--limpiar",
@@ -99,8 +104,17 @@ class Command(BaseCommand):
         cantidad = opciones["cantidad"]
 
         if opciones["limpiar"]:
-            borrados, _ = ProductoEmpaquetado.objects.all().delete()
-            self.stdout.write(self.style.WARNING(f"Eliminados {borrados} registros."))
+            # Los fraccionados se borran PRIMERO: su relación con el paquete de
+            # origen está protegida con on_delete=PROTECT, así que intentar
+            # borrar un empaquetado que todavía tiene fraccionado asociado
+            # lanzaría un error de integridad.
+            borrados_f, _ = ProductoFraccionado.objects.all().delete()
+            borrados_e, _ = ProductoEmpaquetado.objects.all().delete()
+            self.stdout.write(
+                self.style.WARNING(
+                    f"Eliminados {borrados_e} empaquetados y {borrados_f} fraccionados."
+                )
+            )
 
         # Semilla fija: garantiza que dos ejecuciones generen exactamente los
         # mismos datos. Sin esto, cada corrida daría precios y stocks distintos,
@@ -117,7 +131,8 @@ class Command(BaseCommand):
 
         random.shuffle(combinaciones)
 
-        creados = 0
+        creados_e = 0
+        creados_f = 0
 
         for indice, datos in enumerate(combinaciones[:cantidad], start=1):
             base, categoria, prefijo, tamano, fraccionable, medicion = datos
@@ -130,12 +145,7 @@ class Command(BaseCommand):
                 continue
 
             precio_compra = Decimal(random.randrange(800, 45000, 50))  # nosec B311
-
-            # El precio de venta se calcula acá de forma provisional aplicando
-            # un margen fijo. Cuando se implemente el CU-08, este cálculo debe
-            # salir de la fórmula configurada por el gerente, no de un valor
-            # hardcodeado.
-            precio_venta = (precio_compra * Decimal("1.62")).quantize(Decimal("1"))
+            precio_venta = (precio_compra * MARGEN).quantize(Decimal("0.0001"))  # nosec B311
 
             if medicion == "peso":
                 cantidad_paquete = Decimal(random.choice([1, 5, 10, 25]))  # nosec B311
@@ -144,6 +154,9 @@ class Command(BaseCommand):
             else:
                 cantidad_paquete = Decimal(1)
 
+            marca = random.choice(MARCAS)  # nosec B311
+            modelo = random.choice(["", "", f"{prefijo}-{random.randint(100, 999)}"])  # nosec B311
+            nombre = f"{base} {tamano}"  # nosec B311
             umbral = random.choice([10, 20, 30, 40])  # nosec B311
 
             # Distribución deliberada del stock para que la pantalla muestre los
@@ -153,19 +166,17 @@ class Command(BaseCommand):
             if sorteo < 0.10:
                 stock = 0  # sin_stock
             elif sorteo < 0.30:
-                stock = random.randint(1, umbral)  # nosec B311  # bajo_stock
+                stock = random.randint(1, umbral)  # nosec B311 # bajo_stock
             else:
-                stock = random.randint(umbral + 1, umbral + 80)  # nosec B311  # stock_ideal
+                stock = random.randint(umbral + 1, umbral + 80)  # nosec B311 # stock_ideal
 
             # No se asigna el campo "estado": lo calcula solo el save() del
             # modelo a partir del stock y el umbral.
-            ProductoEmpaquetado.objects.create(
+            empaquetado = ProductoEmpaquetado.objects.create(
                 codigo=codigo,
-                nombre=f"{base} {tamano}",
-                marca=random.choice(MARCAS),  # nosec B311
-                modelo=random.choice(
-                    ["", "", f"{prefijo}-{random.randint(100, 999)}"]  # nosec B311
-                ),  # nosec B311
+                nombre=nombre,
+                marca=marca,
+                modelo=modelo,
                 categoria=categoria,
                 tamano=tamano,
                 precio_compra=precio_compra,
@@ -176,14 +187,81 @@ class Command(BaseCommand):
                 cantidad_stock=stock,
                 umbral_minimo=umbral,
             )
-            creados += 1
+            creados_e += 1
 
-        # Resumen por estado, útil para confirmar que la carga cubrió los tres
+            # ---- Fraccionado derivado ----
+            # Solo se genera para los paquetes marcados como fraccionables. El
+            # precio de compra NO se carga: es una propiedad calculada a partir
+            # del paquete de origen (RF-02).
+            if not fraccionable:
+                continue
+
+            codigo_f = f"{codigo}-F"
+
+            if ProductoFraccionado.objects.filter(codigo=codigo_f).exists():
+                continue
+
+            # El nombre describe la unidad suelta, no el paquete: lo que el
+            # cliente pide en el mostrador es "un tornillo", no "una caja".
+            if medicion == "peso":
+                nombre_f = f"{base} {tamano} a granel"  # nosec B311
+                umbral_f = random.choice([5, 10, 20])  # nosec B311 # kilos
+            else:
+                nombre_f = f"{base} {tamano} suelto"  # nosec B311
+                umbral_f = random.choice([20, 50, 100])  # nosec B311 # unidades
+
+            # El stock del fraccionado representa unidades ya extraídas de
+            # paquetes abiertos. Se genera de forma independiente al del
+            # empaquetado, porque son dos existencias distintas: paquetes
+            # cerrados por un lado y unidades sueltas por el otro.
+            sorteo_f = random.random()  # nosec B311
+            if sorteo_f < 0.12:
+                stock_f = 0
+            elif sorteo_f < 0.32:
+                stock_f = random.randint(1, umbral_f)  # nosec B311
+            else:
+                stock_f = random.randint(umbral_f + 1, umbral_f * 4)  # nosec B311
+
+            # El precio de venta del fraccionado se deriva de su propio precio
+            # de compra calculado, aplicando el mismo margen provisional.
+            fraccionado = ProductoFraccionado(
+                codigo=codigo_f,
+                nombre=nombre_f,
+                marca=marca,
+                modelo=modelo,
+                categoria=categoria,
+                tamano=tamano,
+                medicion=medicion,
+                cantidad_stock=stock_f,
+                umbral_minimo=umbral_f,
+                paquete_origen=empaquetado,
+            )
+            # precio_compra es una propiedad de solo lectura: se consulta desde
+            # la instancia ya construida, que conoce su paquete de origen.
+            if fraccionado.precio_compra is not None:
+                fraccionado.precio_venta = (fraccionado.precio_compra * MARGEN).quantize(
+                    Decimal("0.0001")
+                )
+
+            fraccionado.save()
+            creados_f += 1
+
+        # ---- Resumen ----
+        self.stdout.write(
+            self.style.SUCCESS(f"Se crearon {creados_e} empaquetados y {creados_f} fraccionados.")
+        )
+        self.stdout.write(
+            f"Total en inventario: "
+            f"{ProductoEmpaquetado.objects.count()} empaquetados, "
+            f"{ProductoFraccionado.objects.count()} fraccionados."
+        )
+
+        # Conteo por estado, útil para confirmar que la carga cubrió los tres
         # casos y que el cálculo automático funcionó.
-        total = ProductoEmpaquetado.objects.count()
-        self.stdout.write(self.style.SUCCESS(f"Se crearon {creados} productos."))
-        self.stdout.write(f"Total en inventario: {total}")
-
+        self.stdout.write("Estados de stock:")
         for valor, etiqueta in ProductoEmpaquetado.Estado.choices:
-            conteo = ProductoEmpaquetado.objects.filter(estado=valor).count()
+            conteo = (
+                ProductoEmpaquetado.objects.filter(estado=valor).count()
+                + ProductoFraccionado.objects.filter(estado=valor).count()
+            )
             self.stdout.write(f"  {etiqueta}: {conteo}")

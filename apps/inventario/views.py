@@ -6,7 +6,7 @@ from django.contrib.auth.decorators import login_required
 from django.core.paginator import Paginator
 from django.shortcuts import render
 
-from .models import ProductoEmpaquetado
+from .models import ProductoBase, ProductoEmpaquetado, ProductoFraccionado
 
 # Cantidad de productos por página. Se pagina en lugar de traer todo el
 # inventario de una vez porque el RNF-09 exige tiempos de respuesta por debajo
@@ -15,13 +15,54 @@ from .models import ProductoEmpaquetado
 PRODUCTOS_POR_PAGINA = 15
 
 
+def _aplicar_filtros(queryset, filtros, es_fraccionado=False):
+    """
+    Aplica los filtros comunes a un queryset de productos.
+
+    Se factoriza en una función aparte porque la lógica es idéntica para
+    empaquetados y fraccionados: ambos modelos heredan los mismos campos de
+    ProductoBase. Duplicarla abriría la puerta a que un filtro se corrija en un
+    tipo y no en el otro.
+
+    El parámetro es_fraccionado existe porque el filtro de marca, modelo,
+    categoría y tamaño aplica igual a ambos, pero el estado y la búsqueda por
+    texto también; no hay diferencias reales por ahora, y el parámetro queda
+    disponible para cuando aparezca alguna.
+    """
+    if filtros["marca"]:
+        queryset = queryset.filter(marca=filtros["marca"])
+    if filtros["modelo"]:
+        queryset = queryset.filter(modelo=filtros["modelo"])
+    if filtros["categoria"]:
+        queryset = queryset.filter(categoria=filtros["categoria"])
+    if filtros["tamano"]:
+        queryset = queryset.filter(tamano=filtros["tamano"])
+
+    # El estado es un campo indexado en la base, por lo que filtrar por él es
+    # una consulta directa. Esa es una de las ventajas de haberlo almacenado en
+    # lugar de calcularlo al vuelo (RF-03).
+    if filtros["estado"] in ProductoBase.Estado.values:
+        queryset = queryset.filter(estado=filtros["estado"])
+
+    # icontains hace una coincidencia parcial e insensible a mayúsculas, que es
+    # lo que espera alguien buscando en un mostrador: escribir "marti" debe
+    # encontrar "Martillo carpintero 500 g".
+    if filtros["q"]:
+        if filtros["campo"] == "codigo":
+            queryset = queryset.filter(codigo__icontains=filtros["q"])
+        else:
+            queryset = queryset.filter(nombre__icontains=filtros["q"])
+
+    return queryset
+
+
 @login_required
 def inventario(request):
     """
     Pantalla principal del inventario (CU-07: Consultar inventario).
 
-    Recupera los productos aplicando los filtros que llegan por GET, los pagina
-    y los entrega al template.
+    Recupera los productos empaquetados y fraccionados aplicando los filtros que
+    llegan por GET, los combina, los pagina y los entrega al template.
 
     Filtros soportados (RF-05):
         tipo       - todos / empaquetado / fraccionado
@@ -38,58 +79,58 @@ def inventario(request):
     recargar la página sin perder lo que había filtrado.
     """
 
-    # Solo productos activos: los dados de baja (soft delete) siguen en la base
-    # para no romper el historial de ventas, pero no deben aparecer en pantalla.
-    productos = ProductoEmpaquetado.objects.filter(activo=True)
-
     # ---- Lectura de los parámetros ----
     # .strip() elimina espacios accidentales al inicio o final, que de otro modo
     # harían fallar una coincidencia exacta.
-    tipo = request.GET.get("tipo", "todos")
-    marca = request.GET.get("marca", "").strip()
-    modelo = request.GET.get("modelo", "").strip()
-    categoria = request.GET.get("categoria", "").strip()
-    tamano = request.GET.get("tamano", "").strip()
-    estado = request.GET.get("estado", "").strip()
-    busqueda = request.GET.get("q", "").strip()
-    campo_busqueda = request.GET.get("campo", "nombre")
+    filtros = {
+        "tipo": request.GET.get("tipo", "todos"),
+        "marca": request.GET.get("marca", "").strip(),
+        "modelo": request.GET.get("modelo", "").strip(),
+        "categoria": request.GET.get("categoria", "").strip(),
+        "tamano": request.GET.get("tamano", "").strip(),
+        "estado": request.GET.get("estado", "").strip(),
+        "q": request.GET.get("q", "").strip(),
+        "campo": request.GET.get("campo", "nombre"),
+    }
 
-    # ---- Filtro por tipo de producto ----
-    # Todavía no existe el modelo ProductoFraccionado, así que "fraccionado"
-    # devuelve un conjunto vacío. Cuando ese modelo esté implementado, esta rama
-    # deberá consultarlo y combinar ambos resultados.
-    if tipo == "fraccionado":
-        productos = productos.none()
+    # Solo productos activos: los dados de baja (soft delete) siguen en la base
+    # para no romper el historial de ventas, pero no deben aparecer en pantalla.
+    tipo = filtros["tipo"]
 
-    # ---- Filtros por atributo ----
-    if marca:
-        productos = productos.filter(marca=marca)
-    if modelo:
-        productos = productos.filter(modelo=modelo)
-    if categoria:
-        productos = productos.filter(categoria=categoria)
-    if tamano:
-        productos = productos.filter(tamano=tamano)
+    empaquetados = []
+    fraccionados = []
 
-    # El estado es un campo indexado en la base, por lo que filtrar por él es
-    # una consulta directa. Esa es una de las ventajas de haberlo almacenado en
-    # lugar de calcularlo al vuelo (RF-03).
-    if estado in ProductoEmpaquetado.Estado.values:
-        productos = productos.filter(estado=estado)
+    if tipo in ("todos", "empaquetado"):
+        empaquetados = _aplicar_filtros(
+            ProductoEmpaquetado.objects.filter(activo=True),
+            filtros,
+        )
 
-    # ---- Búsqueda por texto ----
-    # icontains hace una coincidencia parcial e insensible a mayúsculas, que es
-    # lo que espera alguien buscando en un mostrador: escribir "marti" debe
-    # encontrar "Martillo carpintero 500 g".
-    if busqueda:
-        if campo_busqueda == "codigo":
-            productos = productos.filter(codigo__icontains=busqueda)
-        else:
-            productos = productos.filter(nombre__icontains=busqueda)
+    if tipo in ("todos", "fraccionado"):
+        # select_related trae el paquete de origen en la misma consulta. Sin
+        # esto, el template haría una consulta adicional por cada fraccionado al
+        # acceder a producto.precio_compra, que lee el paquete (problema N+1).
+        fraccionados = _aplicar_filtros(
+            ProductoFraccionado.objects.filter(activo=True).select_related("paquete_origen"),
+            filtros,
+            es_fraccionado=True,
+        )
 
-    # El total se calcula ANTES de paginar: es la cantidad de resultados que
-    # coinciden con los filtros, no la cantidad que se muestra en esta página.
-    total_resultados = productos.count()
+    # ---- Combinación de ambos tipos ----
+    #
+    # Son dos modelos distintos con tablas separadas, así que no se pueden unir
+    # en un único queryset. Se materializan en listas de Python y se ordenan por
+    # nombre para que la tabla se lea de forma continua.
+    #
+    # La contrapartida es que la paginación deja de ocurrir en la base de datos:
+    # se traen todos los productos que coinciden con los filtros y se recorta en
+    # memoria. Para el volumen de una ferretería (cientos de productos, no
+    # millones) el costo es despreciable, y a cambio se evita la complejidad de
+    # una unión SQL entre dos tablas con columnas distintas.
+    productos = list(empaquetados) + list(fraccionados)
+    productos.sort(key=lambda p: p.nombre.lower())
+
+    total_resultados = len(productos)
 
     # ---- Paginación ----
     paginador = Paginator(productos, PRODUCTOS_POR_PAGINA)
@@ -100,46 +141,20 @@ def inventario(request):
     # El rango de páginas se calcula acá y no en el template porque los
     # templates de Django no permiten llamar métodos con argumentos: solo
     # acceden a atributos o a métodos sin parámetros.
-    #
-    # get_elided_page_range acorta la lista cuando hay muchas páginas: en lugar
-    # de imprimir 40 números, muestra los cercanos a la página actual y
-    # reemplaza el resto por puntos suspensivos.
     rango_paginas = paginador.get_elided_page_range(pagina.number, on_each_side=1, on_ends=1)
 
     # ---- Opciones de los desplegables ----
     # Se construyen a partir de los valores que realmente existen en el
     # inventario, para no ofrecer filtros que devolverían cero resultados.
-    # values_list(flat=True) devuelve una lista simple en lugar de tuplas.
-    base = ProductoEmpaquetado.objects.filter(activo=True)
-    opciones = {
-        "marcas": base.exclude(marca="")
-        .values_list("marca", flat=True)
-        .distinct()
-        .order_by("marca"),
-        "modelos": base.exclude(modelo="")
-        .values_list("modelo", flat=True)
-        .distinct()
-        .order_by("modelo"),
-        "categorias": base.exclude(categoria="")
-        .values_list("categoria", flat=True)
-        .distinct()
-        .order_by("categoria"),
-        "tamanos": base.exclude(tamano="")
-        .values_list("tamano", flat=True)
-        .distinct()
-        .order_by("tamano"),
-        # Las opciones de estado salen del propio modelo: si mañana se agrega un
-        # estado nuevo, el desplegable lo incorpora sin tocar la vista.
-        "estados": ProductoEmpaquetado.Estado.choices,
-    }
+    # Se unen los valores de ambos modelos con set() para eliminar duplicados.
+    base_e = ProductoEmpaquetado.objects.filter(activo=True)
+    base_f = ProductoFraccionado.objects.filter(activo=True)
 
-    # ---- Preservación de filtros al paginar ----
-    # Al pasar de página hay que conservar los filtros activos. Se copia el
-    # querystring y se quita "page", para poder concatenar el número nuevo sin
-    # que queden dos parámetros "page" en la URL.
-    parametros = request.GET.copy()
-    parametros.pop("page", None)
-    querystring = parametros.urlencode()
+    def _valores_unicos(campo):
+        """Devuelve los valores distintos de un campo en ambos modelos."""
+        valores = set(base_e.exclude(**{campo: ""}).values_list(campo, flat=True))
+        valores |= set(base_f.exclude(**{campo: ""}).values_list(campo, flat=True))
+        return sorted(valores)
 
     contexto = {
         "productos": pagina,
@@ -147,20 +162,32 @@ def inventario(request):
         "rango_paginas": rango_paginas,
         "elipsis": paginador.ELLIPSIS,
         "total_resultados": total_resultados,
-        "querystring": querystring,
         # Los filtros aplicados se devuelven al template para que los controles
         # conserven lo que el usuario había seleccionado tras recargar.
-        "filtros": {
-            "tipo": tipo,
-            "marca": marca,
-            "modelo": modelo,
-            "categoria": categoria,
-            "tamano": tamano,
-            "estado": estado,
-            "q": busqueda,
-            "campo": campo_busqueda,
-        },
-        **opciones,
+        "filtros": filtros,
+        "marcas": _valores_unicos("marca"),
+        "modelos": _valores_unicos("modelo"),
+        "categorias": _valores_unicos("categoria"),
+        "tamanos": _valores_unicos("tamano"),
+        # Las opciones de estado salen del propio modelo: si mañana se agrega un
+        # estado nuevo, el desplegable lo incorpora sin tocar la vista.
+        "estados": ProductoBase.Estado.choices,
+        # Al pasar de página hay que conservar los filtros activos. Se copia el
+        # querystring y se quita "page", para poder concatenar el número nuevo
+        # sin que queden dos parámetros "page" en la URL.
+        "querystring": _querystring_sin_pagina(request),
     }
 
     return render(request, "inventario/inventario.html", contexto)
+
+
+def _querystring_sin_pagina(request):
+    """
+    Devuelve los parámetros GET actuales sin el número de página.
+
+    Se usa para construir los enlaces de paginación conservando los filtros
+    aplicados, sin que queden dos parámetros "page" en la misma URL.
+    """
+    parametros = request.GET.copy()
+    parametros.pop("page", None)
+    return parametros.urlencode()

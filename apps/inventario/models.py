@@ -1,33 +1,37 @@
 """
 Modelos del módulo de Inventario — Gestión Gama.
 
-Por ahora contiene únicamente ProductoEmpaquetado. ProductoFraccionado se
-agregará más adelante, junto con la relación entre ambos y la lógica de
-fraccionamiento (CU-10). Ese modelo también llevará el campo "estado" con la
-misma mecánica que se implementa acá.
+Estructura:
+
+    ProductoBase (abstracta)
+        |
+        +-- ProductoEmpaquetado    unidad cerrada de compra
+        +-- ProductoFraccionado    unidades sueltas derivadas de un empaquetado
+
+La clase abstracta agrupa los atributos comunes a ambos tipos. Es abstracta y no
+un modelo concreto porque no genera tabla propia: sus campos se copian a cada
+subclase, que sí tiene la suya. Esto corresponde a la herencia definida en el
+modelo de dominio y evita repetir quince campos en dos lugares, con el riesgo de
+que se desincronicen al modificarlos.
 """
 
+from decimal import Decimal
+
+from django.core.exceptions import ValidationError
 from django.db import models
 
 
-class ProductoEmpaquetado(models.Model):
+class ProductoBase(models.Model):
     """
-    Producto que se comercializa como unidad cerrada de compra: una caja de
-    tornillos, un martillo, una lata de pintura.
+    Atributos y comportamiento comunes a todos los productos del inventario.
 
-    Es la entidad base del inventario: los productos fraccionados no existen de
-    forma independiente, sino que derivan de un empaquetado marcado como
-    fraccionable (RF-01, RF-02).
-
-    Requisitos asociados: RF-01 (control de stock), RF-03 (control por falta de
-    stock), RF-05 (consulta con filtros), RF-06 (actualización de precios).
+    Es una clase abstracta: no crea tabla en la base de datos. Django copia sus
+    campos a cada modelo concreto que la herede.
     """
 
     # ---- Opciones de medición ----
     # Define si el producto se cuenta por unidades o se pesa. Es determinante
-    # para el cálculo del precio del fraccionado derivado (RF-02): el precio
-    # unitario se obtiene dividiendo por la cantidad de unidades o por el peso
-    # total del paquete, según corresponda.
+    # para el cálculo del precio de compra del fraccionado derivado (RF-02).
     class Medicion(models.TextChoices):
         UNIDADES = "unidades", "Unidades"
         PESO = "peso", "Peso"
@@ -65,23 +69,19 @@ class ProductoEmpaquetado(models.Model):
         help_text="Dimensión o presentación física: 6x40 mm, 500 g, 4 L.",
     )
 
-    # ---- Precios ----
+    # ---- Precio de venta ----
     # Se usa DecimalField y no FloatField porque los flotantes tienen errores de
     # redondeo que, acumulados sobre montos de venta, producen diferencias de
-    # caja. Decimal opera con precisión exacta, que es lo que corresponde para
-    # valores monetarios.
-    precio_compra = models.DecimalField(
-        "precio de compra",
-        max_digits=12,
-        decimal_places=2,
-        null=True,
-        blank=True,
-        help_text="Precio al que el proveedor vende el producto.",
-    )
+    # caja. Decimal opera con precisión exacta.
+    #
+    # Cuatro decimales y no dos: el precio de un fraccionado puede ser una
+    # fracción muy pequeña del precio del paquete (un gramo de clavos, un
+    # tornillo de una caja de 250). Con dos decimales, muchos productos
+    # redondearían a cero y perderían todo su valor.
     precio_venta = models.DecimalField(
         "precio de venta",
-        max_digits=12,
-        decimal_places=2,
+        max_digits=14,
+        decimal_places=4,
         null=True,
         blank=True,
         help_text=(
@@ -90,31 +90,17 @@ class ProductoEmpaquetado(models.Model):
         ),
     )
 
-    # ---- Fraccionamiento ----
-    es_fraccionable = models.BooleanField(
-        "es fraccionable",
-        default=False,
-        help_text="Indica si el producto puede abrirse para vender sus unidades sueltas.",
-    )
     medicion = models.CharField(
         "medición",
         max_length=15,
         choices=Medicion.choices,
         default=Medicion.UNIDADES,
     )
-    cantidad_por_paquete = models.DecimalField(
-        "unidad / peso por paquete",
-        max_digits=10,
-        decimal_places=2,
-        default=1,
-        help_text="Cuántas unidades o cuánto peso contiene un paquete cerrado.",
-    )
 
     # ---- Stock ----
     cantidad_stock = models.PositiveIntegerField(
         "cantidad en stock",
         default=0,
-        help_text="Paquetes cerrados disponibles en el almacén.",
     )
     umbral_minimo = models.PositiveIntegerField(
         "umbral mínimo",
@@ -148,20 +134,25 @@ class ProductoEmpaquetado(models.Model):
     modificado = models.DateTimeField("última modificación", auto_now=True)
 
     class Meta:
-        verbose_name = "producto empaquetado"
-        verbose_name_plural = "productos empaquetados"
+        # abstract = True indica a Django que no cree tabla para esta clase.
+        abstract = True
         ordering = ["nombre"]
         indexes = [
-            # Índices sobre los campos por los que más se filtra y busca
-            # (RF-05). Sin ellos, cada búsqueda recorre la tabla completa.
-            models.Index(fields=["codigo"]),
-            models.Index(fields=["nombre"]),
-            models.Index(fields=["marca"]),
-            models.Index(fields=["categoria"]),
+            # %(class)s se reemplaza por el nombre de la subclase, de modo que
+            # cada modelo concreto obtenga índices con nombres distintos. Sin
+            # eso, Django rechazaría los nombres duplicados entre subclases.
+            models.Index(fields=["codigo"], name="%(class)s_codigo_idx"),
+            models.Index(fields=["nombre"], name="%(class)s_nombre_idx"),
+            models.Index(fields=["marca"], name="%(class)s_marca_idx"),
+            models.Index(fields=["categoria"], name="%(class)s_categ_idx"),
         ]
 
     def __str__(self):
         return f"{self.nombre} ({self.codigo})"
+
+    # ------------------------------------------------------------------
+    # Cálculo del estado
+    # ------------------------------------------------------------------
 
     def save(self, *args, **kwargs):
         """
@@ -183,10 +174,6 @@ class ProductoEmpaquetado(models.Model):
         self.estado = self.calcular_estado()
         super().save(*args, **kwargs)
 
-    # ------------------------------------------------------------------
-    # Cálculo del estado
-    # ------------------------------------------------------------------
-
     def calcular_estado(self):
         """
         Determina el estado de stock según la cantidad disponible.
@@ -205,16 +192,63 @@ class ProductoEmpaquetado(models.Model):
             return self.Estado.BAJO_STOCK
         return self.Estado.STOCK_IDEAL
 
+
+class ProductoEmpaquetado(ProductoBase):
+    """
+    Producto que se comercializa como unidad cerrada de compra: una caja de
+    tornillos, un martillo, una lata de pintura.
+
+    Es la entidad base del inventario: los productos fraccionados no existen de
+    forma independiente, sino que derivan de un empaquetado marcado como
+    fraccionable (RF-01, RF-02).
+    """
+
+    precio_compra = models.DecimalField(
+        "precio de compra",
+        max_digits=12,
+        decimal_places=2,
+        null=True,
+        blank=True,
+        help_text="Precio al que el proveedor vende el paquete cerrado.",
+    )
+
+    es_fraccionable = models.BooleanField(
+        "es fraccionable",
+        default=False,
+        help_text="Indica si el paquete puede abrirse para vender sus unidades sueltas.",
+    )
+
+    cantidad_por_paquete = models.DecimalField(
+        "unidad / peso por paquete",
+        max_digits=10,
+        decimal_places=2,
+        default=1,
+        help_text=(
+            "Cuántas unidades contiene el paquete, o cuántos kilogramos pesa "
+            "según la medición configurada."
+        ),
+    )
+
+    class Meta(ProductoBase.Meta):
+        verbose_name = "producto empaquetado"
+        verbose_name_plural = "productos empaquetados"
+
     # ------------------------------------------------------------------
     # Presentación
     # ------------------------------------------------------------------
+
+    # Discriminador de tipo. Permite que el template distinga qué clase de
+    # producto está mostrando sin necesidad de inspeccionar el modelo, lo cual
+    # importa en la pantalla de inventario, donde ambos tipos se listan juntos.
+    es_fraccionado = False
+    tipo_display = "Empaquetado"
 
     @property
     def unidades_por_paquete_texto(self):
         """
         Descripción legible de la cantidad por paquete.
 
-        Devuelve por ejemplo "100 unidades" o "2.50 kg", según la medición.
+        Devuelve por ejemplo "100 unidades" o "25 kg", según la medición.
 
         Vive en el modelo porque no es una simple comparación: implica elegir
         sufijo según la medición y singularizar el texto cuando la cantidad es
@@ -223,8 +257,111 @@ class ProductoEmpaquetado(models.Model):
         """
         cantidad = self.cantidad_por_paquete
         if self.medicion == self.Medicion.PESO:
-            return f"{cantidad} kg"
+            return f"{cantidad.normalize()} kg"
         # normalize() quita los decimales innecesarios: 100.00 -> 100
         entero = cantidad.normalize()
         sufijo = "unidad" if entero == 1 else "unidades"
         return f"{entero} {sufijo}"
+
+
+class ProductoFraccionado(ProductoBase):
+    """
+    Unidades sueltas obtenidas al abrir un producto empaquetado: tornillos de
+    una caja, clavos vendidos por peso, metros de cable cortados de un rollo.
+
+    No existe de forma independiente: siempre deriva de un ProductoEmpaquetado
+    marcado como fraccionable. De ese origen toma su precio de compra, que no se
+    carga a mano sino que se calcula (RF-02).
+    """
+
+    paquete_origen = models.OneToOneField(
+        ProductoEmpaquetado,
+        on_delete=models.PROTECT,
+        related_name="producto_fraccionado",
+        verbose_name="paquete de origen",
+        help_text="Producto empaquetado del cual provienen estas unidades sueltas.",
+    )
+
+    class Meta(ProductoBase.Meta):
+        verbose_name = "producto fraccionado"
+        verbose_name_plural = "productos fraccionados"
+
+    # ------------------------------------------------------------------
+    # Presentación
+    # ------------------------------------------------------------------
+
+    es_fraccionado = True
+    tipo_display = "Fraccionado"
+
+    # ------------------------------------------------------------------
+    # Precio de compra derivado
+    # ------------------------------------------------------------------
+
+    @property
+    def precio_compra(self):
+        """
+        Costo de una unidad suelta, derivado del paquete de origen (RF-02).
+
+        No se almacena como campo porque es un dato calculado: si se guardara,
+        quedaría desactualizado cada vez que cambie el precio del paquete —por
+        ejemplo, al procesarse un catálogo de proveedor (CU-11)— y habría que
+        acordarse de recalcularlo en cada uno de esos puntos.
+
+        El cálculo es el mismo en ambos casos, porque cantidad_por_paquete ya
+        viene expresada en la unidad de venta correspondiente:
+
+            UNIDADES -> precio del paquete / cantidad de unidades que contiene
+            PESO     -> precio del paquete / kilogramos que pesa
+
+        Devuelve None si el paquete de origen todavía no tiene precio de compra
+        cargado, o si su contenido es cero.
+        """
+        origen = self.paquete_origen
+
+        if origen.precio_compra is None:
+            return None
+
+        cantidad = origen.cantidad_por_paquete
+
+        # Guarda contra división por cero: un paquete mal cargado con cantidad
+        # cero rompería el cálculo y, con él, toda la pantalla de inventario.
+        if not cantidad:
+            return None
+
+        # quantize fija cuatro decimales, coherente con el campo precio_venta.
+        return (origen.precio_compra / cantidad).quantize(Decimal("0.0001"))
+
+    @property
+    def unidad_texto(self):
+        """
+        Nombre de la unidad en la que se vende el producto: "unidad" o "kilo".
+
+        Se usa para acompañar el precio en pantalla y dejar claro a qué cantidad
+        corresponde el valor mostrado.
+        """
+        if self.medicion == self.Medicion.PESO:
+            return "kilo"
+        return "unidad"
+
+    # ------------------------------------------------------------------
+    # Validación
+    # ------------------------------------------------------------------
+
+    def clean(self):
+        """
+        Verifica que el paquete de origen sea válido antes de guardar.
+
+        Un producto fraccionado solo puede derivar de un empaquetado marcado
+        como fraccionable: si el paquete no está pensado para abrirse (un
+        martillo, una llave), no tiene sentido generar unidades sueltas de él.
+
+        clean() lo ejecutan los formularios y el admin de forma automática. Al
+        crear instancias por código, hay que llamar a full_clean() de forma
+        explícita si se quiere esta validación.
+        """
+        super().clean()
+
+        if self.paquete_origen_id and not self.paquete_origen.es_fraccionable:
+            raise ValidationError(
+                {"paquete_origen": ("El paquete de origen debe estar marcado como fraccionable.")}
+            )
