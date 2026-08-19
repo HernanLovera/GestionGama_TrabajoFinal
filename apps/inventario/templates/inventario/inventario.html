@@ -8,9 +8,11 @@
   inventario) y da acceso a las subpantallas de alta (CU-01, CU-04),
   modificacion (CU-02, CU-05), baja (CU-03, CU-06) y fraccionamiento (CU-10).
 
-  La lista mezcla productos empaquetados y fraccionados. Ambos comparten los
-  campos heredados de ProductoBase, y se distinguen por el atributo
-  es_fraccionado, que cada modelo define como constante de clase.
+  FILTRADO SIN RECARGA
+  El formulario de filtros usa HTMX: en lugar de recargar la pagina entera,
+  pide al servidor solo el fragmento de la tabla y reemplaza ese nodo. La
+  tabla vive en el partial _tabla_productos.html, que la vista devuelve sola
+  cuando detecta que la peticion viene de HTMX.
 {% endcomment %}
 
 {% block title %}Inventario - Gestion Gama{% endblock %}
@@ -38,8 +40,13 @@
                 <path d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4"></path>
             </svg>
             <h1>Inventario</h1>
-            <span class="contador">
-                {{ total_resultados }} producto{% if total_resultados != 1 %}s{% endif %}
+            {% comment %}
+              El contador se actualiza junto con la tabla: al estar fuera del
+              fragmento que HTMX reemplaza, necesita su propio destino. Se marca
+              con hx-swap-oob desde la respuesta del servidor.
+            {% endcomment %}
+            <span class="contador" id="contador-productos">
+                {{ total_resultados }} producto{% if total_resultados != 1 %}s totales{% endif %}
             </span>
         </div>
 
@@ -80,16 +87,23 @@
                           formula dispara una actualizacion masiva de todos los
                           precios (CU-09), que exige confirmacion explicita del
                           gerente tras revisar una vista previa del impacto.
+
+                          La expresion la arma el modelo FormulaCalculo, no el
+                          template: es una regla de negocio y debe vivir en un
+                          solo lugar.
                         {% endcomment %}
-                        <code class="formula-valor">IVA + ganancia + (precio_compra x valor)</code>
+                        <code class="formula-valor">{{ formula.expresion }}</code>
+                        <span class="formula-detalle">
+                            Precio de venta = {{ formula.factor }} x precio de compra
+                        </span>
                     </div>
 
                     <a href="#" class="btn btn-secundario btn-chico">
                         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                                 stroke-width="1.5" aria-hidden="true">
-                                <path d="M11 4H4a2 2 0 00-2 2v14a2 2 0 002 2h14a2 2 0 002-2v-7"></path>
-                                <path d="M18.5 2.5a2.12 2.12 0 013 3L12 15l-4 1 1-4 9.5-9.5z"></path>
-                            </svg>
+                             stroke-width="1.5" aria-hidden="true">
+                            <path d="M11 4H4a2 2 0 00-2 2v14a2 2 0 002 2h14a2 2 0 002-2v-7"></path>
+                            <path d="M18.5 2.5a2.12 2.12 0 013 3L12 15l-4 1 1-4 9.5-9.5z"></path>
+                        </svg>
                         Modificar
                     </a>
                 </div>
@@ -102,12 +116,36 @@
 {% comment %}
   ---------- Filtros de busqueda (CU-07 / RF-05) ----------
 
-  Todo el bloque es un unico formulario GET. Al enviarse, los valores viajan en
-  la URL y la vista los procesa. Se usa GET y no POST para que la busqueda quede
-  guardada en la direccion: el usuario puede recargar, volver atras o compartir
-  el enlace sin perder los filtros.
+  Todo el bloque es un unico formulario controlado por HTMX:
+
+    hx-get      pide la pantalla al mismo endpoint, enviando todos los campos
+                del formulario como parametros de la URL.
+    hx-target   indica que solo se reemplaza el nodo con id "tabla-productos".
+    hx-swap     outerHTML sustituye el nodo entero, no solo su interior, para
+                que el id venga en la respuesta y siga sirviendo de destino.
+    hx-push-url actualiza la barra de direcciones sin recargar. Asi la busqueda
+                queda en la URL: el usuario puede recargar, volver atras o
+                compartir el enlace sin perder los filtros.
+    hx-trigger  define que eventos disparan la peticion. "change" cubre los
+                desplegables y los radio (el evento burbujea desde cada campo
+                hasta el formulario); "submit" cubre el boton Buscar; y la
+                tercera condicion filtra mientras se escribe, esperando 400 ms
+                sin teclas para no consultar en cada pulsacion.
+
+  data-sin-carga evita que aparezca la pantalla de carga completa: filtrar es
+  una operacion breve y una superposicion en cada cambio interrumpiria mas de
+  lo que informa. El indicador propio de la tabla alcanza.
 {% endcomment %}
-<form method="get" id="form-filtros">
+<form method="get"
+      id="form-filtros"
+      action="{% url 'inventario:inventario' %}"
+      hx-get="{% url 'inventario:inventario' %}"
+      hx-target="#tabla-productos"
+      hx-swap="outerHTML"
+      hx-push-url="true"
+      hx-indicator="#tabla-productos"
+      hx-trigger="change, submit, keyup changed delay:400ms from:#f-buscar"
+      data-sin-carga>
 <div class="panel">
     <div class="panel-cuerpo">
         <div class="filtros-layout">
@@ -119,28 +157,24 @@
                   excluyentes. Con checkboxes el usuario podria tildar las tres
                   a la vez, generando un estado contradictorio.
 
-                  onchange envia el formulario al instante: cambiar el tipo es
-                  una accion de una sola decision y no tiene sentido obligar a
-                  pulsar un boton aparte.
+                  Ya no llevan onchange: el evento "change" del formulario los
+                  cubre, porque burbujea desde el campo hasta el.
                 {% endcomment %}
                 <div class="filtro-tipo" role="radiogroup" aria-label="Tipo de producto">
                     <label class="opcion-tipo">
                         <input type="radio" name="tipo" value="todos"
-                               onchange="this.form.submit()"
                                {% if filtros.tipo == "todos" %}checked{% endif %}>
                         <span class="marca" aria-hidden="true"></span>
                         <span class="texto">Todos</span>
                     </label>
                     <label class="opcion-tipo">
                         <input type="radio" name="tipo" value="empaquetado"
-                               onchange="this.form.submit()"
                                {% if filtros.tipo == "empaquetado" %}checked{% endif %}>
                         <span class="marca" aria-hidden="true"></span>
                         <span class="texto">Empaquetados</span>
                     </label>
                     <label class="opcion-tipo">
                         <input type="radio" name="tipo" value="fraccionado"
-                               onchange="this.form.submit()"
                                {% if filtros.tipo == "fraccionado" %}checked{% endif %}>
                         <span class="marca" aria-hidden="true"></span>
                         <span class="texto">Fraccionados</span>
@@ -156,7 +190,14 @@
                                 <circle cx="11" cy="11" r="8"></circle>
                                 <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
                             </svg>
-                            {# El value conserva lo buscado tras recargar la pagina #}
+                            {% comment %}
+                              El value conserva lo buscado tras recargar.
+
+                              type="search" y no "text": el navegador agrega una
+                              cruz para vaciar el campo, y al pulsarla dispara un
+                              evento "change" que HTMX capta, devolviendo la
+                              lista completa sin que haya que tocar nada mas.
+                            {% endcomment %}
                             <input type="search" id="f-buscar" name="q"
                                    value="{{ filtros.q }}"
                                    placeholder="Nombre o codigo de producto...">
@@ -173,8 +214,15 @@
 
                     <button type="submit" class="btn btn-secundario btn-chico">Buscar</button>
 
-                    {# Vuelve a la pantalla sin ningun parametro en la URL #}
-                    <a href="{% url 'inventario:inventario' %}" class="btn-limpiar">Limpiar filtros</a>
+                    {% comment %}
+                      Limpiar filtros.
+
+                      Es un boton y no un enlace: en lugar de navegar, vacia los
+                      campos del formulario y pide la lista sin parametros. Asi
+                      la limpieza tambien ocurre sin recargar la pagina.
+                    {% endcomment %}
+                    <button type="button" class="btn-limpiar"
+                            onclick="limpiarFiltros()">Limpiar filtros</button>
                 </div>
 
             </div>
@@ -189,7 +237,7 @@
 
                 <div class="campo-filtro">
                     <label for="f-marca">Marca</label>
-                    <select id="f-marca" name="marca" onchange="this.form.submit()">
+                    <select id="f-marca" name="marca">
                         <option value="">Todas</option>
                         {% for m in marcas %}
                             <option value="{{ m }}" {% if filtros.marca == m %}selected{% endif %}>{{ m }}</option>
@@ -199,7 +247,7 @@
 
                 <div class="campo-filtro">
                     <label for="f-modelo">Modelo</label>
-                    <select id="f-modelo" name="modelo" onchange="this.form.submit()">
+                    <select id="f-modelo" name="modelo">
                         <option value="">Todos</option>
                         {% for mo in modelos %}
                             <option value="{{ mo }}" {% if filtros.modelo == mo %}selected{% endif %}>{{ mo }}</option>
@@ -209,7 +257,7 @@
 
                 <div class="campo-filtro">
                     <label for="f-categoria">Categoria</label>
-                    <select id="f-categoria" name="categoria" onchange="this.form.submit()">
+                    <select id="f-categoria" name="categoria">
                         <option value="">Todas</option>
                         {% for c in categorias %}
                             <option value="{{ c }}" {% if filtros.categoria == c %}selected{% endif %}>{{ c }}</option>
@@ -219,7 +267,7 @@
 
                 <div class="campo-filtro">
                     <label for="f-tamano">Tamano</label>
-                    <select id="f-tamano" name="tamano" onchange="this.form.submit()">
+                    <select id="f-tamano" name="tamano">
                         <option value="">Todos</option>
                         {% for t in tamanos %}
                             <option value="{{ t }}" {% if filtros.tamano == t %}selected{% endif %}>{{ t }}</option>
@@ -229,7 +277,7 @@
 
                 <div class="campo-filtro">
                     <label for="f-estado">Estado de stock</label>
-                    <select id="f-estado" name="estado" onchange="this.form.submit()">
+                    <select id="f-estado" name="estado">
                         <option value="">Todos</option>
                         {% for valor, etiqueta in estados %}
                             <option value="{{ valor }}" {% if filtros.estado == valor %}selected{% endif %}>{{ etiqueta }}</option>
@@ -245,351 +293,7 @@
 </form>
 
 {# ---------- Tabla de productos ---------- #}
-<div class="panel">
-    <div class="tabla-envoltorio">
-        <table class="tabla">
-            <thead>
-                <tr>
-                    <th>Nombre</th>
-                    <th>Codigo</th>
-                    <th>Tipo</th>
-                    <th>Marca</th>
-                    <th>Modelo</th>
-                    <th>Categoria</th>
-                    <th>Tamano</th>
-                    <th class="num">Precio venta</th>
-                    <th class="num">Stock</th>
-                    <th class="acciones">Acciones</th>
-                </tr>
-            </thead>
-            <tbody>
-
-                {% comment %}
-                  Cada producto ocupa DOS filas: la visible con los datos
-                  principales, y una fila de detalle oculta que se despliega al
-                  hacer clic sobre el nombre.
-
-                  Se usan dos filas hermanas en lugar de anidar el detalle dentro
-                  de una celda, porque necesita ocupar todo el ancho de la tabla
-                  (colspan), algo imposible desde dentro de una sola columna.
-
-                  El identificador de las filas combina tipo y pk: como la lista
-                  mezcla dos modelos con numeracion independiente, un producto
-                  empaquetado y uno fraccionado pueden tener el mismo pk, lo que
-                  haria que el despliegue abriera la fila equivocada.
-                {% endcomment %}
-                {% for producto in productos %}
-
-                {% comment %}
-                El identificador combina tipo y clave primaria. Se arma directamente en el
-                atributo en lugar de precalcularlo con filtros encadenados: el filtro "add"
-                intenta primero una suma numérica y solo concatena si esta falla, lo que da
-                resultados impredecibles al mezclar texto con un entero.
-                {% endcomment %}
-                {% with fid=producto.tipo_display|lower|stringformat:"s" %}
-
-                <tr class="fila-producto" data-producto="{{ fid }}-{{ producto.pk }}"
-                    onclick="alternarDetalle('{{ fid }}-{{ producto.pk }}')">
-                    <td class="col-nombre">
-                        <span class="nombre-contenido">
-                            <span class="flecha-expandir" aria-hidden="true">
-                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                                     stroke-width="2.5">
-                                    <path d="M9 18l6-6-6-6"></path>
-                                </svg>
-                            </span>
-                            {{ producto.nombre }}
-                        </span>
-                    </td>
-                    <td class="col-codigo">{{ producto.codigo }}</td>
-
-                    {# El tipo se resuelve con el discriminador del modelo #}
-                    <td>
-                        {% if producto.es_fraccionado %}
-                            <span class="tag tag-fraccionado">Fraccionado</span>
-                        {% else %}
-                            <span class="tag tag-empaquetado">Empaquetado</span>
-                        {% endif %}
-                    </td>
-
-                    <td>{% if producto.marca %}{{ producto.marca }}{% else %}<span class="vacio">&mdash;</span>{% endif %}</td>
-                    <td>{% if producto.modelo %}{{ producto.modelo }}{% else %}<span class="vacio">&mdash;</span>{% endif %}</td>
-                    <td>{% if producto.categoria %}{{ producto.categoria }}{% else %}<span class="vacio">&mdash;</span>{% endif %}</td>
-                    <td>{% if producto.tamano %}{{ producto.tamano }}{% else %}<span class="vacio">&mdash;</span>{% endif %}</td>
-
-                    {% comment %}
-                      Los precios de fraccionados suelen ser fracciones pequenas
-                      (un gramo, un tornillo), asi que se muestran con dos
-                      decimales; los de empaquetados, redondeados a entero.
-                    {% endcomment %}
-                    <td class="num">
-                        {% if producto.precio_venta %}
-                            {% if producto.es_fraccionado %}
-                                $ {{ producto.precio_venta|floatformat:"2g" }}
-                            {% else %}
-                                $ {{ producto.precio_venta|floatformat:"0g" }}
-                            {% endif %}
-                        {% else %}
-                            <span class="vacio">&mdash;</span>
-                        {% endif %}
-                    </td>
-
-                    {% comment %}
-                      El estado de stock lo calcula el modelo al guardar
-                      (metodo calcular_estado) y queda persistido en el campo
-                      "estado". Aca solo se lee: la logica de negocio no se
-                      duplica en el template.
-                    {% endcomment %}
-                    {% if producto.estado == "sin_stock" %}
-                        <td class="num stock stock-cero">
-                            <span class="stock-alerta" title="{{ producto.get_estado_display }}">
-                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                                     stroke-width="2" aria-hidden="true">
-                                    <path d="M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z"></path>
-                                    <line x1="12" y1="9" x2="12" y2="13"></line>
-                                    <line x1="12" y1="17" x2="12.01" y2="17"></line>
-                                </svg>
-                                {{ producto.cantidad_stock }}
-                            </span>
-                        </td>
-                    {% elif producto.estado == "bajo_stock" %}
-                        <td class="num stock stock-bajo">
-                            <span class="stock-alerta" title="{{ producto.get_estado_display }}">
-                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                                     stroke-width="2" aria-hidden="true">
-                                    <path d="M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z"></path>
-                                    <line x1="12" y1="9" x2="12" y2="13"></line>
-                                    <line x1="12" y1="17" x2="12.01" y2="17"></line>
-                                </svg>
-                                {{ producto.cantidad_stock }}
-                            </span>
-                        </td>
-                    {% else %}
-                        <td class="num stock" title="{{ producto.get_estado_display }}">
-                            {{ producto.cantidad_stock }}
-                        </td>
-                    {% endif %}
-
-                    <td class="acciones">
-                        <button type="button" class="btn-icono editar"
-                                aria-label="Modificar {{ producto.nombre }}">
-                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                                 stroke-width="1.5" aria-hidden="true">
-                                <path d="M11 4H4a2 2 0 00-2 2v14a2 2 0 002 2h14a2 2 0 002-2v-7"></path>
-                                <path d="M18.5 2.5a2.12 2.12 0 013 3L12 15l-4 1 1-4 9.5-9.5z"></path>
-                            </svg>
-                        </button>
-                        <button type="button" class="btn-icono eliminar"
-                                aria-label="Dar de baja {{ producto.nombre }}">
-                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                                 stroke-width="1.5" aria-hidden="true">
-                                <path d="M3 6h18M8 6V4a1 1 0 011-1h6a1 1 0 011 1v2m3 0v14a2 2 0 01-2 2H7a2 2 0 01-2-2V6"></path>
-                            </svg>
-                        </button>
-                    </td>
-                </tr>
-
-                <tr class="fila-detalle" data-detalle="{{ fid }}-{{ producto.pk }}">
-                    <td colspan="10">
-                        <div class="detalle-cuerpo">
-
-                            {% comment %}
-                              El detalle cambia segun el tipo de producto:
-
-                              - El empaquetado muestra su precio de compra, la
-                                cantidad por paquete y si es fraccionable.
-                              - El fraccionado muestra su paquete de origen y el
-                                precio de compra derivado de el (RF-02), que no
-                                es un campo almacenado sino un calculo.
-                            {% endcomment %}
-                            {% if producto.es_fraccionado %}
-
-                                <div class="detalle-campo">
-                                    <span class="etiqueta">Paquete de origen</span>
-                                    <span class="valor">{{ producto.paquete_origen.nombre }}</span>
-                                </div>
-
-                                <div class="detalle-campo">
-                                    <span class="etiqueta">Codigo del paquete</span>
-                                    <span class="valor numero">{{ producto.paquete_origen.codigo }}</span>
-                                </div>
-
-                                <div class="detalle-campo">
-                                    <span class="etiqueta">Precio de compra por {{ producto.unidad_texto }}</span>
-                                    <span class="valor numero">
-                                        {% if producto.precio_compra %}
-                                            $ {{ producto.precio_compra|floatformat:"4g" }}
-                                        {% else %}
-                                            &mdash;
-                                        {% endif %}
-                                    </span>
-                                </div>
-
-                                <div class="detalle-campo">
-                                    <span class="etiqueta">Contenido del paquete</span>
-                                    <span class="valor numero">{{ producto.paquete_origen.unidades_por_paquete_texto }}</span>
-                                </div>
-
-                            {% else %}
-
-                                <div class="detalle-campo">
-                                    <span class="etiqueta">Precio de compra</span>
-                                    <span class="valor numero">
-                                        {% if producto.precio_compra %}
-                                            $ {{ producto.precio_compra|floatformat:"0g" }}
-                                        {% else %}
-                                            &mdash;
-                                        {% endif %}
-                                    </span>
-                                </div>
-
-                                <div class="detalle-campo">
-                                    <span class="etiqueta">Unidad / peso por paquete</span>
-                                    <span class="valor numero">{{ producto.unidades_por_paquete_texto }}</span>
-                                </div>
-
-                                {% comment %}
-                                  Indicador de fraccionable.
-
-                                  NO es un input type="checkbox": es un span
-                                  decorativo. Un checkbox real seria presionable
-                                  y sugeriria que el atributo se puede cambiar
-                                  desde la tabla, cuando solo se modifica al
-                                  editar el producto.
-
-                                  Los dos iconos (tilde y cruz) estan siempre en
-                                  el DOM; el CSS decide cual mostrar segun la
-                                  clase si/no.
-                                {% endcomment %}
-                                <div class="indicador-check {% if producto.es_fraccionable %}si{% else %}no{% endif %}"
-                                     role="img"
-                                     aria-label="Este producto {% if not producto.es_fraccionable %}no {% endif %}es fraccionable">
-                                    <span class="caja" aria-hidden="true">
-                                        <svg class="icono-si" viewBox="0 0 24 24" fill="none"
-                                             stroke="currentColor" stroke-width="3">
-                                            <path d="M20 6L9 17l-5-5"></path>
-                                        </svg>
-                                        <svg class="icono-no" viewBox="0 0 24 24" fill="none"
-                                             stroke="currentColor" stroke-width="3">
-                                            <path d="M18 6L6 18M6 6l12 12"></path>
-                                        </svg>
-                                    </span>
-                                    <span class="texto">
-                                        {% if producto.es_fraccionable %}Fraccionable{% else %}No fraccionable{% endif %}
-                                    </span>
-                                </div>
-
-                            {% endif %}
-
-                            <div class="detalle-campo">
-                                <span class="etiqueta">Medicion</span>
-                                <span class="valor">{{ producto.get_medicion_display }}</span>
-                            </div>
-
-                            <div class="detalle-campo">
-                                <span class="etiqueta">Umbral minimo</span>
-                                <span class="valor numero">{{ producto.umbral_minimo }}</span>
-                            </div>
-
-                            {# get_estado_display devuelve la etiqueta legible del choice #}
-                            <div class="detalle-campo">
-                                <span class="etiqueta">Estado de stock</span>
-                                <span class="valor">{{ producto.get_estado_display }}</span>
-                            </div>
-
-                            <div class="detalle-acciones">
-                            </svg>
-                                </button>
-                                <button type="button" class="btn-icono eliminar"
-                                        aria-label="Dar de baja producto">
-                                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                                 stroke-width="1.5" aria-hidden="true">
-                                <path d="M3 6h18M8 6V4a1 1 0 011-1h6a1 1 0 011 1v2m3 0v14a2 2 0 01-2 2H7a2 2 0 01-2-2V6"></path>
-                            </svg>
-                                </button>
-                            </div>
-
-                        </div>
-                    </td>
-                </tr>
-
-                {% endwith %}
-
-                {% empty %}
-                {% comment %}
-                  Estado vacio, previsto en la excepcion del CU-07: ningun
-                  producto coincide con los filtros aplicados.
-                {% endcomment %}
-                <tr>
-                    <td colspan="10">
-                        <div class="estado-vacio">
-                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                                 stroke-width="1.5" aria-hidden="true">
-                                <circle cx="11" cy="11" r="8"></circle>
-                                <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
-                            </svg>
-                            <p>No se encontraron productos.</p>
-                            <p class="sugerencia">Proba ajustando o limpiando los filtros aplicados.</p>
-                        </div>
-                    </td>
-                </tr>
-                {% endfor %}
-
-            </tbody>
-        </table>
-    </div>
-
-    {% comment %}
-      Pie con resumen y paginacion.
-
-      Cada enlace arrastra el querystring con los filtros activos, para no
-      perderlos al cambiar de pagina.
-    {% endcomment %}
-    {% if pagina.paginator.count %}
-    <div class="tabla-pie">
-        <span class="info">
-            Mostrando {{ pagina.start_index }} a {{ pagina.end_index }}
-            de {{ pagina.paginator.count }} productos
-        </span>
-
-        {% if pagina.paginator.num_pages > 1 %}
-        <div class="paginacion">
-
-            {% if pagina.has_previous %}
-                <a class="pagina" aria-label="Pagina anterior"
-                   href="?page={{ pagina.previous_page_number }}{% if querystring %}&amp;{{ querystring }}{% endif %}">&lsaquo;</a>
-            {% else %}
-                <button type="button" class="pagina" disabled aria-label="Pagina anterior">&lsaquo;</button>
-            {% endif %}
-
-            {% comment %}
-              El rango viene ya calculado desde la vista: los templates de
-              Django no pueden llamar metodos con argumentos.
-            {% endcomment %}
-            {% for numero in rango_paginas %}
-                {% if numero == elipsis %}
-                    <button type="button" class="pagina" disabled>{{ numero }}</button>
-                {% elif numero == pagina.number %}
-                    <a class="pagina activa" aria-current="page"
-                       href="?page={{ numero }}{% if querystring %}&amp;{{ querystring }}{% endif %}">{{ numero }}</a>
-                {% else %}
-                    <a class="pagina"
-                       href="?page={{ numero }}{% if querystring %}&amp;{{ querystring }}{% endif %}">{{ numero }}</a>
-                {% endif %}
-            {% endfor %}
-
-            {% if pagina.has_next %}
-                <a class="pagina" aria-label="Pagina siguiente"
-                   href="?page={{ pagina.next_page_number }}{% if querystring %}&amp;{{ querystring }}{% endif %}">&rsaquo;</a>
-            {% else %}
-                <button type="button" class="pagina" disabled aria-label="Pagina siguiente">&rsaquo;</button>
-            {% endif %}
-
-        </div>
-        {% endif %}
-    </div>
-    {% endif %}
-</div>
+{% include "inventario/partials/_tabla_productos.html" %}
 
 <script>
     /**
@@ -603,8 +307,6 @@
      * Se incluye el tipo porque la lista mezcla dos modelos con numeracion
      * independiente: un empaquetado y un fraccionado pueden tener el mismo pk,
      * y sin el prefijo el despliegue abriria la fila equivocada.
-     *
-     * @param {string} id  Identificador combinado de la fila.
      */
     function alternarDetalle(id) {
         const fila = document.querySelector('[data-producto="' + id + '"]');
@@ -617,19 +319,49 @@
     }
 
     /**
-     * Evita que el despliegue se active al pulsar los botones de accion.
+     * Vacia todos los campos de filtro y recarga la lista completa.
      *
-     * Los botones de editar y eliminar estan dentro de la fila, que tiene el
-     * onclick de despliegue. Sin esto, hacer clic en "eliminar" tambien
-     * desplegaria el detalle, porque el evento sube por el arbol del DOM hasta
-     * la fila (propagacion). stopPropagation lo corta en el boton.
+     * Se manipula el formulario en lugar de navegar a la URL sin parametros,
+     * para que la limpieza tambien ocurra sin recargar la pagina. Al terminar,
+     * se dispara la peticion de HTMX de forma explicita: cambiar los valores
+     * por codigo no emite el evento "change" que el formulario escucha.
      */
-    document.querySelectorAll(".fila-producto .btn-icono").forEach(function (boton) {
-        boton.addEventListener("click", function (evento) {
-            evento.stopPropagation();
-        });
+    function limpiarFiltros() {
+        const formulario = document.getElementById("form-filtros");
+        if (!formulario) return;
+
+        formulario.querySelector('input[name="tipo"][value="todos"]').checked = true;
+        formulario.querySelector('#f-buscar').value = "";
+        formulario.querySelector('#f-tipobusqueda').value = "nombre";
+        formulario.querySelector('#f-marca').value = "";
+        formulario.querySelector('#f-modelo').value = "";
+        formulario.querySelector('#f-categoria').value = "";
+        formulario.querySelector('#f-tamano').value = "";
+        formulario.querySelector('#f-estado').value = "";
+
+        htmx.trigger(formulario, "submit");
+    }
+
+    {% comment %}
+      Delegacion de eventos para el despliegue de filas.
+
+      Se escucha en el documento y no en cada fila porque HTMX reemplaza la
+      tabla entera al filtrar: los listeners registrados sobre las filas
+      originales dejarian de existir, y las filas nuevas quedarian sin
+      responder al clic.
+
+      La comprobacion de btn-icono al inicio reemplaza al stopPropagation que
+      habia antes: si el clic vino de un boton de accion, no se despliega el
+      detalle.
+    {% endcomment %}
+    document.addEventListener("click", function (evento) {
+        if (evento.target.closest(".btn-icono")) return;
+
+        const fila = evento.target.closest(".fila-producto");
+        if (!fila) return;
+
+        alternarDetalle(fila.dataset.producto);
     });
 </script>
 
 {% endblock %}
-

@@ -328,37 +328,12 @@ body.sidebar-colapsada .sidebar-item .etiqueta {
 body.sidebar-colapsada .sidebar-item {
     justify-content: center;
     padding: 5px 0;
+    gap: 0;
 }
 
-/* ---------------------------------------------------------------------------
-   TOOLTIP EN MODO COLAPSADO
-
-   Con la sidebar cerrada los iconos solos son ambiguos, así que al pasar el
-   mouse aparece el nombre de la pantalla. Se construye con el atributo
-   data-etiqueta del item, sin markup adicional.
-   --------------------------------------------------------------------------- */
-body.sidebar-colapsada .sidebar-item::after {
-    content: attr(data-etiqueta);
-    position: absolute;
-    left: calc(100% + 8px);
-    top: 50%;
-    transform: translateY(-50%);
-    background: var(--card-bg);
-    border: 1px solid var(--acento);
-    color: var(--acento);
-    padding: 4px 8px;
-    font-size: 0.53rem;
-    letter-spacing: 0.9px;
-    text-transform: uppercase;
-    white-space: nowrap;
-    opacity: 0;
-    pointer-events: none;
-    transition: opacity 0.2s ease;
-    z-index: 200;
-}
-
-body.sidebar-colapsada .sidebar-item:hover::after {
-    opacity: 1;
+body.sidebar-colapsada .sidebar-nav {
+    padding-left: 0;
+    padding-right: 0;
 }
 
 /* ---------------------------------------------------------------------------
@@ -422,6 +397,7 @@ body.sidebar-colapsada .sidebar-item:hover::after {
 body.sidebar-colapsada .sidebar-usuario {
     justify-content: center;
     padding: 4px 0;
+    gap: 0;
 }
 
 body.sidebar-colapsada .sidebar-usuario .datos {
@@ -467,9 +443,18 @@ body.sidebar-colapsada .sidebar-usuario .datos {
     transition: opacity 0.15s ease;
 }
 
+/* El cierre de sesión es un formulario POST, no un enlace. El form no debe
+   introducir espaciado propio: el botón interior ya trae el suyo. */
+.sidebar-form {
+    margin: 0;
+    padding: 0;
+    width: 100%;
+}
+
 body.sidebar-colapsada .sidebar-accion {
     justify-content: center;
     padding: 5px 0;
+    gap: 0;
 }
 
 body.sidebar-colapsada .sidebar-accion svg {
@@ -481,6 +466,8 @@ body.sidebar-colapsada .sidebar-accion .etiqueta {
     width: 0;
     overflow: hidden;
 }
+
+
 
 /* ---------------------------------------------------------------------------
    RESPONSIVE

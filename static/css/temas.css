@@ -99,6 +99,15 @@
     --accion-eliminar: #ff5c5c;
     --accion-eliminar-borde: rgba(255, 92, 92, 0.45);
     --accion-eliminar-fondo: rgba(255, 92, 92, 0.12);
+
+    /* ---- Pantalla de carga ---- */
+    --cargando-fondo: rgba(5, 5, 5, 0.82);
+    /* Color plano de la tarjeta. Hace falta aparte de --card-bg porque la
+       ranura del tornillo se dibuja en SVG, y los degradados no sirven ahí. */
+    --card-bg-solido: #0a0a0a;
+
+    /* ---- Notificaciones ---- */
+    --notif-aviso: #a855f7;
 }
 
 /* ---------------------------------------------------------------------------
@@ -174,6 +183,13 @@
     --accion-eliminar: #c22c2c;
     --accion-eliminar-borde: rgba(194, 44, 44, 0.45);
     --accion-eliminar-fondo: rgba(194, 44, 44, 0.1);
+
+    /* ---- Pantalla de carga ---- */
+    --cargando-fondo: rgba(244, 241, 234, 0.88);
+    --card-bg-solido: #ffffff;
+
+    /* ---- Notificaciones ---- */
+    --notif-aviso: #7c3aed;
 }
 
 /* ---------------------------------------------------------------------------

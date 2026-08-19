@@ -8,7 +8,7 @@ propias del sistema estén terminadas. No es la interfaz que usará el negocio.
 
 from django.contrib import admin
 
-from .models import ProductoEmpaquetado, ProductoFraccionado
+from .models import FormulaCalculo, ProductoEmpaquetado, ProductoFraccionado
 
 
 @admin.register(ProductoEmpaquetado)
@@ -75,7 +75,6 @@ class ProductoFraccionadoAdmin(admin.ModelAdmin):
         "codigo",
         "nombre",
         "paquete_origen",
-        "precio_compra_calculado",
         "precio_venta",
         "cantidad_stock",
         "estado",
@@ -90,7 +89,6 @@ class ProductoFraccionadoAdmin(admin.ModelAdmin):
     #   - estado: lo recalcula save() a partir del stock y el umbral
     #   - precio_compra_calculado: deriva del paquete de origen (RF-02)
     readonly_fields = (
-        "precio_compra_calculado",
         "precio_venta",
         "estado",
         "creado",
@@ -112,7 +110,7 @@ class ProductoFraccionadoAdmin(admin.ModelAdmin):
         (
             "Origen y precios",
             {
-                "fields": ("paquete_origen", "precio_compra_calculado", "precio_venta"),
+                "fields": ("paquete_origen", "precio_venta"),
                 "description": (
                     "El precio de compra no se carga a mano: se calcula dividiendo "
                     "el precio del paquete de origen por su contenido (RF-02)."
@@ -133,16 +131,27 @@ class ProductoFraccionadoAdmin(admin.ModelAdmin):
         ),
     )
 
-    @admin.display(description="precio de compra (calculado)")
-    def precio_compra_calculado(self, obj):
-        """
-        Muestra el precio de compra derivado del paquete de origen.
 
-        Se define como método del admin y no se referencia la propiedad
-        directamente porque el admin necesita una etiqueta legible y un manejo
-        explícito del caso en que el paquete todavía no tenga precio cargado.
-        """
-        precio = obj.precio_compra
-        if precio is None:
-            return "—"
-        return f"$ {precio} por {obj.unidad_texto}"
+@admin.register(FormulaCalculo)
+class FormulaCalculoAdmin(admin.ModelAdmin):
+    list_display = ("iva", "ganancia", "factor", "modificado")
+    readonly_fields = ("factor", "expresion", "modificado")
+
+    # Es un singleton: no debe poder crearse una segunda configuración ni
+    # borrarse la existente, porque sin fórmula el sistema no puede calcular
+    # ningún precio de venta.
+    def has_add_permission(self, request):
+        return not FormulaCalculo.objects.exists()
+
+    def has_delete_permission(self, request, obj=None):
+        return False
+
+    def save_model(self, request, obj, form, change):
+        """Al cambiar la fórmula, recalcula todos los precios (CU-09)."""
+        super().save_model(request, obj, form, change)
+        empaquetados, fraccionados = obj.recalcular_todos_los_precios()
+        self.message_user(
+            request,
+            f"Se recalcularon {empaquetados} precios de empaquetados "
+            f"y {fraccionados} de fraccionados.",
+        )

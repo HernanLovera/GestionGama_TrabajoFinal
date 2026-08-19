@@ -1,0 +1,381 @@
+{% comment %}
+  TABLA DE PRODUCTOS - Gestion Gama
+  ----------------------------------------------------------------------------
+  Fragmento reutilizable con la tabla y su paginacion.
+
+  Se separo en un partial propio para que HTMX pueda reemplazarlo sin recargar
+  la pagina: cuando la peticion llega desde el formulario de filtros, la vista
+  devuelve unicamente este archivo en lugar de la pantalla completa.
+
+  El id "tabla-productos" es el destino de los intercambios (hx-target). Debe
+  estar en el elemento raiz del fragmento, porque el reemplazo se hace con
+  hx-swap="outerHTML": el nodo entero se sustituye por la respuesta, y si el id
+  no viniera en ella, el siguiente intercambio no encontraria donde insertar.
+{% endcomment %}
+
+<div class="panel" id="tabla-productos">
+    <div class="tabla-envoltorio">
+        <table class="tabla">
+            <thead>
+                <tr>
+                    <th>Nombre</th>
+                    <th>Codigo</th>
+                    <th>Tipo</th>
+                    <th>Marca</th>
+                    <th>Modelo</th>
+                    <th>Categoria</th>
+                    <th>Tamano</th>
+                    <th class="num">Precio venta</th>
+                    <th class="num">Stock</th>
+                    <th class="acciones">Acciones</th>
+                </tr>
+            </thead>
+            <tbody>
+
+                {% comment %}
+                  Cada producto ocupa DOS filas: la visible con los datos
+                  principales, y una fila de detalle oculta que se despliega al
+                  hacer clic sobre ella.
+
+                  Se usan dos filas hermanas en lugar de anidar el detalle dentro
+                  de una celda, porque necesita ocupar todo el ancho de la tabla
+                  (colspan), algo imposible desde dentro de una sola columna.
+
+                  El identificador combina tipo y clave primaria: como la lista
+                  mezcla dos modelos con numeracion independiente, un empaquetado
+                  y un fraccionado pueden tener el mismo pk, y sin el prefijo el
+                  despliegue abriria la fila equivocada.
+                {% endcomment %}
+                {% for producto in productos %}
+
+                {% with fid=producto.tipo_display|lower %}
+
+                <tr class="fila-producto" data-producto="{{ fid }}-{{ producto.pk }}">
+                    <td class="col-nombre">
+                        <span class="nombre-contenido">
+                            <span class="flecha-expandir" aria-hidden="true">
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                                     stroke-width="2.5">
+                                    <path d="M9 18l6-6-6-6"></path>
+                                </svg>
+                            </span>
+                            {{ producto.nombre }}
+                        </span>
+                    </td>
+                    <td class="col-codigo">{{ producto.codigo }}</td>
+
+                    {# El tipo se resuelve con el discriminador del modelo #}
+                    <td>
+                        {% if producto.es_fraccionado %}
+                            <span class="tag tag-fraccionado">Fraccionado</span>
+                        {% else %}
+                            <span class="tag tag-empaquetado">Empaquetado</span>
+                        {% endif %}
+                    </td>
+
+                    <td>{% if producto.marca %}{{ producto.marca }}{% else %}<span class="vacio">&mdash;</span>{% endif %}</td>
+                    <td>{% if producto.modelo %}{{ producto.modelo }}{% else %}<span class="vacio">&mdash;</span>{% endif %}</td>
+                    <td>{% if producto.categoria %}{{ producto.categoria }}{% else %}<span class="vacio">&mdash;</span>{% endif %}</td>
+                    <td>{% if producto.tamano %}{{ producto.tamano }}{% else %}<span class="vacio">&mdash;</span>{% endif %}</td>
+
+                    {% comment %}
+                      Los precios de fraccionados suelen ser fracciones pequenas
+                      (un gramo, un tornillo), asi que se muestran con dos
+                      decimales; los de empaquetados, redondeados a entero.
+                    {% endcomment %}
+                    <td class="num">
+                        {% if producto.precio_venta %}
+                            {% if producto.es_fraccionado %}
+                                $ {{ producto.precio_venta|floatformat:"2g" }}
+                            {% else %}
+                                $ {{ producto.precio_venta|floatformat:"0g" }}
+                            {% endif %}
+                        {% else %}
+                            <span class="vacio">&mdash;</span>
+                        {% endif %}
+                    </td>
+
+                    {% comment %}
+                      El estado de stock lo calcula el modelo al guardar
+                      (metodo calcular_estado) y queda persistido en el campo
+                      "estado". Aca solo se lee: la logica de negocio no se
+                      duplica en el template.
+                    {% endcomment %}
+                    {% if producto.estado == "sin_stock" %}
+                        <td class="num stock stock-cero">
+                            <span class="stock-alerta" title="{{ producto.get_estado_display }}">
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                                     stroke-width="2" aria-hidden="true">
+                                    <path d="M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z"></path>
+                                    <line x1="12" y1="9" x2="12" y2="13"></line>
+                                    <line x1="12" y1="17" x2="12.01" y2="17"></line>
+                                </svg>
+                                {{ producto.stock_texto }}
+                            </span>
+                        </td>
+                    {% elif producto.estado == "bajo_stock" %}
+                        <td class="num stock stock-bajo">
+                            <span class="stock-alerta" title="{{ producto.get_estado_display }}">
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                                     stroke-width="2" aria-hidden="true">
+                                    <path d="M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z"></path>
+                                    <line x1="12" y1="9" x2="12" y2="13"></line>
+                                    <line x1="12" y1="17" x2="12.01" y2="17"></line>
+                                </svg>
+                                {{ producto.stock_texto }}
+                            </span>
+                        </td>
+                    {% else %}
+                        <td class="num stock" title="{{ producto.get_estado_display }}">
+                            {{ producto.stock_texto }}
+                        </td>
+                    {% endif %}
+
+                    <td class="acciones">
+                        <button type="button" class="btn-icono editar"
+                                aria-label="Modificar {{ producto.nombre }}">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                                 stroke-width="1.5" aria-hidden="true">
+                                <path d="M11 4H4a2 2 0 00-2 2v14a2 2 0 002 2h14a2 2 0 002-2v-7"></path>
+                                <path d="M18.5 2.5a2.12 2.12 0 013 3L12 15l-4 1 1-4 9.5-9.5z"></path>
+                            </svg>
+                        </button>
+                        <button type="button" class="btn-icono eliminar"
+                                aria-label="Dar de baja {{ producto.nombre }}">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                                 stroke-width="1.5" aria-hidden="true">
+                                <path d="M3 6h18M8 6V4a1 1 0 011-1h6a1 1 0 011 1v2m3 0v14a2 2 0 01-2 2H7a2 2 0 01-2-2V6"></path>
+                            </svg>
+                        </button>
+                    </td>
+                </tr>
+
+                <tr class="fila-detalle" data-detalle="{{ fid }}-{{ producto.pk }}">
+                    <td colspan="10">
+                        <div class="detalle-cuerpo">
+
+                            {% comment %}
+                              El detalle cambia segun el tipo de producto:
+
+                              - El empaquetado muestra su precio de compra, la
+                                cantidad por paquete y si es fraccionable.
+                              - El fraccionado muestra su paquete de origen. No
+                                tiene precio de compra propio: no se compra por
+                                separado, se obtiene al abrir un paquete.
+                            {% endcomment %}
+                            {% if producto.es_fraccionado %}
+
+                                <div class="detalle-campo">
+                                    <span class="etiqueta">Paquete de origen</span>
+                                    <span class="valor">{{ producto.paquete_origen.nombre }}</span>
+                                </div>
+
+                                <div class="detalle-campo">
+                                    <span class="etiqueta">Codigo del paquete</span>
+                                    <span class="valor numero">{{ producto.paquete_origen.codigo }}</span>
+                                </div>
+
+                                <div class="detalle-campo">
+                                    <span class="etiqueta">Precio de compra del paquete</span>
+                                    <span class="valor numero">
+                                        {% if producto.paquete_origen.precio_compra %}
+                                            $ {{ producto.paquete_origen.precio_compra|floatformat:"0g" }}
+                                        {% else %}
+                                            &mdash;
+                                        {% endif %}
+                                    </span>
+                                </div>
+
+                                <div class="detalle-campo">
+                                    <span class="etiqueta">Contenido del paquete</span>
+                                    <span class="valor numero">{{ producto.paquete_origen.unidades_por_paquete_texto }}</span>
+                                </div>
+
+                            {% else %}
+
+                                <div class="detalle-campo">
+                                    <span class="etiqueta">Precio de compra</span>
+                                    <span class="valor numero">
+                                        {% if producto.precio_compra %}
+                                            $ {{ producto.precio_compra|floatformat:"0g" }}
+                                        {% else %}
+                                            &mdash;
+                                        {% endif %}
+                                    </span>
+                                </div>
+
+                                <div class="detalle-campo">
+                                    <span class="etiqueta">Unidad / peso por paquete</span>
+                                    <span class="valor numero">{{ producto.unidades_por_paquete_texto }}</span>
+                                </div>
+
+                                {% comment %}
+                                  Indicador de fraccionable.
+
+                                  NO es un input type="checkbox": es un span
+                                  decorativo. Un checkbox real seria presionable
+                                  y sugeriria que el atributo se puede cambiar
+                                  desde la tabla, cuando solo se modifica al
+                                  editar el producto.
+
+                                  Los dos iconos (tilde y cruz) estan siempre en
+                                  el DOM; el CSS decide cual mostrar segun la
+                                  clase si/no.
+                                {% endcomment %}
+                                <div class="indicador-check {% if producto.es_fraccionable %}si{% else %}no{% endif %}"
+                                     role="img"
+                                     aria-label="Este producto {% if not producto.es_fraccionable %}no {% endif %}es fraccionable">
+                                    <span class="caja" aria-hidden="true">
+                                        <svg class="icono-si" viewBox="0 0 24 24" fill="none"
+                                             stroke="currentColor" stroke-width="3">
+                                            <path d="M20 6L9 17l-5-5"></path>
+                                        </svg>
+                                        <svg class="icono-no" viewBox="0 0 24 24" fill="none"
+                                             stroke="currentColor" stroke-width="3">
+                                            <path d="M18 6L6 18M6 6l12 12"></path>
+                                        </svg>
+                                    </span>
+                                    <span class="texto">
+                                        {% if producto.es_fraccionable %}Fraccionable{% else %}No fraccionable{% endif %}
+                                    </span>
+                                </div>
+
+                            {% endif %}
+
+                            <div class="detalle-campo">
+                                <span class="etiqueta">Medicion</span>
+                                <span class="valor">{{ producto.get_medicion_display }}</span>
+                            </div>
+
+                            {% comment %}
+                              El umbral minimo y su boton de edicion van
+                              agrupados: el boton edita ese campo en concreto, y
+                              mantenerlos juntos evita que queden separados al
+                              reacomodarse la fila en pantallas angostas.
+
+                              El detalle no incluye boton de eliminar: dar de
+                              baja un producto es una accion destructiva que
+                              corresponde a la fila principal, donde el usuario
+                              la ejecuta de forma deliberada y no mientras esta
+                              consultando datos.
+                            {% endcomment %}
+                            <div class="detalle-grupo">
+                                <div class="detalle-campo">
+                                    <span class="etiqueta">Umbral minimo</span>
+                                    <span class="valor numero">{{ producto.umbral_minimo }}</span>
+                                </div>
+
+                                <button type="button" class="btn-icono editar"
+                                        aria-label="Modificar umbral minimo de {{ producto.nombre }}">
+                                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                                 stroke-width="1.5" aria-hidden="true">
+                                <path d="M11 4H4a2 2 0 00-2 2v14a2 2 0 002 2h14a2 2 0 002-2v-7"></path>
+                                <path d="M18.5 2.5a2.12 2.12 0 013 3L12 15l-4 1 1-4 9.5-9.5z"></path>
+                            </svg>
+                                </button>
+                            </div>
+
+                            {# get_estado_display devuelve la etiqueta legible del choice #}
+                            <div class="detalle-campo">
+                                <span class="etiqueta">Estado de stock</span>
+                                <span class="valor">{{ producto.get_estado_display }}</span>
+                            </div>
+
+                        </div>
+                    </td>
+                </tr>
+
+                {% endwith %}
+
+                {% empty %}
+                {% comment %}
+                  Estado vacio, previsto en la excepcion del CU-07: ningun
+                  producto coincide con los filtros aplicados.
+                {% endcomment %}
+                <tr>
+                    <td colspan="10">
+                        <div class="estado-vacio">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                                 stroke-width="1.5" aria-hidden="true">
+                                <circle cx="11" cy="11" r="8"></circle>
+                                <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+                            </svg>
+                            <p>No se encontraron productos.</p>
+                            <p class="sugerencia">Proba ajustando o limpiando los filtros aplicados.</p>
+                        </div>
+                    </td>
+                </tr>
+                {% endfor %}
+
+            </tbody>
+        </table>
+    </div>
+
+    {% comment %}
+      Pie con resumen y paginacion.
+
+      Los enlaces de pagina usan hx-get en lugar de una navegacion normal, para
+      que el cambio de pagina tambien ocurra sin recargar. Conservan el href
+      como respaldo: si el navegador tuviera JavaScript deshabilitado, seguirian
+      funcionando de forma tradicional.
+
+      Cada enlace arrastra el querystring con los filtros activos, para no
+      perderlos al cambiar de pagina.
+    {% endcomment %}
+    {% if pagina.paginator.count %}
+    <div class="tabla-pie">
+        <span class="info">
+            Mostrando {{ pagina.start_index }} a {{ pagina.end_index }}
+            de {{ pagina.paginator.count }} productos
+        </span>
+
+        {% if pagina.paginator.num_pages > 1 %}
+        <div class="paginacion">
+
+            {% if pagina.has_previous %}
+                <a class="pagina" aria-label="Pagina anterior"
+                   href="?page={{ pagina.previous_page_number }}{% if querystring %}&amp;{{ querystring }}{% endif %}"
+                   hx-get="?page={{ pagina.previous_page_number }}{% if querystring %}&amp;{{ querystring }}{% endif %}"
+                   hx-target="#tabla-productos" hx-swap="outerHTML"
+                   hx-push-url="true" data-sin-carga>&lsaquo;</a>
+            {% else %}
+                <button type="button" class="pagina" disabled aria-label="Pagina anterior">&lsaquo;</button>
+            {% endif %}
+
+            {% comment %}
+              El rango viene ya calculado desde la vista: los templates de
+              Django no pueden llamar metodos con argumentos.
+            {% endcomment %}
+            {% for numero in rango_paginas %}
+                {% if numero == elipsis %}
+                    <button type="button" class="pagina" disabled>{{ numero }}</button>
+                {% elif numero == pagina.number %}
+                    <a class="pagina activa" aria-current="page"
+                       href="?page={{ numero }}{% if querystring %}&amp;{{ querystring }}{% endif %}"
+                       hx-get="?page={{ numero }}{% if querystring %}&amp;{{ querystring }}{% endif %}"
+                       hx-target="#tabla-productos" hx-swap="outerHTML"
+                       hx-push-url="true" data-sin-carga>{{ numero }}</a>
+                {% else %}
+                    <a class="pagina"
+                       href="?page={{ numero }}{% if querystring %}&amp;{{ querystring }}{% endif %}"
+                       hx-get="?page={{ numero }}{% if querystring %}&amp;{{ querystring }}{% endif %}"
+                       hx-target="#tabla-productos" hx-swap="outerHTML"
+                       hx-push-url="true" data-sin-carga>{{ numero }}</a>
+                {% endif %}
+            {% endfor %}
+
+            {% if pagina.has_next %}
+                <a class="pagina" aria-label="Pagina siguiente"
+                   href="?page={{ pagina.next_page_number }}{% if querystring %}&amp;{{ querystring }}{% endif %}"
+                   hx-get="?page={{ pagina.next_page_number }}{% if querystring %}&amp;{{ querystring }}{% endif %}"
+                   hx-target="#tabla-productos" hx-swap="outerHTML"
+                   hx-push-url="true" data-sin-carga>&rsaquo;</a>
+            {% else %}
+                <button type="button" class="pagina" disabled aria-label="Pagina siguiente">&rsaquo;</button>
+            {% endif %}
+
+        </div>
+        {% endif %}
+    </div>
+    {% endif %}
+</div>

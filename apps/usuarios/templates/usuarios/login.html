@@ -48,7 +48,8 @@
                 <p class="titulo">Gama</p>
             </div>
 
-            <form class="login-form" method="post" action="{% url 'usuarios:login' %}">
+            <form class="login-form" method="post" action="{% url 'usuarios:login' %}" data-mensaje-carga="Iniciando sesión...">
+                {# Token CSRF para proteger el formulario #}
                 {% csrf_token %}
 
                 {# Campo de correo electrónico #}

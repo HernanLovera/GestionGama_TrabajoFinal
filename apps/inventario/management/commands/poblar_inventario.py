@@ -75,10 +75,6 @@ CATALOGO = [
 
 MARCAS = ["Stanley", "Bahco", "Tramontina", "Black+Decker", "Sika", "Alba", "Generica"]
 
-# Margen provisional para calcular el precio de venta. Cuando se implemente el
-# CU-08, este valor debe salir de la fórmula configurada por el gerente.
-MARGEN = Decimal("1.62")
-
 
 class Command(BaseCommand):
     help = "Carga productos empaquetados y fraccionados de prueba en el inventario."
@@ -145,7 +141,6 @@ class Command(BaseCommand):
                 continue
 
             precio_compra = Decimal(random.randrange(800, 45000, 50))  # nosec B311
-            precio_venta = (precio_compra * MARGEN).quantize(Decimal("0.0001"))  # nosec B311
 
             if medicion == "peso":
                 cantidad_paquete = Decimal(random.choice([1, 5, 10, 25]))  # nosec B311
@@ -180,7 +175,6 @@ class Command(BaseCommand):
                 categoria=categoria,
                 tamano=tamano,
                 precio_compra=precio_compra,
-                precio_venta=precio_venta,
                 es_fraccionable=fraccionable,
                 medicion=medicion,
                 cantidad_por_paquete=cantidad_paquete,
@@ -214,13 +208,22 @@ class Command(BaseCommand):
             # paquetes abiertos. Se genera de forma independiente al del
             # empaquetado, porque son dos existencias distintas: paquetes
             # cerrados por un lado y unidades sueltas por el otro.
+            #
+            # Se usa Decimal porque cantidad_stock del fraccionado admite
+            # decimales: un producto vendido por peso puede quedar en 30,5 kg.
             sorteo_f = random.random()  # nosec B311
             if sorteo_f < 0.12:
-                stock_f = 0
+                stock_f = Decimal("0")
             elif sorteo_f < 0.32:
-                stock_f = random.randint(1, umbral_f)  # nosec B311
+                stock_f = Decimal(random.randint(1, umbral_f))  # nosec B311
             else:
-                stock_f = random.randint(umbral_f + 1, umbral_f * 4)  # nosec B311
+                stock_f = Decimal(random.randint(umbral_f + 1, umbral_f * 4))  # nosec B311
+
+            # Los productos vendidos por peso reciben una fracción, para que la
+            # pantalla muestre el caso realista: quien compra medio kilo deja el
+            # inventario en 30,5 y no en 30.
+            if medicion == "peso" and stock_f > 0:
+                stock_f += Decimal(random.choice(["0", "0.5", "0.25", "0.1"]))  # nosec B311
 
             # El precio de venta del fraccionado se deriva de su propio precio
             # de compra calculado, aplicando el mismo margen provisional.
@@ -236,12 +239,6 @@ class Command(BaseCommand):
                 umbral_minimo=umbral_f,
                 paquete_origen=empaquetado,
             )
-            # precio_compra es una propiedad de solo lectura: se consulta desde
-            # la instancia ya construida, que conoce su paquete de origen.
-            if fraccionado.precio_compra is not None:
-                fraccionado.precio_venta = (fraccionado.precio_compra * MARGEN).quantize(
-                    Decimal("0.0001")
-                )
 
             fraccionado.save()
             creados_f += 1

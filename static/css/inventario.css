@@ -935,14 +935,75 @@
     color: var(--texto-secundario);
 }
 
-/* Acciones del detalle, alineadas a la derecha */
-.detalle-acciones {
-    margin-left: auto;
+/* Agrupa un dato con su botón de edición, para que no se separen al
+   reacomodarse la fila en pantallas angostas. */
+.detalle-grupo {
     display: flex;
-    gap: 6px;
-    align-items: center;
-    padding-bottom: 2px;
+    align-items: flex-end;
+    gap: 8px;
 }
+
+/* ---------------------------------------------------------------------------
+   INDICADOR DE CARGA DE LA TABLA
+
+   Mientras HTMX pide la lista filtrada, la tabla se atenúa y deja de responder
+   a los clics. Es una señal más discreta que la pantalla de carga completa, y
+   apropiada para una operación que dura fracciones de segundo: una
+   superposición en cada tecla escrita interrumpiría más de lo que informa.
+
+   HTMX agrega la clase htmx-request al elemento indicado en hx-indicator
+   mientras la petición está en curso, y la quita al terminar. No hace falta
+   escribir JavaScript para esto.
+   --------------------------------------------------------------------------- */
+#tabla-productos {
+    transition: opacity 0.15s ease;
+}
+
+#tabla-productos.htmx-request {
+    opacity: 0.45;
+    pointer-events: none;
+}
+
+/* Barra de progreso indeterminada sobre el borde superior de la tabla, para
+   que el usuario vea que la consulta está en curso y no solo que el contenido
+   se atenuó. Se dibuja con un pseudo-elemento: no requiere marcado extra ni
+   que HTMX lo inserte. */
+#tabla-productos.htmx-request::after {
+    content: "";
+    position: absolute;
+    top: 2px;
+    left: 0;
+    height: 2px;
+    width: 35%;
+    background: var(--acento);
+    animation: recorrer-tabla 0.9s ease-in-out infinite;
+}
+
+@keyframes recorrer-tabla {
+    0% {
+        transform: translateX(-100%);
+    }
+    100% {
+        transform: translateX(320%);
+    }
+}
+
+/* El panel ya tiene position: relative por su franja superior; se declara acá
+   de nuevo por si esa regla cambiara, para que el pseudo-elemento no se
+   posicione respecto de la ventana. */
+#tabla-productos {
+    position: relative;
+    overflow: hidden;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    #tabla-productos.htmx-request::after {
+        animation: none;
+        width: 100%;
+        opacity: 0.5;
+    }
+}
+
 
 /* ---------------------------------------------------------------------------
    RESPONSIVE (RNF-08)
@@ -977,9 +1038,14 @@
         padding: 12px 14px 14px 18px;
     }
 
-    .detalle-acciones {
-        margin-left: 0;
-        width: 100%;
+    /* Traducción del factor a lenguaje llano, debajo de la expresión. */
+    .formula-detalle {
+        display: block;
+        font-size: 0.6rem;
+        letter-spacing: 0.5px;
+        color: var(--texto-secundario);
+        margin-top: 5px;
+        padding-left: 12px;
     }
 }
 

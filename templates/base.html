@@ -1,29 +1,37 @@
 {% load static django_htmx %}
 <!DOCTYPE html>
 {% comment %}
-  El atributo data-tema en <html> es el que controla todo el sistema de temas.
-  Al vivir en el elemento raíz, un solo cambio afecta simultáneamente al fondo
-  global y a todas las pantallas, sin necesidad de coordinarlos entre sí.
+  El atributo data-tema en html es el que controla todo el sistema de temas.
+  Al vivir en el elemento raiz, un solo cambio afecta simultaneamente al fondo
+  global y a todas las pantallas, sin necesidad de coordinarlos entre si.
+
+  Su valor sale del perfil del usuario (RNF-10). Para un visitante anonimo
+  -la pantalla de login- se usa el tema oscuro por defecto.
 {% endcomment %}
-<html lang="es" data-tema="oscuro">
+<html lang="es"
+      data-tema="{% if user.is_authenticated %}{{ user.tema }}{% else %}oscuro{% endif %}"
+      {% if user.is_authenticated %}data-url-tema="{% url 'usuarios:cambiar_tema' %}"{% endif %}>
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>{% block title %}Gestión Gama{% endblock %}</title>
+    <title>{% block title %}Gestion Gama{% endblock %}</title>
 
     {% comment %}
       El orden de las hojas de estilo importa:
 
       1. temas.css define las variables de color. Debe ir primero porque todas
-         las demás hojas dependen de sus valores.
-      2. base.css define la estructura y tipografía general.
+         las demas hojas dependen de sus valores.
+      2. base.css define la estructura y tipografia general.
       3. fondo.css define el fondo animado global.
-      4. extra_css permite a cada pantalla cargar su propia hoja.
+      4. sidebar.css define la barra lateral.
+      5. extra_css permite a cada pantalla cargar su propia hoja.
     {% endcomment %}
     <link rel="stylesheet" href="{% static 'css/temas.css' %}">
     <link rel="stylesheet" href="{% static 'css/base.css' %}">
     <link rel="stylesheet" href="{% static 'css/fondo.css' %}">
     <link rel="stylesheet" href="{% static 'css/sidebar.css' %}">
+    <link rel="stylesheet" href="{% static 'css/cargando.css' %}">
+    <link rel="stylesheet" href="{% static 'css/notificaciones.css' %}">
 
     {% block extra_css %}{% endblock %}
 </head>
@@ -32,24 +40,17 @@
     {% comment %}
       FONDO GLOBAL
 
-      Va como primer elemento del body, antes de cualquier contenido. No es
-      estrictamente necesario por su posición en el HTML (el z-index negativo
-      ya lo manda al fondo), pero declararlo primero deja explícito que es la
-      capa base sobre la que se dibuja todo lo demás.
-
-      Es un div vacío a propósito: su única función es pintar el patrón. No
-      contiene ni debe contener contenido, porque pointer-events: none haría
-      que cualquier elemento interactivo dentro de él quedara inutilizable.
-
-      Se declara una sola vez acá y todas las pantallas que extiendan este
-      template lo heredan automáticamente.
+      Div vacio a proposito: su unica funcion es pintar el patron. No contiene
+      ni debe contener contenido, porque pointer-events: none haria que
+      cualquier elemento interactivo dentro de el quedara inutilizable.
     {% endcomment %}
     <div class="fondo-global" aria-hidden="true"></div>
+    {% include "partials/cargando.html" %}
 
     {% comment %}
       La sidebar no viene por defecto: cada pantalla que la necesite la activa
-      sobreescribiendo estos dos bloques. Así el login queda sin sidebar sin
-      tener que hacer nada, y las pantallas de gestión la piden explícitamente.
+      sobreescribiendo estos dos bloques. Asi el login queda sin sidebar sin
+      tener que hacer nada, y las pantallas de gestion la piden explicitamente.
     {% endcomment %}
     {% block sidebar %}{% endblock %}
 
@@ -57,8 +58,84 @@
         {% block content %}{% endblock %}
     </div>
 
+    {% comment %}
+      HTMX se carga al final del body y no en el head: asi el navegador muestra
+      el HTML primero y procesa el script despues, dando una carga inicial
+      percibida mas rapida. HTMX escanea el DOM al terminar de cargar, asi que
+      igual detecta todos los atributos hx-* de la pagina.
+    {% endcomment %}
     <script src="{% static 'js/htmx.min.js' %}" defer></script>
+
+    {# Script de django-htmx: mejora el reporte de errores en desarrollo #}
     {% django_htmx_script %}
+    <script src="{% static 'js/cargando.js' %}" defer></script>
+
+    <script>
+        /**
+         * Lee el valor de una cookie por nombre.
+         *
+         * Se usa para obtener el token CSRF que Django necesita en toda
+         * peticion POST. La cookie la genera el csrf_token del formulario de
+         * cierre de sesion que vive en la sidebar.
+         *
+         * @param {string} nombre  Nombre de la cookie.
+         * @returns {string|null}  Valor de la cookie, o null si no existe.
+         */
+        function obtenerCookie(nombre) {
+            const cookies = document.cookie ? document.cookie.split(";") : [];
+            for (const cookie of cookies) {
+                const limpia = cookie.trim();
+                if (limpia.startsWith(nombre + "=")) {
+                    return decodeURIComponent(limpia.substring(nombre.length + 1));
+                }
+            }
+            return null;
+        }
+
+        /**
+         * Alterna el tema visual entre oscuro y claro (RNF-10).
+         *
+         * El cambio se aplica primero en la interfaz y despues se persiste en
+         * el servidor. Este orden es intencional: el usuario ve el resultado de
+         * inmediato, sin esperar la respuesta de la red.
+         *
+         * La preferencia se guarda en el perfil del usuario y NO en el
+         * navegador, porque el equipo del local es compartido entre el gerente
+         * y el empleado: con la preferencia en localStorage, la eleccion de uno
+         * le quedaria aplicada al otro.
+         *
+         * Para un usuario anonimo (pantalla de login) el cambio es solo visual
+         * y se pierde al recargar: no hay perfil donde guardarlo.
+         */
+        function alternarTema() {
+            const html = document.documentElement;
+            const actual = html.getAttribute("data-tema") || "oscuro";
+            const nuevo = actual === "oscuro" ? "claro" : "oscuro";
+
+            html.setAttribute("data-tema", nuevo);
+
+            const url = html.dataset.urlTema;
+            const csrf = obtenerCookie("csrftoken");
+
+            // Sin URL (usuario anonimo) o sin token, el cambio queda solo en
+            // pantalla. No es un error: es el comportamiento esperado en el
+            // login, donde todavia no hay perfil donde persistirlo.
+            if (!url || !csrf) return;
+
+            fetch(url, {
+                method: "POST",
+                headers: {
+                    "X-CSRFToken": csrf,
+                    "X-Requested-With": "XMLHttpRequest",
+                },
+            }).catch(function () {
+                // Si el guardado falla (por ejemplo, sin conexion), el tema
+                // igual quedo aplicado en esta sesion. Se revierte al recargar,
+                // que es la senal de que no llego a persistirse.
+            });
+        }
+    </script>
+
     {% block extra_js %}{% endblock %}
 </body>
 </html>
