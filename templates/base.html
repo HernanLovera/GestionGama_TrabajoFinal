@@ -32,6 +32,7 @@
     <link rel="stylesheet" href="{% static 'css/sidebar.css' %}">
     <link rel="stylesheet" href="{% static 'css/cargando.css' %}">
     <link rel="stylesheet" href="{% static 'css/notificaciones.css' %}">
+    <link rel="stylesheet" href="{% static 'css/modales.css' %}">
 
     {% block extra_css %}{% endblock %}
 </head>
@@ -57,6 +58,9 @@
     <div class="{% block clase_layout %}{% endblock %}">
         {% block content %}{% endblock %}
     </div>
+
+    {# Contenedor de modales. Vacío hasta que una acción cargue uno #}
+    <div id="modal-contenedor"></div>
 
     {% comment %}
       HTMX se carga al final del body y no en el head: asi el navegador muestra
@@ -134,6 +138,25 @@
                 // que es la senal de que no llego a persistirse.
             });
         }
+    </script>
+
+    <script>
+        /**
+         * Cierra el modal activo vaciando su contenedor.
+         *
+         * No hace falta pedir nada al servidor: los modales del sistema no
+         * guardan cambios hasta que se confirman, así que descartarlos es
+         * simplemente eliminarlos del DOM.
+         */
+        function cerrarModal() {
+            const contenedor = document.getElementById("modal-contenedor");
+            if (contenedor) contenedor.innerHTML = "";
+        }
+
+        // Escape cierra el modal, convención habitual en cualquier diálogo.
+        document.addEventListener("keydown", function (evento) {
+            if (evento.key === "Escape") cerrarModal();
+        });
     </script>
 
     {% block extra_js %}{% endblock %}

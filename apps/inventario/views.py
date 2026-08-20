@@ -2,11 +2,30 @@
 Vistas del módulo de Inventario — Gestión Gama.
 """
 
+from decimal import Decimal  # noqa
+from functools import wraps  # noqa
+
+from django.contrib import messages  # noqa
 from django.contrib.auth.decorators import login_required
 from django.core.paginator import Paginator
-from django.shortcuts import render
+from django.db import transaction  # noqa
+from django.http import Http404, HttpResponse, HttpResponseForbidden  # noqa
+from django.shortcuts import get_object_or_404, redirect, render  # noqa
+from django.urls import reverse  # noqa
+from django.views.decorators.http import require_POST  # noqa
 
+from .forms import (
+    CategoriaForm,
+    ConfirmacionForm,
+    FormulaForm,
+    ProductoEmpaquetadoForm,
+    ProductoFraccionadoForm,
+    UmbralForm,
+)
+
+# noqa
 from .models import (
+    CategoriaProducto,
     FormulaCalculo,
     ProductoBase,
     ProductoEmpaquetado,
@@ -23,6 +42,27 @@ PRODUCTOS_POR_PAGINA = 15
 # de dónde venga la petición.
 PLANTILLA_COMPLETA = "inventario/inventario.html"
 PLANTILLA_FRAGMENTO = "inventario/partials/_tabla_productos.html"
+PLANTILLA_MODAL_CATEGORIAS = "inventario/partials/_modal_categorias.html"
+PLANTILLA_LISTA_CATEGORIAS = "inventario/partials/_lista_categorias.html"
+PLANTILLA_ERROR_CATEGORIA = "inventario/partials/_modal_categoria_error.html"
+
+TIPOS = {
+    "empaquetado": {
+        "modelo": ProductoEmpaquetado,
+        "form": ProductoEmpaquetadoForm,
+        "etiqueta": "empaquetado",
+        "plantilla": "inventario/partials/_modal_producto_empaquetado.html",
+    },
+    "fraccionado": {
+        "modelo": ProductoFraccionado,
+        "form": ProductoFraccionadoForm,
+        "etiqueta": "fraccionado",
+        "plantilla": "inventario/partials/_modal_producto_fraccionado.html",
+    },
+}
+
+PLANTILLA_CONFIRMAR = "inventario/partials/_modal_confirmar_accion.html"
+PLANTILLA_UMBRAL = "inventario/partials/_modal_umbral.html"
 
 
 def _aplicar_filtros(queryset, filtros):
@@ -38,8 +78,8 @@ def _aplicar_filtros(queryset, filtros):
         queryset = queryset.filter(marca=filtros["marca"])
     if filtros["modelo"]:
         queryset = queryset.filter(modelo=filtros["modelo"])
-    if filtros["categoria"]:
-        queryset = queryset.filter(categoria=filtros["categoria"])
+    if filtros["categoria"].isdigit():
+        queryset = queryset.filter(categoria_id=filtros["categoria"])
     if filtros["tamano"]:
         queryset = queryset.filter(tamano=filtros["tamano"])
 
@@ -71,6 +111,49 @@ def _querystring_sin_pagina(request):
     parametros = request.GET.copy()
     parametros.pop("page", None)
     return parametros.urlencode()
+
+
+def bloquear_durante_recalculo(vista):
+    """
+    Impide operar sobre productos mientras se recalculan los precios (CU-09).
+
+    Se aplica a toda vista que cree, modifique o consuma productos: altas,
+    bajas, fraccionamientos, ventas y pedidos. Sin este bloqueo, una venta
+    registrada a mitad del proceso tomaría el precio viejo de unos productos y
+    el nuevo de otros, dejando un comprobante con montos inconsistentes.
+
+    El usuario que ejecuta el recálculo queda excluido: es quien está esperando
+    el resultado y debe poder seguir viendo el sistema.
+
+    Uso:
+        @login_required
+        @bloquear_durante_recalculo
+        def registrar_venta(request):
+            ...
+    """
+
+    @wraps(vista)
+    def envoltorio(request, *args, **kwargs):
+        formula = FormulaCalculo.obtener()
+
+        if formula.recalculo_activo and formula.recalculo_usuario_id != request.user.pk:
+            mensaje = (
+                "El sistema está recalculando los precios de venta. "
+                "Aguarde unos instantes antes de operar con productos."
+            )
+
+            # Ante una petición de HTMX se devuelve el mensaje como fragmento,
+            # para que aparezca en pantalla sin recargar. En una navegación
+            # normal se redirige al inventario con el aviso.
+            if getattr(request, "htmx", False):
+                return HttpResponse(f'<div class="aviso-bloqueo">{mensaje}</div>', status=409)
+
+            messages.warning(request, mensaje)
+            return redirect("inventario:inventario")
+
+        return vista(request, *args, **kwargs)
+
+    return envoltorio
 
 
 @login_required
@@ -208,7 +291,7 @@ def inventario(request):
         {
             "marcas": _valores_unicos("marca"),
             "modelos": _valores_unicos("modelo"),
-            "categorias": _valores_unicos("categoria"),
+            "categorias": CategoriaProducto.objects.all(),
             "tamanos": _valores_unicos("tamano"),
             # Las opciones de estado salen del propio modelo: si mañana se
             # agrega un estado nuevo, el desplegable lo incorpora sin tocar
@@ -220,3 +303,526 @@ def inventario(request):
     )
 
     return render(request, PLANTILLA_COMPLETA, contexto)
+
+
+# ##############################################################################
+# FLUJO DE MODIFICACIÓN DE LA FÓRMULA (CU-09)
+#
+# El flujo tiene tres pasos, cada uno con su vista:
+#
+#   1. modificar_formula   muestra el formulario con los porcentajes actuales
+#   2. confirmar_formula   valida los porcentajes y pide la contraseña
+#   3. aplicar_formula     verifica la contraseña, guarda y recalcula
+#
+# Se separan en tres y no se resuelven en una sola porque cada paso tiene su
+# propia validación y su propio punto de retroceso: si la contraseña es
+# incorrecta, el usuario debe volver a la confirmación y no perder los
+# porcentajes que ya había cargado.
+# ##############################################################################
+
+
+@login_required
+def modificar_formula(request):
+    """
+    Muestra el formulario de modificación de la fórmula (CU-09, paso 1).
+
+    Devuelve solo el fragmento del modal: HTMX lo inserta sobre la pantalla de
+    inventario sin recargarla.
+    """
+    formula = FormulaCalculo.obtener()
+
+    return render(
+        request,
+        "inventario/partials/_modal_formula.html",
+        {"formula": formula, "form": FormulaForm(instance=formula)},
+    )
+
+
+@login_required
+@require_POST
+def confirmar_formula(request):
+    """
+    Valida los porcentajes y solicita la confirmación por contraseña
+    (CU-09, paso 2).
+
+    Si los valores son inválidos se vuelve a mostrar el primer paso con los
+    errores, para que el usuario los corrija sin perder lo que había escrito.
+    """
+    formula = FormulaCalculo.obtener()
+    form = FormulaForm(request.POST, instance=formula)
+
+    if not form.is_valid():
+        return render(
+            request,
+            "inventario/partials/_modal_formula.html",
+            {"formula": formula, "form": form},
+        )
+
+    # Los porcentajes validados viajan al paso siguiente como campos ocultos.
+    # Se prefiere eso a guardarlos en la sesión porque el flujo es de una sola
+    # pantalla: mantenerlos en el formulario evita dejar estado colgado si el
+    # usuario abandona el proceso a mitad de camino.
+    return render(
+        request,
+        "inventario/partials/_modal_confirmar.html",
+        {
+            "iva": form.cleaned_data["iva"],
+            "ganancia": form.cleaned_data["ganancia"],
+            "form": ConfirmacionForm(usuario=request.user),
+        },
+    )
+
+
+@login_required
+@require_POST
+def aplicar_formula(request):
+    """
+    Verifica la contraseña, guarda la fórmula y recalcula los precios
+    (CU-09, paso 3).
+
+    Es la operación más costosa del módulo: recorre todo el inventario
+    aplicando la nueva fórmula. Mientras dura, ningún otro usuario puede operar
+    con productos (ver bloquear_durante_recalculo).
+
+    La actualización va dentro de una transacción atómica: si algo falla a mitad
+    de camino, ningún precio queda modificado. La alternativa —dejar la mitad
+    del inventario con la fórmula nueva y la otra mitad con la vieja— sería
+    peor que no haber hecho el cambio.
+    """
+    formula = FormulaCalculo.obtener()
+
+    # Se revalidan los porcentajes: llegan como campos ocultos del paso
+    # anterior, y nada impide que alguien los altere antes de enviarlos.
+    form_formula = FormulaForm(request.POST, instance=formula)
+    form_confirmacion = ConfirmacionForm(request.POST, usuario=request.user)
+
+    if not form_formula.is_valid():
+        return render(
+            request,
+            "inventario/partials/_modal_formula.html",
+            {"formula": formula, "form": form_formula},
+        )
+
+    if not form_confirmacion.is_valid():
+        # Contraseña incorrecta: se vuelve a mostrar la confirmación con el
+        # error, conservando los porcentajes ya cargados.
+        return render(
+            request,
+            "inventario/partials/_modal_confirmar.html",
+            {
+                "iva": request.POST.get("iva"),
+                "ganancia": request.POST.get("ganancia"),
+                "form": form_confirmacion,
+            },
+        )
+
+    # ---- Aplicación ----
+    formula.iniciar_recalculo(request.user)
+
+    try:
+        with transaction.atomic():
+            formula = form_formula.save()
+            empaquetados, fraccionados = formula.recalcular_todos_los_precios()
+    finally:
+        # finally y no un simple bloque al final: si el recálculo lanzara una
+        # excepción, la bandera quedaría encendida y el sistema bloqueado para
+        # todos. Acá se libera pase lo que pase.
+        formula.finalizar_recalculo()
+
+    messages.success(
+        request,
+        f"Fórmula actualizada. Se recalcularon {empaquetados} productos "
+        f"empaquetados y {fraccionados} fraccionados.",
+    )
+
+    # HX-Redirect le indica a HTMX que haga una navegación completa en lugar de
+    # insertar la respuesta como fragmento. Es lo que devuelve al usuario a la
+    # pantalla de inventario con los precios ya actualizados.
+    respuesta = HttpResponse(status=204)
+    respuesta["HX-Redirect"] = reverse("inventario:inventario")
+    return respuesta
+
+
+@login_required
+def gestionar_categorias(request):
+    """
+    Muestra el modal de gestión de categorías.
+
+    Devuelve solo el fragmento: HTMX lo inserta sobre la pantalla de inventario
+    sin recargarla.
+    """
+    return render(
+        request,
+        PLANTILLA_MODAL_CATEGORIAS,
+        {"categorias": CategoriaProducto.objects.all(), "form": CategoriaForm()},
+    )
+
+
+@login_required
+@require_POST
+def crear_categoria(request):
+    """
+    Da de alta una categoría y devuelve la lista actualizada.
+
+    Se responde con la lista entera y no solo con el elemento nuevo porque las
+    categorías se muestran ordenadas por nombre: insertar el nuevo al final
+    rompería ese orden, y calcular su posición desde el navegador duplicaría en
+    JavaScript una regla que ya está en el modelo.
+    """
+    form = CategoriaForm(request.POST)
+
+    if form.is_valid():
+        form.save()
+        form = CategoriaForm()  # Formulario limpio para la siguiente alta.
+
+    return render(
+        request,
+        PLANTILLA_LISTA_CATEGORIAS,
+        {"categorias": CategoriaProducto.objects.all(), "form": form},
+    )
+
+
+@login_required
+@require_POST
+def eliminar_categoria(request, pk):
+    """
+    Elimina una categoría, siempre que ningún producto la tenga asignada.
+
+    Si hay productos usándola, se devuelve un aviso con el listado para que el
+    usuario sepa exactamente qué reasignar. La alternativa —un mensaje genérico
+    de "no se puede eliminar"— lo dejaría buscando a mano entre todo el
+    inventario.
+
+    Solo se consultan los productos empaquetados: la categoría del fraccionado
+    no se edita por separado, sino que refleja la de su paquete de origen, así
+    que incluirlo duplicaría cada producto en la lista.
+    """
+    categoria = get_object_or_404(CategoriaProducto, pk=pk)
+
+    productos = categoria.productos_asignados()
+
+    if productos.exists():
+        return render(
+            request,
+            PLANTILLA_ERROR_CATEGORIA,
+            {"categoria": categoria, "productos": productos},
+        )
+
+    categoria.delete()
+
+    return render(
+        request,
+        PLANTILLA_LISTA_CATEGORIAS,
+        {"categorias": CategoriaProducto.objects.all(), "form": CategoriaForm()},
+    )
+
+
+def _obtener_tipo(tipo):
+    """
+    Devuelve la configuración del tipo de producto indicado en la URL.
+
+    Lanza 404 ante un valor desconocido: la alternativa —dejar pasar el valor y
+    fallar más adelante— produciría un error 500 por algo que en realidad es una
+    dirección inexistente.
+    """
+    if tipo not in TIPOS:
+        raise Http404("Tipo de producto desconocido.")
+    return TIPOS[tipo]
+
+
+def _obtener_producto(tipo, pk):
+    """
+    Recupera un producto activo por tipo y clave primaria.
+
+    Se filtra por activo=True para que un producto dado de baja no pueda
+    editarse escribiendo su URL a mano: sigue existiendo en la base por el
+    historial de ventas, pero no debe volver a la operación.
+    """
+    config = _obtener_tipo(tipo)
+    return get_object_or_404(config["modelo"], pk=pk, activo=True)
+
+
+def _redirigir_al_inventario():
+    """
+    Cierra el modal y recarga la pantalla de inventario.
+
+    HX-Redirect le indica a HTMX que haga una navegación completa en lugar de
+    insertar la respuesta como fragmento. Se prefiere a intercambiar solo la
+    tabla porque tras una edición pueden cambiar también el contador de
+    productos y las opciones de los filtros.
+
+    El 204 significa "sin contenido": la respuesta no trae cuerpo, solo la
+    instrucción de redirigir.
+    """
+    respuesta = HttpResponse(status=204)
+    respuesta["HX-Redirect"] = reverse("inventario:inventario")
+    return respuesta
+
+
+def _contexto_confirmacion(mensaje, url_aplicar, datos, detalle=None):
+    """
+    Arma el contexto del modal de confirmación genérico.
+
+    Un solo template atiende las cinco confirmaciones del módulo. Lo que cambia
+    entre ellas es el texto, la URL de destino y los datos que hay que volver a
+    enviar; todo eso viaja en el contexto.
+
+    Los datos del formulario se reenvían como campos ocultos en lugar de
+    guardarse en la sesión: el flujo es de una sola pantalla, y mantenerlos en
+    el formulario evita dejar estado colgado si el usuario abandona el proceso a
+    mitad de camino.
+    """
+    return {
+        "mensaje": mensaje,
+        "detalle": detalle,
+        "url_aplicar": url_aplicar,
+        # items() convierte el diccionario en pares clave-valor, que el template
+        # recorre para generar un input oculto por cada uno.
+        "datos": datos.items(),
+    }
+
+
+# ##############################################################################
+# UMBRAL MÍNIMO (RF-03)
+# ##############################################################################
+
+
+@login_required
+@bloquear_durante_recalculo
+def editar_umbral(request, tipo, pk):
+    """Muestra el formulario de modificación del umbral mínimo (paso 1)."""
+    producto = _obtener_producto(tipo, pk)
+
+    return render(
+        request,
+        PLANTILLA_UMBRAL,
+        {
+            "producto": producto,
+            "tipo": tipo,
+            "form": UmbralForm(initial={"umbral_minimo": producto.umbral_minimo}),
+        },
+    )
+
+
+@login_required
+@bloquear_durante_recalculo
+@require_POST
+def confirmar_umbral(request, tipo, pk):
+    """Valida el umbral y pide confirmación (paso 2)."""
+    producto = _obtener_producto(tipo, pk)
+    form = UmbralForm(request.POST)
+
+    if not form.is_valid():
+        return render(
+            request,
+            PLANTILLA_UMBRAL,
+            {"producto": producto, "tipo": tipo, "form": form},
+        )
+
+    return render(
+        request,
+        PLANTILLA_CONFIRMAR,
+        _contexto_confirmacion(
+            mensaje="¿Está seguro que desea modificar el umbral mínimo de este producto?",
+            url_aplicar=reverse("inventario:aplicar_umbral", args=[tipo, pk]),
+            datos={"umbral_minimo": form.cleaned_data["umbral_minimo"]},
+        ),
+    )
+
+
+@login_required
+@bloquear_durante_recalculo
+@require_POST
+def aplicar_umbral(request, tipo, pk):
+    """
+    Guarda el nuevo umbral mínimo (paso 3).
+
+    Se revalida el valor: llega como campo oculto del paso anterior, y nada
+    impide que alguien lo altere antes de enviarlo.
+    """
+    producto = _obtener_producto(tipo, pk)
+    form = UmbralForm(request.POST)
+
+    if not form.is_valid():
+        return render(
+            request,
+            PLANTILLA_UMBRAL,
+            {"producto": producto, "tipo": tipo, "form": form},
+        )
+
+    umbral = form.cleaned_data["umbral_minimo"]
+
+    # El umbral del empaquetado es entero: se descarta la parte fraccionaria,
+    # porque no existen 5,5 cajas de tornillos.
+    if tipo == "empaquetado":
+        umbral = int(umbral)
+
+    producto.umbral_minimo = umbral
+    # save() sin update_fields para que recalcule el estado de stock: cambiar el
+    # umbral puede hacer que un producto pase de "ideal" a "bajo" sin que su
+    # cantidad se haya movido.
+    producto.save()
+
+    messages.success(request, f"Se actualizó el umbral mínimo de {producto.nombre}.")
+    return _redirigir_al_inventario()
+
+
+# ##############################################################################
+# EDICIÓN DE PRODUCTO (CU-02, CU-05)
+# ##############################################################################
+
+
+@login_required
+@bloquear_durante_recalculo
+def editar_producto(request, tipo, pk):
+    """Muestra el formulario de edición con los valores actuales (paso 1)."""
+    config = _obtener_tipo(tipo)
+    producto = _obtener_producto(tipo, pk)
+
+    return render(
+        request,
+        config["plantilla"],
+        {
+            "producto": producto,
+            "tipo": tipo,
+            "form": config["form"](instance=producto),
+        },
+    )
+
+
+@login_required
+@bloquear_durante_recalculo
+@require_POST
+def confirmar_producto(request, tipo, pk):
+    """Valida los datos y pide confirmación (paso 2)."""
+    config = _obtener_tipo(tipo)
+    producto = _obtener_producto(tipo, pk)
+    form = config["form"](request.POST, instance=producto)
+
+    if not form.is_valid():
+        return render(
+            request,
+            config["plantilla"],
+            {"producto": producto, "tipo": tipo, "form": form},
+        )
+
+    # Se reenvían los datos ya validados, tomados del POST original: usar
+    # cleaned_data convertiría los valores a objetos de Python que después no
+    # sobrevivirían al viaje por campos ocultos.
+    datos = {campo: request.POST.get(campo, "") for campo in form.fields}
+
+    return render(
+        request,
+        PLANTILLA_CONFIRMAR,
+        _contexto_confirmacion(
+            mensaje=f"¿Está seguro que desea modificar este producto {config['etiqueta']}?",
+            url_aplicar=reverse("inventario:aplicar_producto", args=[tipo, pk]),
+            datos=datos,
+        ),
+    )
+
+
+@login_required
+@bloquear_durante_recalculo
+@require_POST
+def aplicar_producto(request, tipo, pk):
+    """
+    Guarda los cambios del producto (paso 3).
+
+    Al guardar un empaquetado, su save() recalcula el precio de venta y propaga
+    al fraccionado derivado tanto ese precio como los atributos heredados. No
+    hace falta hacer nada adicional acá.
+    """
+    config = _obtener_tipo(tipo)
+    producto = _obtener_producto(tipo, pk)
+    form = config["form"](request.POST, instance=producto)
+
+    if not form.is_valid():
+        return render(
+            request,
+            config["plantilla"],
+            {"producto": producto, "tipo": tipo, "form": form},
+        )
+
+    form.save()
+
+    messages.success(request, f"Se actualizó el producto {producto.nombre}.")
+    return _redirigir_al_inventario()
+
+
+# ##############################################################################
+# BAJA DE PRODUCTO (CU-03, CU-06)
+# ##############################################################################
+
+
+@login_required
+@bloquear_durante_recalculo
+def eliminar_producto(request, tipo, pk):
+    """
+    Pide confirmación para dar de baja un producto.
+
+    No hay paso de formulario: no hay nada que completar, solo confirmar. El
+    mensaje incluye el stock restante para que el usuario advierta si está por
+    dar de baja algo que todavía tiene existencias.
+    """
+    config = _obtener_tipo(tipo)
+    producto = _obtener_producto(tipo, pk)
+
+    mensaje = (
+        f"¿Está seguro que quiere eliminar este producto {config['etiqueta']}? "
+        f"Stock restante: {producto.stock_texto}"
+    )
+
+    # Si el empaquetado tiene un fraccionado derivado, se advierte que también
+    # se dará de baja: el fraccionado no puede existir sin su paquete de origen,
+    # y descubrirlo después de confirmar sería una sorpresa desagradable.
+    detalle = None
+    if tipo == "empaquetado" and hasattr(producto, "producto_fraccionado"):
+        detalle = (
+            "Al eliminar este producto, se eliminará también su producto "
+            f"fraccionado correspondiente: {producto.producto_fraccionado.nombre}"
+        )
+
+    return render(
+        request,
+        PLANTILLA_CONFIRMAR,
+        _contexto_confirmacion(
+            mensaje=mensaje,
+            detalle=detalle,
+            url_aplicar=reverse("inventario:aplicar_eliminar", args=[tipo, pk]),
+            datos={},
+        ),
+    )
+
+
+@login_required
+@bloquear_durante_recalculo
+@require_POST
+def aplicar_eliminar(request, tipo, pk):
+    """
+    Da de baja el producto.
+
+    Es una baja lógica: el registro conserva sus datos y solo se marca como
+    inactivo. Un borrado físico rompería las ventas históricas que lo incluyeron
+    y, con ellas, los informes (R-11 del análisis de riesgos).
+
+    La transacción atómica cubre el caso del empaquetado con fraccionado: o se
+    dan de baja los dos, o ninguno. Dejar el fraccionado activo con su paquete
+    dado de baja produciría un producto sin origen del cual derivar su precio.
+    """
+    producto = _obtener_producto(tipo, pk)
+    nombre = producto.nombre
+
+    with transaction.atomic():
+        producto.activo = False
+        producto.save(update_fields=["activo"])
+
+        if tipo == "empaquetado" and hasattr(producto, "producto_fraccionado"):
+            fraccionado = producto.producto_fraccionado
+            fraccionado.activo = False
+            # Se llama al save del modelo base para no reejecutar la
+            # sincronización con el paquete, que acá no aporta nada.
+            super(ProductoFraccionado, fraccionado).save(update_fields=["activo"])
+
+    messages.success(request, f"Se dio de baja el producto {nombre}.")
+    return _redirigir_al_inventario()

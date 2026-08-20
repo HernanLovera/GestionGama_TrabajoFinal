@@ -133,7 +133,11 @@
 
                     <td class="acciones">
                         <button type="button" class="btn-icono editar"
-                                aria-label="Modificar {{ producto.nombre }}">
+                                aria-label="Modificar {{ producto.nombre }}"
+                                hx-get="{% url 'inventario:editar_producto' fid producto.pk %}"
+                                hx-target="#modal-contenedor"
+                                hx-swap="innerHTML"
+                                data-sin-carga>
                             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
                                  stroke-width="1.5" aria-hidden="true">
                                 <path d="M11 4H4a2 2 0 00-2 2v14a2 2 0 002 2h14a2 2 0 002-2v-7"></path>
@@ -141,7 +145,11 @@
                             </svg>
                         </button>
                         <button type="button" class="btn-icono eliminar"
-                                aria-label="Dar de baja {{ producto.nombre }}">
+                                aria-label="Dar de baja {{ producto.nombre }}"
+                                hx-get="{% url 'inventario:eliminar_producto' fid producto.pk %}"
+                                hx-target="#modal-contenedor"
+                                hx-swap="innerHTML"
+                                data-sin-carga>
                             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
                                  stroke-width="1.5" aria-hidden="true">
                                 <path d="M3 6h18M8 6V4a1 1 0 011-1h6a1 1 0 011 1v2m3 0v14a2 2 0 01-2 2H7a2 2 0 01-2-2V6"></path>
@@ -266,12 +274,16 @@
                                 </div>
 
                                 <button type="button" class="btn-icono editar"
-                                        aria-label="Modificar umbral minimo de {{ producto.nombre }}">
+                                        aria-label="Modificar umbral minimo de {{ producto.nombre }}"
+                                        hx-get="{% url 'inventario:editar_umbral' fid producto.pk %}"
+                                        hx-target="#modal-contenedor"
+                                        hx-swap="innerHTML"
+                                        data-sin-carga>
                                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                                 stroke-width="1.5" aria-hidden="true">
-                                <path d="M11 4H4a2 2 0 00-2 2v14a2 2 0 002 2h14a2 2 0 002-2v-7"></path>
-                                <path d="M18.5 2.5a2.12 2.12 0 013 3L12 15l-4 1 1-4 9.5-9.5z"></path>
-                            </svg>
+                                         stroke-width="1.5" aria-hidden="true">
+                                        <path d="M11 4H4a2 2 0 00-2 2v14a2 2 0 002 2h14a2 2 0 002-2v-7"></path>
+                                        <path d="M18.5 2.5a2.12 2.12 0 013 3L12 15l-4 1 1-4 9.5-9.5z"></path>
+                                    </svg>
                                 </button>
                             </div>
 

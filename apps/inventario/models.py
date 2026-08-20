@@ -16,11 +16,14 @@ modelo de dominio y evita repetir campos en dos lugares, con el riesgo de que se
 desincronicen al modificarlos.
 """
 
+from datetime import timedelta  # noqa
 from decimal import Decimal
 
+from django.conf import settings  # noqa
 from django.core.exceptions import ValidationError
 from django.core.validators import MinValueValidator
 from django.db import models
+from django.utils import timezone  # noqa
 
 # Precisión de los precios. Se usa Decimal y no float porque los flotantes
 # tienen errores de redondeo que, acumulados sobre montos de venta, producen
@@ -28,6 +31,7 @@ from django.db import models
 CENTAVOS = Decimal("0.0001")
 DOS_DECIMALES = Decimal("0.01")
 CIEN = Decimal("100")
+RECALCULO_VENCE_EN = timedelta(minutes=10)
 # Precisión del stock fraccionado por peso: tres decimales permiten registrar
 # hasta el gramo (0.001 kg), que es la unidad más chica que una báscula de
 # ferretería distingue.
@@ -58,21 +62,43 @@ class FormulaCalculo(models.Model):
     # compitiendo entre sí.
     PK = 1
 
-    iva = models.DecimalField(
+    iva = models.PositiveIntegerField(
         "IVA (%)",
-        max_digits=6,
-        decimal_places=2,
-        default=Decimal("21.00"),
-        validators=[MinValueValidator(Decimal("0"))],
+        default=21,
         help_text="Porcentaje de IVA aplicado sobre el precio de compra.",
     )
-    ganancia = models.DecimalField(
+    ganancia = models.PositiveIntegerField(
         "ganancia (%)",
-        max_digits=6,
-        decimal_places=2,
-        default=Decimal("103.00"),
-        validators=[MinValueValidator(Decimal("0"))],
+        default=103,
         help_text="Porcentaje de ganancia que el negocio desea obtener.",
+    )
+    # ---- Control de recálculo en curso ----
+    # Mientras la fórmula se está aplicando, ningún otro usuario debe poder
+    # operar sobre productos: una venta registrada a mitad del proceso tomaría
+    # el precio viejo de unos productos y el nuevo de otros.
+    recalculo_en_curso = models.BooleanField(
+        "recálculo en curso",
+        default=False,
+        editable=False,
+    )
+    recalculo_iniciado = models.DateTimeField(
+        "inicio del recálculo",
+        null=True,
+        blank=True,
+        editable=False,
+    )
+    recalculo_usuario = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        editable=False,
+        related_name="+",
+        verbose_name="usuario que ejecuta el recálculo",
+        help_text=(
+            "Se excluye del bloqueo: es quien está esperando el resultado del "
+            "proceso y debe poder ver su avance."
+        ),
     )
 
     modificado = models.DateTimeField("última modificación", auto_now=True)
@@ -135,10 +161,7 @@ class FormulaCalculo(models.Model):
 
         Devuelve por ejemplo: "(100% + 21% + 103%) / 100 = 2.24"
         """
-        return (
-            f"(100% + {self.iva.normalize()}% + {self.ganancia.normalize()}%) "
-            f"/ 100 = {self.factor}"
-        )
+        return f"(100% + {self.iva}% + {self.ganancia}%) / 100 = {self.factor}"
 
     def calcular_precio_venta(self, precio_compra):
         """
@@ -191,6 +214,105 @@ class FormulaCalculo(models.Model):
 
         return empaquetados, fraccionados
 
+    @property
+    def recalculo_activo(self):
+        """
+        Indica si hay un recálculo de precios en curso.
+
+        Además de la bandera, verifica que no haya vencido: un proceso
+        interrumpido dejaría la bandera encendida para siempre, y el sistema
+        quedaría bloqueado sin forma de liberarlo desde la interfaz. Pasado el
+        plazo, se considera abandonado y deja de bloquear.
+        """
+        if not self.recalculo_en_curso:
+            return False
+
+        if self.recalculo_iniciado is None:
+            return False
+
+        return timezone.now() - self.recalculo_iniciado < RECALCULO_VENCE_EN
+
+    def iniciar_recalculo(self, usuario):
+        """
+        Marca el inicio del recálculo, bloqueando las operaciones con productos.
+
+        Se guarda quién lo ejecuta para excluirlo del bloqueo: es la persona que
+        está esperando el resultado y debe poder seguir viendo el sistema.
+        """
+        self.recalculo_en_curso = True
+        self.recalculo_iniciado = timezone.now()
+        self.recalculo_usuario = usuario
+        # update_fields limita la escritura a estas tres columnas, para no
+        # reescribir los porcentajes ni pisar un cambio hecho en paralelo.
+        super().save(
+            update_fields=[
+                "recalculo_en_curso",
+                "recalculo_iniciado",
+                "recalculo_usuario",
+            ]
+        )
+
+    def finalizar_recalculo(self):
+        """
+        Libera el bloqueo al terminar el recálculo.
+
+        Debe llamarse siempre, incluso si el proceso falló: de ahí que en la
+        vista se invoque dentro de un bloque finally.
+        """
+        self.recalculo_en_curso = False
+        self.recalculo_iniciado = None
+        self.recalculo_usuario = None
+        super().save(
+            update_fields=[
+                "recalculo_en_curso",
+                "recalculo_iniciado",
+                "recalculo_usuario",
+            ]
+        )
+
+
+class CategoriaProducto(models.Model):
+    """
+    Categoría a la que pertenece un producto: Herramientas, Fijaciones,
+    Pinturas, Electricidad.
+
+    Pasa a ser una tabla propia en lugar de un texto libre en cada producto por
+    dos motivos:
+
+      1. Evita las variantes del mismo valor. Con texto libre, "Pinturas",
+         "pinturas" y "Pintura" conviven como categorías distintas, y el filtro
+         del inventario termina ofreciendo tres opciones para lo mismo.
+      2. Permite gestionarlas desde la interfaz: renombrar una categoría
+         actualiza todos sus productos de una vez, sin recorrerlos uno por uno.
+    """
+
+    nombre = models.CharField(
+        "nombre",
+        max_length=60,
+        unique=True,
+        help_text="Nombre de la categoría. No puede repetirse.",
+    )
+    creada = models.DateTimeField("fecha de creación", auto_now_add=True)
+
+    class Meta:
+        verbose_name = "categoría de producto"
+        verbose_name_plural = "categorías de producto"
+        ordering = ["nombre"]
+
+    def __str__(self):
+        return self.nombre
+
+    def productos_asignados(self):
+        """
+        Productos empaquetados activos que tienen esta categoría asignada.
+
+        Solo se consultan los empaquetados: la categoría del fraccionado no se
+        edita por separado, sino que refleja siempre la de su paquete de origen.
+        Incluir ambos duplicaría cada producto en la lista de bloqueo al
+        intentar eliminar la categoría.
+        """
+        return self.productoempaquetados.filter(activo=True).order_by("nombre")
+
 
 class ProductoBase(models.Model):
     """
@@ -237,7 +359,21 @@ class ProductoBase(models.Model):
     nombre = models.CharField("nombre", max_length=150)
     marca = models.CharField("marca", max_length=80, blank=True)
     modelo = models.CharField("modelo", max_length=80, blank=True)
-    categoria = models.CharField("categoría", max_length=80, blank=True)
+    # %(class)s se reemplaza por el nombre de cada subclase, de modo que ambos
+    # modelos obtengan una relación inversa con nombre distinto. Sin eso, Django
+    # rechazaría los nombres duplicados entre subclases.
+    #
+    # PROTECT impide borrar una categoría que todavía tenga productos: es una
+    # red de seguridad a nivel de base de datos. La comprobación amigable, con
+    # el listado de productos afectados, la hace la vista antes de llegar acá.
+    categoria = models.ForeignKey(
+        "inventario.CategoriaProducto",
+        on_delete=models.PROTECT,
+        related_name="%(class)ss",
+        verbose_name="categoría",
+        null=True,
+        blank=True,
+    )
     tamano = models.CharField(
         "tamaño",
         max_length=60,
@@ -425,21 +561,15 @@ class ProductoEmpaquetado(ProductoBase):
 
     def save(self, *args, **kwargs):
         """
-        Calcula el precio de venta y propaga el cambio al fraccionado derivado.
+        Calcula el precio de venta y propaga los cambios al fraccionado.
 
-        Al hacerlo en save(), cualquier alta o modificación del precio de compra
-        —incluida la que dispara el procesamiento de un catálogo de proveedor
-        (CU-11)— actualiza ambos precios sin que haya que acordarse de
-        recalcularlos.
-
-        La propagación al fraccionado es lo que garantiza que su precio nunca
-        quede desactualizado respecto del paquete del que deriva: sin ella,
-        cambiar el precio de una caja de tornillos dejaría el precio del tornillo
-        suelto con el valor viejo.
+        Al hacerlo en save(), cualquier alta o modificación —incluida la que
+        dispara el procesamiento de un catálogo de proveedor (CU-11)— mantiene
+        ambos productos alineados sin que haya que acordarse de hacerlo.
         """
         self.precio_venta = self.calcular_precio_venta()
         super().save(*args, **kwargs)
-        self._propagar_precio_al_fraccionado()
+        self._propagar_al_fraccionado()
 
     @property
     def unidades_por_paquete_texto(self):
@@ -484,26 +614,35 @@ class ProductoEmpaquetado(ProductoBase):
             formula = FormulaCalculo.obtener()
         return formula.calcular_precio_venta(self.precio_compra)
 
-    def _propagar_precio_al_fraccionado(self):
+    def _propagar_al_fraccionado(self):
         """
-        Recalcula el precio del producto fraccionado derivado, si existe.
+        Actualiza el producto fraccionado derivado, si existe.
+
+        Propaga dos cosas: el precio de venta, que depende del precio del
+        paquete, y los atributos heredados —marca, modelo, categoría, tamaño y
+        medición—, que deben ser siempre los mismos en ambos.
+
+        Sin esta propagación, cambiar la marca de una caja de tornillos dejaría
+        al tornillo suelto con la marca vieja, y el sistema mostraría el mismo
+        producto con dos marcas distintas según cómo se venda.
 
         Se consulta con hasattr porque la relación es OneToOne y opcional:
-        acceder a self.producto_fraccionado cuando no existe lanza una
-        excepción en lugar de devolver None.
-
-        El guardado se limita a los campos de precio con update_fields, para no
-        reescribir el resto de las columnas del fraccionado ni pisar cambios
-        hechos en paralelo desde otra sesión.
+        acceder a self.producto_fraccionado cuando no existe lanza una excepción
+        en lugar de devolver None.
         """
         if not hasattr(self, "producto_fraccionado"):
             return
 
         fraccionado = self.producto_fraccionado
+        fraccionado.sincronizar_con_paquete()
         fraccionado.precio_venta = fraccionado.calcular_precio_venta()
-        # Se usa el save del modelo base directamente para no volver a entrar en
-        # el cálculo que el propio save() del fraccionado ya hizo acá.
-        super(ProductoFraccionado, fraccionado).save(update_fields=["precio_venta"])
+
+        # Se limita la escritura a los campos afectados para no reescribir el
+        # resto de las columnas ni pisar cambios hechos en paralelo. Se llama al
+        # save del modelo base directamente para no volver a entrar en el
+        # cálculo que ya se hizo en las dos líneas anteriores.
+        campos = list(ProductoFraccionado.CAMPOS_HEREDADOS) + ["precio_venta"]
+        super(ProductoFraccionado, fraccionado).save(update_fields=campos)
 
 
 class ProductoFraccionado(ProductoBase):
@@ -555,6 +694,8 @@ class ProductoFraccionado(ProductoBase):
         ),
     )
 
+    CAMPOS_HEREDADOS = ("marca", "modelo", "categoria", "tamano", "medicion")
+
     class Meta(ProductoBase.Meta):
         verbose_name = "producto fraccionado"
         verbose_name_plural = "productos fraccionados"
@@ -576,15 +717,37 @@ class ProductoFraccionado(ProductoBase):
 
     def save(self, *args, **kwargs):
         """
-        Calcula ambos precios antes de persistir el producto.
+        Sincroniza los atributos heredados y calcula el precio antes de guardar.
+
+        El fraccionado no tiene precio de compra propio: no se compra por
+        separado, sino que se obtiene al abrir un paquete. Lo único que se
+        calcula es su precio de venta, dividiendo el del paquete de origen por
+        su contenido (RF-02).
 
         Cubre el alta y cualquier modificación del propio fraccionado. Cuando el
-        cambio se origina en el paquete —porque cambió su precio de compra o la
-        fórmula— la actualización llega por la propagación que hace el save()
-        del empaquetado.
+        cambio se origina en el paquete, la actualización llega por la
+        propagación que hace el save() del empaquetado.
         """
+        self.sincronizar_con_paquete()
         self.precio_venta = self.calcular_precio_venta()
         super().save(*args, **kwargs)
+
+    def sincronizar_con_paquete(self):
+        """
+        Copia desde el paquete de origen los atributos que no son propios.
+
+        Se copian en lugar de leerse al vuelo porque el inventario filtra por
+        marca, categoría y tamaño directamente en la base de datos (RF-05), y
+        eso exige que sean columnas reales de la tabla del fraccionado. La
+        contrapartida —mantenerlos sincronizados— se resuelve acá y en la
+        propagación que hace el save() del empaquetado.
+
+        No guarda: quien llama decide cuándo persistir.
+        """
+        origen = self.paquete_origen
+
+        for campo in self.CAMPOS_HEREDADOS:
+            setattr(self, campo, getattr(origen, campo))
 
     def _dividir_por_contenido(self, monto):
         """

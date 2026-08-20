@@ -19,7 +19,11 @@ from decimal import Decimal
 from django.core.management.base import BaseCommand
 from django.db import transaction
 
-from apps.inventario.models import ProductoEmpaquetado, ProductoFraccionado
+from apps.inventario.models import (
+    CategoriaProducto,
+    ProductoEmpaquetado,
+    ProductoFraccionado,
+)
 
 # ----------------------------------------------------------------------------
 # Catálogo de productos de ejemplo
@@ -100,15 +104,16 @@ class Command(BaseCommand):
         cantidad = opciones["cantidad"]
 
         if opciones["limpiar"]:
-            # Los fraccionados se borran PRIMERO: su relación con el paquete de
-            # origen está protegida con on_delete=PROTECT, así que intentar
-            # borrar un empaquetado que todavía tiene fraccionado asociado
-            # lanzaría un error de integridad.
+            # El orden importa: los fraccionados dependen de los empaquetados
+            # con on_delete=PROTECT, y los empaquetados de las categorías por lo
+            # mismo. Borrar de atrás hacia adelante evita errores de integridad.
             borrados_f, _ = ProductoFraccionado.objects.all().delete()
             borrados_e, _ = ProductoEmpaquetado.objects.all().delete()
+            borradas_c, _ = CategoriaProducto.objects.all().delete()
             self.stdout.write(
                 self.style.WARNING(
-                    f"Eliminados {borrados_e} empaquetados y {borrados_f} fraccionados."
+                    f"Eliminados {borrados_e} empaquetados, "
+                    f"{borrados_f} fraccionados y {borradas_c} categorías."
                 )
             )
 
@@ -116,6 +121,23 @@ class Command(BaseCommand):
         # mismos datos. Sin esto, cada corrida daría precios y stocks distintos,
         # lo que dificulta reproducir un problema encontrado en pantalla.
         random.seed(42)
+
+        # Las categorías pasan a ser registros propios de la tabla
+        # CategoriaProducto. Se crean todas primero y se guardan en un
+        # diccionario, de modo que el bucle de productos las asigne por
+        # referencia sin consultar la base en cada iteración.
+        #
+        # get_or_create evita duplicarlas si el comando se ejecuta más de una
+        # vez sin la opción --limpiar.
+        categorias = {}
+        for entrada in CATALOGO:
+            nombre_categoria = entrada[1]
+            if nombre_categoria not in categorias:
+                categorias[nombre_categoria], _ = CategoriaProducto.objects.get_or_create(
+                    nombre=nombre_categoria
+                )
+
+        self.stdout.write(f"Categorías disponibles: {len(categorias)}")
 
         # Se arma primero la lista completa de combinaciones posibles
         # (producto x tamaño) y después se recorre, para no repetir productos
@@ -172,7 +194,7 @@ class Command(BaseCommand):
                 nombre=nombre,
                 marca=marca,
                 modelo=modelo,
-                categoria=categoria,
+                categoria=categorias[categoria],
                 tamano=tamano,
                 precio_compra=precio_compra,
                 es_fraccionable=fraccionable,
@@ -227,14 +249,13 @@ class Command(BaseCommand):
 
             # El precio de venta del fraccionado se deriva de su propio precio
             # de compra calculado, aplicando el mismo margen provisional.
+            # No se asignan marca, modelo, categoría, tamaño ni medición: el
+            # save() del fraccionado los copia del paquete de origen mediante
+            # sincronizar_con_paquete(). Pasarlos acá sería redundante y, si los
+            # valores no coincidieran, quedarían pisados igual.
             fraccionado = ProductoFraccionado(
                 codigo=codigo_f,
                 nombre=nombre_f,
-                marca=marca,
-                modelo=modelo,
-                categoria=categoria,
-                tamano=tamano,
-                medicion=medicion,
                 cantidad_stock=stock_f,
                 umbral_minimo=umbral_f,
                 paquete_origen=empaquetado,
@@ -250,7 +271,8 @@ class Command(BaseCommand):
         self.stdout.write(
             f"Total en inventario: "
             f"{ProductoEmpaquetado.objects.count()} empaquetados, "
-            f"{ProductoFraccionado.objects.count()} fraccionados."
+            f"{ProductoFraccionado.objects.count()} fraccionados, "
+            f"{CategoriaProducto.objects.count()} categorías."
         )
 
         # Conteo por estado, útil para confirmar que la carga cubrió los tres
