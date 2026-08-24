@@ -1,0 +1,82 @@
+{% comment %}
+  MODAL DE EDICION DE PRODUCTO FRACCIONADO - Gestion Gama (CU-05)
+  ----------------------------------------------------------------------------
+  Solo se editan el nombre y el stock.
+
+  El resto de los atributos -marca, modelo, categoria, tamano y medicion- se
+  heredan del paquete de origen y no pueden diferir: un tornillo suelto es el
+  mismo producto que los de la caja. Para cambiarlos hay que modificar el
+  paquete, y el cambio se propaga solo.
+
+  Tampoco se edita el precio: se deriva del precio del paquete dividido por su
+  contenido (RF-02).
+{% endcomment %}
+{% load l10n %}
+<div class="modal-fondo">
+    <div class="modal-caja modal-caja-angosta" role="dialog" aria-modal="true"
+         aria-labelledby="titulo-editar-frac">
+
+        <div class="modal-contenido">
+
+            <h2 class="modal-titulo" id="titulo-editar-frac">Editar producto</h2>
+
+            <form hx-post="{% url 'inventario:confirmar_producto' tipo producto.pk %}"
+                  hx-target="#modal-contenedor"
+                  hx-swap="innerHTML"
+                  data-sin-carga>
+                {% csrf_token %}
+
+                {% if form.errors %}
+                <div class="modal-error">
+                    {% for campo, errores in form.errors.items %}
+                        {% for error in errores %}
+                            <p>{{ error }}</p>
+                        {% endfor %}
+                    {% endfor %}
+                </div>
+                {% endif %}
+
+                <div class="modal-campo modal-campo-ancho">
+                    <label for="id_nombre">Nombre:</label>
+                    <input type="text" name="nombre" id="id_nombre"
+                           value="{{ form.nombre.value|default:"" }}"
+                           maxlength="150" placeholder="Texto" autocomplete="off">
+                </div>
+
+                <div class="modal-campo modal-campo-ancho">
+                    <label for="id_cantidad_stock">Stock:</label>
+                    {% comment %}
+                      El step depende de la medición: los productos vendidos por
+                      peso pueden quedar en 30,5 kg tras una venta de medio kilo,
+                      pero medio tornillo no existe. La vista resuelve cuál
+                      corresponde en la variable stock_decimal.
+                    {% endcomment %}
+                    <input type="number" name="cantidad_stock" id="id_cantidad_stock"
+                           value="{{ form.cantidad_stock.value|default_if_none:''|unlocalize }}"
+                           min="0"
+                           step="{% if stock_decimal %}0.001{% else %}1{% endif %}"
+                           placeholder="0" autocomplete="off">
+                </div>
+
+                {% comment %}
+                  Recordatorio de que los demas atributos se heredan. Sin este
+                  aviso, el usuario podria buscar en vano donde cambiar la marca
+                  o la categoria de este producto.
+                {% endcomment %}
+                <p class="modal-nota">
+                    La marca, el modelo, la categoria, el tamano y la medicion se
+                    toman del paquete de origen
+                    (<strong>{{ producto.paquete_origen.nombre }}</strong>).
+                    Para cambiarlos, edite ese producto.
+                </p>
+
+                <div class="modal-acciones">
+                    <button type="submit" class="btn btn-primario">Aceptar</button>
+                    <button type="button" class="btn btn-secundario"
+                            onclick="cerrarModal()">Cancelar</button>
+                </div>
+            </form>
+
+        </div>
+    </div>
+</div>

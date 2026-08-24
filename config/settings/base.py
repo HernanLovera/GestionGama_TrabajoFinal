@@ -41,6 +41,7 @@ INSTALLED_APPS = [
     "django.contrib.staticfiles",
     "django_htmx",
     "apps.usuarios",
+    "apps.inventario",
 ]
 
 AUTH_USER_MODEL = "usuarios.Usuario"
@@ -114,12 +115,12 @@ AUTH_PASSWORD_VALIDATORS = [
 # Internationalization
 # https://docs.djangoproject.com/en/6.1/topics/i18n/
 
-LANGUAGE_CODE = "en-us"
+LANGUAGE_CODE = "es-ar"
 
-TIME_ZONE = "UTC"
+# Zona horaria de Posadas, Misiones.
+TIME_ZONE = "America/Argentina/Buenos_Aires"
 
 USE_I18N = True
-
 USE_TZ = True
 
 
@@ -147,4 +148,4 @@ LOGIN_URL = "usuarios:login"
 # URL a la que se redirige después de un login exitoso.
 # Por ahora apunta al propio login porque la pantalla principal no existe;
 # se actualiza en el Paso 3.
-LOGIN_REDIRECT_URL = "usuarios:login"
+LOGIN_REDIRECT_URL = "inventario:inventario"

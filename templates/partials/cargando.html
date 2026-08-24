@@ -1,0 +1,112 @@
+{% comment %}
+  PANTALLA DE CARGA - Gestion Gama
+  ----------------------------------------------------------------------------
+  Superposicion que cubre la pantalla mientras el sistema procesa una accion.
+  Se incluye una sola vez desde base.html, de modo que todas las pantallas la
+  comparten. Permanece oculta hasta que el JS le agrega la clase "visible".
+
+  El indicador es INDETERMINADO: no muestra porcentaje porque el navegador no
+  puede conocer de antemano cuanto tardara el servidor. Un cronometro fijo
+  estaria inventando ese dato.
+{% endcomment %}
+
+<div class="cargando-overlay" id="cargando-overlay"
+     role="status" aria-live="polite" aria-busy="true">
+
+    {% comment %}
+      Definicion del tornillo, declarada una sola vez y reutilizada por los diez
+      elementos de la rueda mediante <use>. Repetir el SVG completo diez veces
+      multiplicaria el marcado sin ningun beneficio.
+
+      El dibujo se compone de: cabeza redondeada con ranura en cruz, cuerpo con
+      las vueltas de la rosca, y punta en V. fill="currentColor" hace que el
+      color lo herede del CSS, permitiendo que acompane el tema activo.
+    {% endcomment %}
+    <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+        <defs>
+            <g id="icono-tornillo">
+                {# Cabeza #}
+                <rect x="2" y="0" width="10" height="7" rx="2.5" fill="currentColor"></rect>
+                {# Ranura en cruz de la cabeza #}
+                <rect x="6.2" y="1.4" width="1.6" height="4.2" rx="0.6" fill="var(--card-bg-solido)"></rect>
+                <rect x="4.1" y="2.7" width="5.8" height="1.6" rx="0.6" fill="var(--card-bg-solido)"></rect>
+                {# Cuerpo #}
+                <rect x="5" y="7" width="4" height="24" fill="currentColor"></rect>
+                {# Vueltas de la rosca #}
+                <rect x="3.2" y="9"  width="7.6" height="1.5" rx="0.75" fill="currentColor"></rect>
+                <rect x="3.2" y="13" width="7.6" height="1.5" rx="0.75" fill="currentColor"></rect>
+                <rect x="3.2" y="17" width="7.6" height="1.5" rx="0.75" fill="currentColor"></rect>
+                <rect x="3.2" y="21" width="7.6" height="1.5" rx="0.75" fill="currentColor"></rect>
+                <rect x="3.2" y="25" width="7.6" height="1.5" rx="0.75" fill="currentColor"></rect>
+                {# Punta #}
+                <path d="M5 31 L7 38 L9 31 Z" fill="currentColor"></path>
+            </g>
+        </defs>
+    </svg>
+
+    <div class="cargando-caja">
+        <div class="cargando-contenido">
+
+            {% comment %}
+              Los diez tornillos son identicos: su posicion y su retraso los
+              define el CSS por indice (nth-child), no el HTML. Asi el orden del
+              recorrido se ajusta desde la hoja de estilos sin tocar el marcado.
+            {% endcomment %}
+            <div class="cargando-rueda">
+                <span class="tornillo" aria-hidden="true">
+            <svg viewBox="0 0 14 40" fill="none" xmlns="http://www.w3.org/2000/svg">
+                <use href="#icono-tornillo"></use>
+            </svg>
+        </span>
+        <span class="tornillo" aria-hidden="true">
+            <svg viewBox="0 0 14 40" fill="none" xmlns="http://www.w3.org/2000/svg">
+                <use href="#icono-tornillo"></use>
+            </svg>
+        </span>
+        <span class="tornillo" aria-hidden="true">
+            <svg viewBox="0 0 14 40" fill="none" xmlns="http://www.w3.org/2000/svg">
+                <use href="#icono-tornillo"></use>
+            </svg>
+        </span>
+        <span class="tornillo" aria-hidden="true">
+            <svg viewBox="0 0 14 40" fill="none" xmlns="http://www.w3.org/2000/svg">
+                <use href="#icono-tornillo"></use>
+            </svg>
+        </span>
+        <span class="tornillo" aria-hidden="true">
+            <svg viewBox="0 0 14 40" fill="none" xmlns="http://www.w3.org/2000/svg">
+                <use href="#icono-tornillo"></use>
+            </svg>
+        </span>
+        <span class="tornillo" aria-hidden="true">
+            <svg viewBox="0 0 14 40" fill="none" xmlns="http://www.w3.org/2000/svg">
+                <use href="#icono-tornillo"></use>
+            </svg>
+        </span>
+        <span class="tornillo" aria-hidden="true">
+            <svg viewBox="0 0 14 40" fill="none" xmlns="http://www.w3.org/2000/svg">
+                <use href="#icono-tornillo"></use>
+            </svg>
+        </span>
+        <span class="tornillo" aria-hidden="true">
+            <svg viewBox="0 0 14 40" fill="none" xmlns="http://www.w3.org/2000/svg">
+                <use href="#icono-tornillo"></use>
+            </svg>
+        </span>
+        <span class="tornillo" aria-hidden="true">
+            <svg viewBox="0 0 14 40" fill="none" xmlns="http://www.w3.org/2000/svg">
+                <use href="#icono-tornillo"></use>
+            </svg>
+        </span>
+        <span class="tornillo" aria-hidden="true">
+            <svg viewBox="0 0 14 40" fill="none" xmlns="http://www.w3.org/2000/svg">
+                <use href="#icono-tornillo"></use>
+            </svg>
+        </span>
+            </div>
+
+            <p class="cargando-texto" id="cargando-texto">Procesando</p>
+
+        </div>
+    </div>
+</div>

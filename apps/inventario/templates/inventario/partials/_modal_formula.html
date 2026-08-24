@@ -1,0 +1,123 @@
+{% comment %}
+  MODAL DE MODIFICACION DE FORMULA - Gestion Gama (CU-09, paso 1)
+  ----------------------------------------------------------------------------
+  Se carga sobre la pantalla de inventario mediante HTMX, sin recargarla.
+
+  El calculo del factor se hace en el navegador mientras el usuario escribe, y
+  no consultando al servidor en cada tecla: la formula es una division simple y
+  una peticion por pulsacion seria trabajo desperdiciado. El valor definitivo lo
+  recalcula igual el servidor al guardar, asi que la vista previa no puede
+  quedar como fuente de verdad de nada.
+{% endcomment %}
+
+<div class="modal-fondo" id="modal-formula">
+    <div class="modal-caja" role="dialog" aria-modal="true"
+         aria-labelledby="titulo-modal-formula">
+
+        <div class="modal-contenido">
+
+            <h2 class="modal-titulo" id="titulo-modal-formula">Formula de calculo</h2>
+
+            {% comment %}
+              Vista previa. Muestra la expresion completa con los valores que el
+              usuario esta cargando y el factor resultante.
+            {% endcomment %}
+            <div class="formula-previa">
+                <code>
+                    100% + <span id="previa-iva">{{ form.iva.value|default:"0" }}</span>%
+                    + <span id="previa-ganancia">{{ form.ganancia.value|default:"0" }}</span>%
+                    &nbsp;&rarr;&nbsp;
+                    <strong id="previa-factor">{{ formula.factor }}</strong>
+                </code>
+            </div>
+
+            <form hx-post="{% url 'inventario:confirmar_formula' %}"
+                  hx-target="#modal-contenedor"
+                  hx-swap="innerHTML"
+                  data-sin-carga>
+                {% csrf_token %}
+
+                {% comment %}
+                  Errores de validacion. Se muestran juntos arriba de los campos
+                  y no bajo cada uno: con solo dos campos, agruparlos evita que
+                  el modal cambie de alto al aparecer o desaparecer un mensaje.
+                {% endcomment %}
+                {% if form.errors %}
+                <div class="modal-error">
+                    {% for campo, errores in form.errors.items %}
+                        {% for error in errores %}
+                            <p>{{ error }}</p>
+                        {% endfor %}
+                    {% endfor %}
+                </div>
+                {% endif %}
+
+                <div class="modal-campo">
+                    <label for="id_iva">IVA:</label>
+                    {% comment %}
+                      step permite decimales; oninput actualiza la vista previa
+                      en cada pulsacion. Se usa oninput y no onchange porque este
+                      ultimo solo se dispara al salir del campo, y la vista previa
+                      debe seguir al usuario mientras escribe.
+                    {% endcomment %}
+                    <input type="number" name="iva" id="id_iva"
+                           value="{{ form.iva.value|default:"" }}"
+                           step="1" min="0" placeholder="0"
+                           oninput="actualizarPrevia()" autocomplete="off">
+                    <span class="modal-sufijo">%</span>
+                </div>
+
+                <div class="modal-campo">
+                    <label for="id_ganancia">Ganancia:</label>
+                    <input type="number" name="ganancia" id="id_ganancia"
+                           value="{{ form.ganancia.value|default:"" }}"
+                           step="1" min="0" placeholder="0"
+                           oninput="actualizarPrevia()" autocomplete="off">
+                    <span class="modal-sufijo">%</span>
+                </div>
+
+                <div class="modal-acciones">
+                    <button type="submit" class="btn btn-primario">Aceptar</button>
+                    {% comment %}
+                      Cancelar vacia el contenedor del modal, descartando todo lo
+                      cargado. No hace falta pedir nada al servidor: nada se
+                      guardo todavia.
+                    {% endcomment %}
+                    <button type="button" class="btn btn-secundario"
+                            onclick="cerrarModal()">Cancelar</button>
+                </div>
+            </form>
+
+        </div>
+    </div>
+</div>
+
+<script>
+    /**
+     * Actualiza la vista previa de la formula mientras el usuario escribe.
+     *
+     * Replica el calculo del modelo:
+     *
+     *     factor = (100 + IVA + ganancia) / 100
+     *
+     * El redondeo a dos decimales coincide con el quantize del servidor, para
+     * que el valor mostrado sea el mismo que terminara guardandose.
+     *
+     * Un campo vacio se toma como cero: asi la vista previa sigue siendo
+     * legible mientras el usuario carga el primero de los dos valores.
+     */
+    function actualizarPrevia() {
+        const iva = parseInt(document.getElementById("id_iva").value) || 0;
+        const ganancia = parseInt(document.getElementById("id_ganancia").value) || 0;
+
+        const factor = (100 + iva + ganancia) / 100;
+
+        document.getElementById("previa-iva").textContent = iva;
+        document.getElementById("previa-ganancia").textContent = ganancia;
+        document.getElementById("previa-factor").textContent = factor.toFixed(2);
+    }
+
+    // Se ejecuta al cargar el modal para reflejar los valores actuales, que
+    // vienen precargados desde el servidor.
+    actualizarPrevia();
+</script>

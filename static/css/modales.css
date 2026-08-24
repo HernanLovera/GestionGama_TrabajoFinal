@@ -1,0 +1,931 @@
+/* ============================================================================
+   MODALES — Gestión Gama
+   ----------------------------------------------------------------------------
+   Ventanas que se superponen a la pantalla, difuminando lo que hay detrás.
+   Se usan en el flujo de modificación de la fórmula de cálculo (CU-09) y
+   quedan disponibles para cualquier confirmación posterior.
+
+   No declara colores literales: todos vienen de temas.css, de modo que los
+   modales acompañan el cambio de tema.
+   ============================================================================ */
+
+/* ---------------------------------------------------------------------------
+   FONDO
+
+   Cubre la ventana entera y difumina el contenido. El desenfoque no es solo
+   estético: separa visualmente el modal del fondo y deja claro que la pantalla
+   de atrás está inactiva, sin necesidad de oscurecerla tanto que se vuelva
+   ilegible.
+
+   z-index por debajo de la pantalla de carga (9000): si el usuario confirma la
+   fórmula, la carga debe verse por encima del modal.
+   --------------------------------------------------------------------------- */
+.modal-fondo {
+    position: fixed;
+    inset: 0;
+    z-index: 8000;
+
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 1.5rem;
+
+    background: var(--modal-fondo);
+    backdrop-filter: blur(4px);
+
+    /* La aparición es breve: un modal que tarda en llegar se percibe como
+       lentitud del sistema, no como elegancia. */
+    animation: modal-aparecer 0.18s ease;
+}
+
+@keyframes modal-aparecer {
+    from {
+        opacity: 0;
+    }
+    to {
+        opacity: 1;
+    }
+}
+
+/* ---------------------------------------------------------------------------
+   CAJA
+
+   Reutiliza el contenedor del login y de los paneles de inventario: mismo
+   fondo, mismo borde, misma franja dorada superior.
+   --------------------------------------------------------------------------- */
+.modal-caja {
+    background: var(--card-bg);
+    border: 1px solid var(--card-border);
+    box-shadow: var(--card-sombra);
+    width: 100%;
+    max-width: 420px;
+    position: relative;
+
+    /* Sube desde abajo al aparecer, reforzando la sensación de que emerge
+       sobre la pantalla y no de que estaba oculta ahí. */
+    animation: modal-subir 0.2s ease;
+}
+
+/* Variante para diálogos de confirmación, que llevan menos contenido. */
+.modal-caja-angosta {
+    max-width: 380px;
+}
+
+@keyframes modal-subir {
+    from {
+        transform: translateY(12px);
+    }
+    to {
+        transform: translateY(0);
+    }
+}
+
+.modal-caja::before {
+    content: "";
+    display: block;
+    height: 2px;
+    background: linear-gradient(
+        90deg,
+        transparent 0%,
+        var(--acento-oscuro) 20%,
+        var(--acento) 50%,
+        var(--acento-oscuro) 80%,
+        transparent 100%
+    );
+}
+
+.modal-contenido {
+    padding: 22px 26px 24px;
+}
+
+/* ---------------------------------------------------------------------------
+   TÍTULO
+   --------------------------------------------------------------------------- */
+.modal-titulo {
+    font-size: 0.85rem;
+    font-weight: 500;
+    letter-spacing: 1.4px;
+    text-transform: uppercase;
+    color: var(--input-texto);
+    margin: 0 0 18px;
+}
+
+/* ---------------------------------------------------------------------------
+   VISTA PREVIA DE LA FÓRMULA
+
+   Refleja lo que el usuario está escribiendo, con el factor resultante. Va en
+   monoespaciada porque los operadores y los números se alinean mejor y la
+   expresión se lee de un vistazo.
+   --------------------------------------------------------------------------- */
+.formula-previa {
+    background: var(--input-bg);
+    border: 1px solid var(--input-border);
+    padding: 12px 14px;
+    margin-bottom: 20px;
+    text-align: center;
+}
+
+.formula-previa code {
+    font-family: "Consolas", "Courier New", monospace;
+    font-size: 0.82rem;
+    color: var(--texto-secundario);
+    letter-spacing: 0.5px;
+}
+
+/* El factor es el dato que importa: se destaca en color de acento para que se
+   distinga de los porcentajes que lo componen. */
+.formula-previa code strong {
+    color: var(--acento);
+    font-weight: 500;
+}
+
+/* ---------------------------------------------------------------------------
+   CAMPOS
+
+   Etiqueta a la izquierda, campo a la derecha: con solo dos campos cortos,
+   esta disposición ocupa menos alto que apilarlos y mantiene el modal compacto.
+   --------------------------------------------------------------------------- */
+.modal-campo {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin-bottom: 14px;
+}
+
+.modal-campo label {
+    font-size: 0.75rem;
+    color: var(--input-texto);
+    min-width: 78px;
+}
+
+.modal-campo input {
+    width: 90px;
+    padding: 7px 10px;
+    background: var(--input-bg);
+    border: 1px solid var(--input-border);
+    color: var(--input-texto);
+    font-size: 0.78rem;
+    font-family: inherit;
+    text-align: right;
+    transition: border-color 0.2s ease;
+    box-sizing: border-box;
+}
+
+.modal-campo input:hover {
+    border-color: var(--input-border-hover);
+}
+
+.modal-campo input:focus {
+    outline: none;
+    border-color: var(--acento);
+}
+
+.modal-campo input::placeholder {
+    color: var(--input-placeholder);
+}
+
+/* Las flechas que Chrome agrega a los campos numéricos se ocultan: ocupan
+   espacio, invitan a un uso poco práctico con decimales y desalinean el texto
+   respecto de los demás campos. */
+.modal-campo input::-webkit-outer-spin-button,
+.modal-campo input::-webkit-inner-spin-button {
+    -webkit-appearance: none;
+    margin: 0;
+}
+
+.modal-campo input[type="number"] {
+    -moz-appearance: textfield;
+    appearance: textfield;
+}
+
+.modal-sufijo {
+    font-size: 0.78rem;
+    color: var(--texto-secundario);
+}
+
+/* ---------------------------------------------------------------------------
+   DIÁLOGO DE ADVERTENCIA
+   --------------------------------------------------------------------------- */
+.modal-icono-alerta {
+    width: 40px;
+    height: 40px;
+    color: var(--acento);
+    display: block;
+    margin: 0 auto 16px;
+}
+
+.modal-advertencia {
+    font-size: 0.78rem;
+    line-height: 1.55;
+    color: var(--input-texto);
+    text-align: center;
+    margin: 0 0 20px;
+}
+
+/* ---- Campo de contraseña ---- */
+.modal-campo-password {
+    margin-bottom: 20px;
+}
+
+.modal-campo-password label {
+    display: block;
+    font-size: 0.7rem;
+    font-weight: 500;
+    color: var(--input-texto);
+    margin-bottom: 7px;
+}
+
+.password-envoltorio {
+    display: flex;
+    gap: 8px;
+}
+
+.password-envoltorio input {
+    flex: 1;
+    padding: 8px 11px;
+    background: var(--input-bg);
+    border: 1px solid var(--input-border);
+    color: var(--input-texto);
+    font-size: 0.8rem;
+    font-family: inherit;
+    transition: border-color 0.2s ease;
+    box-sizing: border-box;
+    min-width: 0;
+}
+
+.password-envoltorio input:focus {
+    outline: none;
+    border-color: var(--acento);
+}
+
+.btn-ver-password {
+    width: 38px;
+    background: var(--input-bg);
+    border: 1px solid var(--input-border);
+    color: var(--texto-secundario);
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    transition: all 0.2s ease;
+    padding: 0;
+}
+
+.btn-ver-password:hover {
+    border-color: var(--acento);
+    color: var(--acento);
+}
+
+.btn-ver-password svg {
+    width: 16px;
+    height: 16px;
+}
+
+/* Los dos iconos —ojo abierto y tachado— están siempre en el DOM y el CSS
+   decide cuál mostrar, igual que en el indicador de fraccionable del
+   inventario. Así el marcado no cambia y la lógica queda en la hoja de
+   estilos. */
+.btn-ver-password .icono-ojo-tachado {
+    display: none;
+}
+
+.btn-ver-password.visible .icono-ojo {
+    display: none;
+}
+
+.btn-ver-password.visible .icono-ojo-tachado {
+    display: block;
+}
+
+/* ---------------------------------------------------------------------------
+   ERRORES
+   --------------------------------------------------------------------------- */
+.modal-error {
+    padding: 9px 12px;
+    margin-bottom: 16px;
+    font-size: 0.72rem;
+    color: var(--error-texto);
+    background: var(--error-bg);
+    border: 1px solid var(--error-border);
+}
+
+.modal-error p {
+    margin: 0;
+}
+
+.modal-error p + p {
+    margin-top: 4px;
+}
+
+/* ---------------------------------------------------------------------------
+   ACCIONES
+
+   Alineadas a la derecha, con la acción principal primero. Es la disposición
+   habitual en Windows, que es el sistema donde va a operar el negocio.
+   --------------------------------------------------------------------------- */
+.modal-acciones {
+    display: flex;
+    justify-content: flex-end;
+    gap: 9px;
+    margin-top: 4px;
+}
+
+.modal-acciones .btn {
+    min-width: 96px;
+}
+
+/* ---------------------------------------------------------------------------
+   AVISO DE BLOQUEO
+
+   Se muestra cuando otro usuario está recalculando los precios y la operación
+   solicitada involucra productos (CU-09).
+   --------------------------------------------------------------------------- */
+.aviso-bloqueo {
+    padding: 12px 16px;
+    font-size: 0.75rem;
+    color: var(--error-texto);
+    background: var(--error-bg);
+    border: 1px solid var(--error-border);
+    margin-bottom: 1rem;
+}
+
+/* ---------------------------------------------------------------------------
+   ACCESIBILIDAD
+   --------------------------------------------------------------------------- */
+@media (prefers-reduced-motion: reduce) {
+    .modal-fondo,
+    .modal-caja {
+        animation: none;
+    }
+}
+
+/* Variante del modal para listados: más alto que los diálogos de confirmación,
+   porque el contenido crece con la cantidad de categorías. */
+.modal-caja-lista {
+    max-width: 400px;
+}
+
+/* ---------------------------------------------------------------------------
+   ENCABEZADO CON CIERRE
+   --------------------------------------------------------------------------- */
+.modal-encabezado {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 18px;
+}
+
+.modal-encabezado .modal-titulo {
+    margin: 0;
+}
+
+.modal-cerrar {
+    width: 28px;
+    height: 28px;
+    background: transparent;
+    border: 1px solid var(--input-border);
+    color: var(--texto-secundario);
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    transition: all 0.2s ease;
+    padding: 0;
+}
+
+.modal-cerrar:hover {
+    border-color: var(--acento);
+    color: var(--acento);
+}
+
+.modal-cerrar svg {
+    width: 14px;
+    height: 14px;
+}
+
+/* ---------------------------------------------------------------------------
+   ALTA DE CATEGORÍA
+
+   El botón va a la izquierda del campo, siguiendo el diseño acordado. Es una
+   disposición menos habitual que a la derecha, pero funciona bien acá porque
+   el botón es cuadrado y actúa como un icono que precede al campo.
+   --------------------------------------------------------------------------- */
+.categoria-alta {
+    display: flex;
+    gap: 9px;
+    margin-bottom: 16px;
+}
+
+.btn-agregar-categoria {
+    width: 38px;
+    height: 38px;
+    background: var(--input-bg);
+    border: 1px solid var(--input-border);
+    color: var(--texto-secundario);
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    transition: all 0.2s ease;
+    padding: 0;
+}
+
+.btn-agregar-categoria:hover:not(:disabled) {
+    border-color: var(--acento);
+    color: var(--acento);
+    background: var(--input-bg);
+}
+
+/* Estado deshabilitado: mientras el nombre no sea válido, el botón se atenúa y
+   el cursor indica que no está disponible. Mostrarlo así, en lugar de
+   ocultarlo, deja claro que la acción existe pero requiere completar el campo. */
+.btn-agregar-categoria:disabled {
+    opacity: 0.35;
+    cursor: not-allowed;
+}
+
+.btn-agregar-categoria svg {
+    width: 16px;
+    height: 16px;
+}
+
+.categoria-alta input {
+    flex: 1;
+    min-width: 0;
+    padding: 8px 12px;
+    background: var(--input-bg);
+    border: 1px solid var(--input-border);
+    color: var(--input-texto);
+    font-size: 0.78rem;
+    font-family: inherit;
+    transition: border-color 0.2s ease;
+    box-sizing: border-box;
+}
+
+.categoria-alta input:hover {
+    border-color: var(--input-border-hover);
+}
+
+.categoria-alta input:focus {
+    outline: none;
+    border-color: var(--acento);
+}
+
+.categoria-alta input::placeholder {
+    color: var(--input-placeholder);
+}
+
+.categoria-error {
+    margin-bottom: 14px;
+}
+
+/* ---------------------------------------------------------------------------
+   LISTADO
+
+   Alto máximo con scroll propio: con veinte categorías el modal crecería más
+   allá de la ventana y el botón de cierre quedaría fuera de alcance.
+   --------------------------------------------------------------------------- */
+.categoria-lista {
+    list-style: none;
+    padding: 0;
+    margin: 0;
+    max-height: 280px;
+    overflow-y: auto;
+    border: 1px solid var(--input-border);
+}
+
+.categoria-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--linea);
+    transition: background 0.15s ease;
+}
+
+.categoria-item:last-child {
+    border-bottom: none;
+}
+
+.categoria-item:hover {
+    background: var(--input-bg);
+}
+
+.categoria-nombre {
+    font-size: 0.78rem;
+    font-weight: 500;
+    color: var(--input-texto);
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+/* El formulario de baja no debe introducir espaciado propio: el botón que
+   contiene ya trae el suyo. */
+.categoria-item form {
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-shrink: 0;
+}
+
+.btn-eliminar-categoria {
+    width: 26px;
+    height: 26px;
+    background: transparent;
+    border: 1px solid var(--accion-eliminar-borde);
+    color: var(--accion-eliminar);
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    transition: all 0.2s ease;
+    padding: 0;
+}
+
+.btn-eliminar-categoria:hover {
+    background: var(--accion-eliminar-fondo);
+    border-color: var(--accion-eliminar);
+}
+
+.btn-eliminar-categoria svg {
+    width: 13px;
+    height: 13px;
+}
+
+.categoria-vacio {
+    padding: 24px 12px;
+    text-align: center;
+    font-size: 0.72rem;
+    color: var(--texto-secundario);
+}
+
+/* ---------------------------------------------------------------------------
+   AVISO DE CATEGORÍA EN USO
+   --------------------------------------------------------------------------- */
+.categoria-bloqueo {
+    text-align: center;
+}
+
+.categoria-bloqueo .modal-advertencia {
+    font-size: 0.75rem;
+    margin-bottom: 16px;
+}
+
+/* Listado de productos que bloquean la eliminación. Tiene scroll propio porque
+   pueden ser muchos: mostrar los primeros y dejar el resto accesible es más
+   útil que un modal que se extiende fuera de la pantalla. */
+.categoria-productos {
+    list-style: none;
+    padding: 0;
+    margin: 0 0 20px;
+    max-height: 190px;
+    overflow-y: auto;
+    border: 1px solid var(--input-border);
+    text-align: left;
+}
+
+.categoria-productos li {
+    display: flex;
+    align-items: baseline;
+    gap: 7px;
+    padding: 9px 12px;
+    border-bottom: 1px solid var(--linea);
+    font-size: 0.73rem;
+}
+
+.categoria-productos li:last-child {
+    border-bottom: none;
+}
+
+.categoria-productos .producto-nombre {
+    font-weight: 500;
+    color: var(--input-texto);
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.categoria-productos .producto-separador {
+    color: var(--texto-secundario);
+    flex-shrink: 0;
+}
+
+/* El código va monoespaciado para que todos tengan el mismo ancho de carácter
+   y la columna se lea alineada, igual que en la tabla del inventario. */
+.categoria-productos .producto-codigo {
+    font-family: "Consolas", "Courier New", monospace;
+    font-size: 0.68rem;
+    color: var(--texto-secundario);
+    flex-shrink: 0;
+    margin-left: auto;
+}
+
+.categoria-bloqueo .modal-acciones {
+    justify-content: center;
+}
+
+/* ---------------------------------------------------------------------------
+   CAMPOS DE ANCHO COMPLETO
+
+   El modal de la fórmula usa campos angostos porque son porcentajes de dos o
+   tres dígitos. Los de producto llevan nombres y marcas, así que necesitan
+   todo el ancho disponible.
+
+   La etiqueta conserva un ancho fijo para que todos los campos queden
+   alineados en la misma vertical, sin importar cuánto mida cada texto.
+   --------------------------------------------------------------------------- */
+.modal-campo-ancho {
+    align-items: center;
+}
+
+.modal-campo-ancho label {
+    min-width: 88px;
+    flex-shrink: 0;
+}
+
+.modal-campo-ancho input,
+.modal-campo-ancho select {
+    flex: 1;
+    width: auto;
+    min-width: 0;
+    text-align: left;
+    padding: 8px 11px;
+    background: var(--input-bg);
+    border: 1px solid var(--input-border);
+    color: var(--input-texto);
+    font-size: 0.78rem;
+    font-family: inherit;
+    transition: border-color 0.2s ease;
+    box-sizing: border-box;
+}
+
+.modal-campo-ancho input:hover,
+.modal-campo-ancho select:hover {
+    border-color: var(--input-border-hover);
+}
+
+.modal-campo-ancho input:focus,
+.modal-campo-ancho select:focus {
+    outline: none;
+    border-color: var(--acento);
+}
+
+.modal-campo-ancho input::placeholder {
+    color: var(--input-placeholder);
+}
+
+/* Los <option> se renderizan fuera del flujo del documento y no heredan los
+   colores del <select>. Sin declararlos, el navegador usa fondo blanco
+   mientras el texto puede quedar en blanco, volviéndolos ilegibles.
+
+   El fondo va en color literal porque las variables de input son degradados, y
+   los <option> no los soportan: necesitan un color plano. */
+.modal-campo-ancho select option {
+    background-color: #0f1522;
+    color: var(--input-texto);
+}
+
+[data-tema="claro"] .modal-campo-ancho select option {
+    background-color: #ffffff;
+}
+
+/* ---------------------------------------------------------------------------
+   DETALLE DE LA CONFIRMACIÓN
+
+   Segunda línea del diálogo, usada por ejemplo para avisar que al dar de baja
+   un paquete también se dará de baja su fraccionado. Va más chica y atenuada
+   que el mensaje principal: es información complementaria, no la pregunta.
+   --------------------------------------------------------------------------- */
+.modal-detalle {
+    font-size: 0.72rem;
+    line-height: 1.5;
+    color: var(--texto-secundario);
+    text-align: center;
+    margin: -8px 0 18px;
+    padding: 10px 12px;
+    background: var(--input-bg);
+    border-left: 2px solid var(--acento);
+}
+
+/* ---------------------------------------------------------------------------
+   NOTA ACLARATORIA
+
+   Se usa en el modal del fraccionado para explicar por qué faltan campos que
+   el usuario podría estar buscando.
+   --------------------------------------------------------------------------- */
+.modal-nota {
+    font-size: 0.68rem;
+    line-height: 1.5;
+    color: var(--texto-secundario);
+    margin: 4px 0 18px;
+    padding: 10px 12px;
+    background: var(--input-bg);
+    border-left: 2px solid var(--input-border-hover);
+}
+
+.modal-nota strong {
+    color: var(--acento);
+    font-weight: 500;
+}
+
+/* ---------------------------------------------------------------------------
+   FRACCIONABLE Y CÓDIGO DEL FRACCIONADO
+
+   Van en la misma fila porque son un solo dato compuesto: marcar la casilla no
+   significa nada sin el código, y el código no tiene destino si la casilla está
+   sin marcar.
+   --------------------------------------------------------------------------- */
+.fraccionable-grupo {
+    display: flex;
+    align-items: center;
+    gap: 11px;
+    flex: 1;
+    min-width: 0;
+}
+
+.fraccionable-grupo input[type="text"] {
+    flex: 1;
+    min-width: 0;
+    padding: 8px 11px;
+    background: var(--input-bg);
+    border: 1px solid var(--input-border);
+    color: var(--input-texto);
+    font-size: 0.78rem;
+    font-family: inherit;
+    transition: all 0.2s ease;
+    box-sizing: border-box;
+}
+
+.fraccionable-grupo input[type="text"]:hover:not(:disabled) {
+    border-color: var(--input-border-hover);
+}
+
+.fraccionable-grupo input[type="text"]:focus {
+    outline: none;
+    border-color: var(--acento);
+}
+
+.fraccionable-grupo input[type="text"]::placeholder {
+    color: var(--input-placeholder);
+}
+
+/* Estado bloqueado: mientras la casilla esté sin marcar, el campo se atenúa y
+   el cursor indica que no está disponible. Mostrarlo así, en lugar de
+   ocultarlo, deja claro que existe y qué lo habilita. */
+.fraccionable-grupo input[type="text"]:disabled {
+    opacity: 0.4;
+    cursor: not-allowed;
+}
+
+/* ---------------------------------------------------------------------------
+   CASILLA DE VERIFICACIÓN
+
+   A diferencia del indicador decorativo del inventario, acá sí es una casilla
+   real: en el alta el usuario define el valor, mientras que en la tabla solo se
+   muestra el dato ya cargado.
+   --------------------------------------------------------------------------- */
+.modal-checkbox {
+    width: 17px;
+    height: 17px;
+    flex: none;
+    accent-color: var(--acento);
+    cursor: pointer;
+    margin: 0;
+}
+
+/* ---------------------------------------------------------------------------
+   MODAL CON SCROLL
+
+   El formulario de alta tiene doce campos y puede exceder el alto de la ventana
+   en pantallas chicas. El scroll va en la caja y no en el fondo para que la
+   superposición difuminada permanezca fija mientras el contenido se desplaza.
+   --------------------------------------------------------------------------- */
+.modal-caja {
+    max-height: calc(100vh - 3rem);
+    overflow-y: auto;
+}
+
+/* ---------------------------------------------------------------------------
+   FRACCIONABLE Y CÓDIGO DEL FRACCIONADO
+
+   Van en la misma fila porque son un solo dato compuesto: marcar la casilla no
+   significa nada sin el código, y el código no tiene destino si la casilla está
+   sin marcar.
+   --------------------------------------------------------------------------- */
+.fraccionable-grupo {
+    display: flex;
+    align-items: center;
+    gap: 11px;
+    flex: 1;
+    min-width: 0;
+}
+
+.fraccionable-grupo input[type="text"] {
+    flex: 1;
+    min-width: 0;
+    padding: 8px 11px;
+    background: var(--input-bg);
+    border: 1px solid var(--input-border);
+    color: var(--input-texto);
+    font-size: 0.78rem;
+    font-family: inherit;
+    transition: all 0.2s ease;
+    box-sizing: border-box;
+}
+
+.fraccionable-grupo input[type="text"]:hover:not(:disabled) {
+    border-color: var(--input-border-hover);
+}
+
+.fraccionable-grupo input[type="text"]:focus {
+    outline: none;
+    border-color: var(--acento);
+}
+
+.fraccionable-grupo input[type="text"]::placeholder {
+    color: var(--input-placeholder);
+}
+
+/* Estado bloqueado: mientras la casilla esté sin marcar, el campo se atenúa y
+   el cursor indica que no está disponible. Mostrarlo así, en lugar de
+   ocultarlo, deja claro que existe y qué lo habilita. */
+.fraccionable-grupo input[type="text"]:disabled {
+    opacity: 0.4;
+    cursor: not-allowed;
+}
+
+/* ---------------------------------------------------------------------------
+   RESUMEN DEL PRODUCTO DE ORIGEN
+
+   La acción se inicia desde la fila del producto fraccionado, así que sin este
+   bloque el usuario no tendría a la vista cuál es el paquete que se va a abrir
+   ni cuántos quedan disponibles.
+   --------------------------------------------------------------------------- */
+.fraccionar-resumen {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    padding: 14px 16px;
+    margin-bottom: 20px;
+    background: var(--input-bg);
+    border-left: 2px solid var(--acento);
+}
+
+.fraccionar-resumen .detalle-campo {
+    gap: 4px;
+}
+
+.fraccionar-resumen .valor {
+    /* Los valores del resumen no llevan la barra de acento que sí usan los del
+       detalle de la tabla: acá el bloque entero ya tiene una, y repetirla en
+       cada dato sería ruido visual. */
+    border-left: none;
+    padding-left: 0;
+}
+
+/* ---------------------------------------------------------------------------
+   VISTA PREVIA DEL RESULTADO
+
+   Traduce la cantidad ingresada a sus dos consecuencias: cuántas unidades se
+   suman y cuántos paquetes quedan. Ver ambas antes de confirmar es lo que evita
+   descubrir que el almacén quedó desabastecido después de haber fraccionado.
+   --------------------------------------------------------------------------- */
+.fraccionar-previa {
+    font-size: 0.72rem;
+    line-height: 1.55;
+    color: var(--texto-secundario);
+    text-align: center;
+    margin: 4px 0 20px;
+}
+
+.fraccionar-previa strong {
+    color: var(--acento);
+    font-weight: 500;
+    font-variant-numeric: tabular-nums;
+}
+
+/* ---------------------------------------------------------------------------
+   BOTÓN DE FRACCIONAR EN LA TABLA
+
+   Ocupa el lugar donde antes estaba el de baja en las filas de productos
+   fraccionados. Va en el color de acento del sistema y no en el azul de editar
+   ni en el rojo de eliminar: no es ninguna de esas dos cosas, sino una
+   operación sobre el stock.
+   --------------------------------------------------------------------------- */
+.btn-icono.fraccionar {
+    border-color: var(--accion-fraccionar-borde);
+    color: var(--accion-fraccionar);
+}
+
+.btn-icono.fraccionar:hover {
+    background: var(--accion-fraccionar-fondo);
+    border-color: var(--accion-fraccionar);
+}

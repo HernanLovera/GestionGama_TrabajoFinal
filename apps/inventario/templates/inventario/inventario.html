@@ -1,0 +1,376 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% comment %}
+  PANTALLA DE INVENTARIO - Gestion Gama
+  ----------------------------------------------------------------------------
+  Pantalla principal del modulo de inventario. Cubre el CU-07 (Consultar
+  inventario) y da acceso a las subpantallas de alta (CU-01, CU-04),
+  modificacion (CU-02, CU-05), baja (CU-03, CU-06) y fraccionamiento (CU-10).
+
+  FILTRADO SIN RECARGA
+  El formulario de filtros usa HTMX: en lugar de recargar la pagina entera,
+  pide al servidor solo el fragmento de la tabla y reemplaza ese nodo. La
+  tabla vive en el partial _tabla_productos.html, que la vista devuelve sola
+  cuando detecta que la peticion viene de HTMX.
+{% endcomment %}
+
+{% block title %}Inventario - Gestion Gama{% endblock %}
+
+{% block extra_css %}
+    <link rel="stylesheet" href="{% static 'css/inventario.css' %}">
+{% endblock %}
+
+{% block sidebar %}
+    {% include "partials/sidebar.html" %}
+{% endblock %}
+
+{% block clase_layout %}layout-contenido{% endblock %}
+
+{% block content %}
+
+{# ---------- Barra superior: titulo, acciones y formula vigente ---------- #}
+<div class="barra-superior">
+
+    <div class="barra-izquierda">
+
+        <div class="pantalla-titulo">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                 stroke-width="1.5" aria-hidden="true">
+                <path d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4"></path>
+            </svg>
+            <h1>Inventario</h1>
+            {% comment %}
+              El contador se actualiza junto con la tabla: al estar fuera del
+              fragmento que HTMX reemplaza, necesita su propio destino. Se marca
+              con hx-swap-oob desde la respuesta del servidor.
+            {% endcomment %}
+            <span class="contador" id="contador-productos">
+                {{ total_resultados }} producto{% if total_resultados != 1 %}s totales{% endif %}
+            </span>
+        </div>
+
+        <div class="acciones-grupo">
+            {# CU-01 / CU-04 - Alta de producto empaquetado o fraccionado #}
+            <button type="button" class="btn btn-primario"
+                    hx-get="{% url 'inventario:agregar_producto' %}"
+                    hx-target="#modal-contenedor"
+                    hx-swap="innerHTML"
+                    data-sin-carga>
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                     stroke-width="2" aria-hidden="true">
+                    <line x1="12" y1="5" x2="12" y2="19"></line>
+                    <line x1="5" y1="12" x2="19" y2="12"></line>
+                </svg>
+                Agregar producto
+            </button>
+
+            {# Gestión de categorías #}
+            <button type="button" class="btn btn-secundario"
+                    hx-get="{% url 'inventario:gestionar_categorias' %}"
+                    hx-target="#modal-contenedor"
+                    hx-swap="innerHTML"
+                    data-sin-carga>
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                     stroke-width="1.5" aria-hidden="true">
+                    <path d="M3 7V5a2 2 0 012-2h4l2 2h8a2 2 0 012 2v2"></path>
+                    <path d="M3 7h18v10a2 2 0 01-2 2H5a2 2 0 01-2-2V7z"></path>
+                </svg>
+                Gestionar categorias
+            </button>
+        </div>
+    </div>
+
+    <div class="barra-derecha">
+        <div class="panel panel-formula">
+            <div class="panel-cuerpo">
+                <div class="formula-bloque">
+                    <div class="formula-datos">
+                        <span class="formula-etiqueta">Formula de calculo de precio de venta actual</span>
+                        {% comment %}
+                          Dato de solo lectura, NO campo editable: modificar la
+                          formula dispara una actualizacion masiva de todos los
+                          precios (CU-09), que exige confirmacion explicita del
+                          gerente tras revisar una vista previa del impacto.
+
+                          La expresion la arma el modelo FormulaCalculo, no el
+                          template: es una regla de negocio y debe vivir en un
+                          solo lugar.
+                        {% endcomment %}
+                        <code class="formula-valor">{{ formula.expresion }}</code>
+                        <span class="formula-detalle">
+                            Precio de venta = {{ formula.factor }} x precio de compra
+                        </span>
+                    </div>
+
+                        <button type="button" class="btn btn-secundario btn-chico"
+                            hx-get="{% url 'inventario:modificar_formula' %}"
+                            hx-target="#modal-contenedor"
+                            hx-swap="innerHTML"
+                            data-sin-carga>
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                             stroke-width="1.5" aria-hidden="true">
+                            <path d="M11 4H4a2 2 0 00-2 2v14a2 2 0 002 2h14a2 2 0 002-2v-7"></path>
+                            <path d="M18.5 2.5a2.12 2.12 0 013 3L12 15l-4 1 1-4 9.5-9.5z"></path>
+                        </svg>
+                        Modificar
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+</div>
+
+{% comment %}
+  ---------- Filtros de busqueda (CU-07 / RF-05) ----------
+
+  Todo el bloque es un unico formulario controlado por HTMX:
+
+    hx-get      pide la pantalla al mismo endpoint, enviando todos los campos
+                del formulario como parametros de la URL.
+    hx-target   indica que solo se reemplaza el nodo con id "tabla-productos".
+    hx-swap     outerHTML sustituye el nodo entero, no solo su interior, para
+                que el id venga en la respuesta y siga sirviendo de destino.
+    hx-push-url actualiza la barra de direcciones sin recargar. Asi la busqueda
+                queda en la URL: el usuario puede recargar, volver atras o
+                compartir el enlace sin perder los filtros.
+    hx-trigger  define que eventos disparan la peticion. "change" cubre los
+                desplegables y los radio (el evento burbujea desde cada campo
+                hasta el formulario); "submit" cubre el boton Buscar; y la
+                tercera condicion filtra mientras se escribe, esperando 400 ms
+                sin teclas para no consultar en cada pulsacion.
+
+  data-sin-carga evita que aparezca la pantalla de carga completa: filtrar es
+  una operacion breve y una superposicion en cada cambio interrumpiria mas de
+  lo que informa. El indicador propio de la tabla alcanza.
+{% endcomment %}
+<form method="get"
+      id="form-filtros"
+      action="{% url 'inventario:inventario' %}"
+      hx-get="{% url 'inventario:inventario' %}"
+      hx-target="#tabla-productos"
+      hx-swap="outerHTML"
+      hx-push-url="true"
+      hx-indicator="#tabla-productos"
+      hx-trigger="change, submit, keyup changed delay:400ms from:#f-buscar"
+      data-sin-carga>
+<div class="panel">
+    <div class="panel-cuerpo">
+        <div class="filtros-layout">
+
+            <div class="filtros-izquierda">
+
+                {% comment %}
+                  Las tres opciones son RADIO y no checkbox: son mutuamente
+                  excluyentes. Con checkboxes el usuario podria tildar las tres
+                  a la vez, generando un estado contradictorio.
+
+                  Ya no llevan onchange: el evento "change" del formulario los
+                  cubre, porque burbujea desde el campo hasta el.
+                {% endcomment %}
+                <div class="filtro-tipo" role="radiogroup" aria-label="Tipo de producto">
+                    <label class="opcion-tipo">
+                        <input type="radio" name="tipo" value="todos"
+                               {% if filtros.tipo == "todos" %}checked{% endif %}>
+                        <span class="marca" aria-hidden="true"></span>
+                        <span class="texto">Todos</span>
+                    </label>
+                    <label class="opcion-tipo">
+                        <input type="radio" name="tipo" value="empaquetado"
+                               {% if filtros.tipo == "empaquetado" %}checked{% endif %}>
+                        <span class="marca" aria-hidden="true"></span>
+                        <span class="texto">Empaquetados</span>
+                    </label>
+                    <label class="opcion-tipo">
+                        <input type="radio" name="tipo" value="fraccionado"
+                               {% if filtros.tipo == "fraccionado" %}checked{% endif %}>
+                        <span class="marca" aria-hidden="true"></span>
+                        <span class="texto">Fraccionados</span>
+                    </label>
+                </div>
+
+                <div class="fila-busqueda">
+                    <div class="campo-filtro campo-buscar">
+                        <label for="f-buscar">Buscar</label>
+                        <div class="buscar-envoltorio">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                                 stroke-width="2" aria-hidden="true">
+                                <circle cx="11" cy="11" r="8"></circle>
+                                <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+                            </svg>
+                            {% comment %}
+                              El value conserva lo buscado tras recargar.
+
+                              type="search" y no "text": el navegador agrega una
+                              cruz para vaciar el campo, y al pulsarla dispara un
+                              evento "change" que HTMX capta, devolviendo la
+                              lista completa sin que haya que tocar nada mas.
+                            {% endcomment %}
+                            <input type="search" id="f-buscar" name="q"
+                                   value="{{ filtros.q }}"
+                                   placeholder="Nombre o codigo de producto...">
+                        </div>
+                    </div>
+
+                    <div class="campo-filtro campo-tipobusqueda">
+                        <label for="f-tipobusqueda">Buscar por</label>
+                        <select id="f-tipobusqueda" name="campo">
+                            <option value="nombre" {% if filtros.campo == "nombre" %}selected{% endif %}>Nombre</option>
+                            <option value="codigo" {% if filtros.campo == "codigo" %}selected{% endif %}>Codigo</option>
+                        </select>
+                    </div>
+
+                    <button type="submit" class="btn btn-secundario btn-chico">Buscar</button>
+
+                    {% comment %}
+                      Limpiar filtros.
+
+                      Es un boton y no un enlace: en lugar de navegar, vacia los
+                      campos del formulario y pide la lista sin parametros. Asi
+                      la limpieza tambien ocurre sin recargar la pagina.
+                    {% endcomment %}
+                    <button type="button" class="btn-limpiar"
+                            onclick="limpiarFiltros()">Limpiar filtros</button>
+                </div>
+
+            </div>
+
+            {% comment %}
+              Grilla con los filtros por atributo.
+
+              Las opciones se generan a partir de los valores que realmente
+              existen en el inventario, combinando los de ambos modelos.
+            {% endcomment %}
+            <div class="filtros-derecha">
+
+                <div class="campo-filtro">
+                    <label for="f-marca">Marca</label>
+                    <select id="f-marca" name="marca">
+                        <option value="">Todas</option>
+                        {% for m in marcas %}
+                            <option value="{{ m }}" {% if filtros.marca == m %}selected{% endif %}>{{ m }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+
+                <div class="campo-filtro">
+                    <label for="f-modelo">Modelo</label>
+                    <select id="f-modelo" name="modelo">
+                        <option value="">Todos</option>
+                        {% for mo in modelos %}
+                            <option value="{{ mo }}" {% if filtros.modelo == mo %}selected{% endif %}>{{ mo }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+
+                <div class="campo-filtro">
+                    <label for="f-categoria">Categoria</label>
+                    <select id="f-categoria" name="categoria">
+                        <option value="">Todas</option>
+                        {% for c in categorias %}
+                            <option value="{{ c.pk }}" {% if filtros.categoria == c.pk|stringformat:"s" %}selected{% endif %}>{{ c.nombre }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+
+                <div class="campo-filtro">
+                    <label for="f-tamano">Tamano</label>
+                    <select id="f-tamano" name="tamano">
+                        <option value="">Todos</option>
+                        {% for t in tamanos %}
+                            <option value="{{ t }}" {% if filtros.tamano == t %}selected{% endif %}>{{ t }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+
+                <div class="campo-filtro">
+                    <label for="f-estado">Estado de stock</label>
+                    <select id="f-estado" name="estado">
+                        <option value="">Todos</option>
+                        {% for valor, etiqueta in estados %}
+                            <option value="{{ valor }}" {% if filtros.estado == valor %}selected{% endif %}>{{ etiqueta }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+
+            </div>
+
+        </div>
+    </div>
+</div>
+</form>
+
+{# ---------- Tabla de productos ---------- #}
+{% include "inventario/partials/_tabla_productos.html" %}
+
+<script>
+    /**
+     * Despliega u oculta la fila de detalle de un producto.
+     *
+     * Cada producto tiene dos filas asociadas por un identificador comun que
+     * combina tipo y clave primaria (por ejemplo "empaquetado-14"):
+     *   - data-producto="tipo-N"  -> la fila visible
+     *   - data-detalle="tipo-N"   -> la fila de detalle
+     *
+     * Se incluye el tipo porque la lista mezcla dos modelos con numeracion
+     * independiente: un empaquetado y un fraccionado pueden tener el mismo pk,
+     * y sin el prefijo el despliegue abriria la fila equivocada.
+     */
+    function alternarDetalle(id) {
+        const fila = document.querySelector('[data-producto="' + id + '"]');
+        const detalle = document.querySelector('[data-detalle="' + id + '"]');
+
+        if (!fila || !detalle) return;
+
+        fila.classList.toggle("abierta");
+        detalle.classList.toggle("abierta");
+    }
+
+    /**
+     * Vacia todos los campos de filtro y recarga la lista completa.
+     *
+     * Se manipula el formulario en lugar de navegar a la URL sin parametros,
+     * para que la limpieza tambien ocurra sin recargar la pagina. Al terminar,
+     * se dispara la peticion de HTMX de forma explicita: cambiar los valores
+     * por codigo no emite el evento "change" que el formulario escucha.
+     */
+    function limpiarFiltros() {
+        const formulario = document.getElementById("form-filtros");
+        if (!formulario) return;
+
+        formulario.querySelector('input[name="tipo"][value="todos"]').checked = true;
+        formulario.querySelector('#f-buscar').value = "";
+        formulario.querySelector('#f-tipobusqueda').value = "nombre";
+        formulario.querySelector('#f-marca').value = "";
+        formulario.querySelector('#f-modelo').value = "";
+        formulario.querySelector('#f-categoria').value = "";
+        formulario.querySelector('#f-tamano').value = "";
+        formulario.querySelector('#f-estado').value = "";
+
+        htmx.trigger(formulario, "submit");
+    }
+
+    {% comment %}
+      Delegacion de eventos para el despliegue de filas.
+
+      Se escucha en el documento y no en cada fila porque HTMX reemplaza la
+      tabla entera al filtrar: los listeners registrados sobre las filas
+      originales dejarian de existir, y las filas nuevas quedarian sin
+      responder al clic.
+
+      La comprobacion de btn-icono al inicio reemplaza al stopPropagation que
+      habia antes: si el clic vino de un boton de accion, no se despliega el
+      detalle.
+    {% endcomment %}
+    document.addEventListener("click", function (evento) {
+        if (evento.target.closest(".btn-icono")) return;
+
+        const fila = evento.target.closest(".fila-producto");
+        if (!fila) return;
+
+        alternarDetalle(fila.dataset.producto);
+    });
+</script>
+
+{% endblock %}

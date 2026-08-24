@@ -1,0 +1,57 @@
+{% comment %}
+  MODAL DE UMBRAL MINIMO - Gestion Gama (RF-03)
+  ----------------------------------------------------------------------------
+  Primer paso del flujo de modificacion del umbral minimo. Al aceptar, el
+  formulario pide la confirmacion en lugar de guardar directamente: cambiar el
+  umbral puede hacer que un producto pase a estado critico y dispare el proceso
+  de reposicion automatica, asi que conviene un paso deliberado de por medio.
+{% endcomment %}
+<div class="modal-fondo">
+    <div class="modal-caja modal-caja-angosta" role="dialog" aria-modal="true"
+         aria-labelledby="titulo-umbral">
+
+        <div class="modal-contenido">
+
+            <h2 class="modal-titulo sr-only" id="titulo-umbral">
+                Modificar umbral minimo de {{ producto.nombre }}
+            </h2>
+
+            <form hx-post="{% url 'inventario:confirmar_umbral' tipo producto.pk %}"
+                  hx-target="#modal-contenedor"
+                  hx-swap="innerHTML"
+                  data-sin-carga>
+                {% csrf_token %}
+
+                {% if form.errors %}
+                <div class="modal-error">
+                    {% for campo, errores in form.errors.items %}
+                        {% for error in errores %}
+                            <p>{{ error }}</p>
+                        {% endfor %}
+                    {% endfor %}
+                </div>
+                {% endif %}
+
+                <div class="modal-campo modal-campo-ancho">
+                    <label for="id_umbral_minimo">Umbral minimo:</label>
+                    {% comment %}
+                      step depende del tipo: el empaquetado se cuenta en
+                      paquetes cerrados y no admite fracciones, mientras que el
+                      fraccionado puede venderse por peso y quedar en 5,5 kg.
+                    {% endcomment %}
+                    <input type="number" name="umbral_minimo" id="id_umbral_minimo"
+                           value="{{ form.umbral_minimo.value|default_if_none:'' }}"
+                           min="0" step="1"
+                           placeholder="0" autocomplete="off" autofocus>
+                </div>
+
+                <div class="modal-acciones">
+                    <button type="submit" class="btn btn-primario">Aceptar</button>
+                    <button type="button" class="btn btn-secundario"
+                            onclick="cerrarModal()">Cancelar</button>
+                </div>
+            </form>
+
+        </div>
+    </div>
+</div>

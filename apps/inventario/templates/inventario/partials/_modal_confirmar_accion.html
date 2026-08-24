@@ -1,0 +1,83 @@
+{% comment %}
+  MODAL DE CONFIRMACION GENERICO - Gestion Gama
+  ----------------------------------------------------------------------------
+  Un solo template atiende las cinco confirmaciones del modulo: umbral minimo,
+  edicion de empaquetado, edicion de fraccionado y las dos bajas.
+
+  Lo que cambia entre ellas viaja en el contexto:
+
+    mensaje      pregunta principal
+    detalle      aclaracion adicional, opcional
+    url_aplicar  a donde enviar la confirmacion
+    datos        pares clave-valor a reenviar como campos ocultos
+
+  Los datos del formulario se reenvian en lugar de guardarse en la sesion: el
+  flujo es de una sola pantalla, y mantenerlos en el formulario evita dejar
+  estado colgado si el usuario abandona el proceso a mitad de camino. La vista
+  de destino los revalida antes de aplicarlos, porque nada impide que alguien
+  los altere antes de enviarlos.
+{% endcomment %}
+
+<div class="modal-fondo">
+    <div class="modal-caja modal-caja-angosta" role="alertdialog" aria-modal="true"
+         aria-labelledby="texto-confirmacion">
+
+        <div class="modal-contenido">
+
+            <svg class="modal-icono-alerta" viewBox="0 0 24 24" fill="none"
+                 stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"
+                 stroke-linecap="round" aria-hidden="true">
+                <path d="M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z"></path>
+                <line x1="12" y1="9" x2="12" y2="14"></line>
+                <line x1="12" y1="17.5" x2="12.01" y2="17.5"></line>
+            </svg>
+
+            <p class="modal-advertencia" id="texto-confirmacion">{{ mensaje }}</p>
+
+            {% if detalle %}
+            <p class="modal-detalle">{{ detalle }}</p>
+            {% endif %}
+
+            {% comment %}
+              data-mensaje-carga hace aparecer la pantalla de carga con un texto
+              propio mientras el servidor procesa la operacion.
+            {% endcomment %}
+            <form hx-post="{{ url_aplicar }}"
+                  hx-target="#modal-contenedor"
+                  hx-swap="innerHTML"
+                  data-mensaje-carga="Aplicando cambios">
+                {% csrf_token %}
+
+                {% for nombre, valor in datos %}
+                <input type="hidden" name="{{ nombre }}" value="{{ valor }}">
+                {% endfor %}
+
+                <div class="modal-acciones">
+                    <button type="submit" class="btn btn-primario">Aceptar</button>
+                    {% comment %}
+                      Cancelar tiene dos comportamientos según el flujo:
+
+                      - Con url_volver, regresa al formulario anterior con los
+                        datos cargados. Se usa en el alta, donde perder doce
+                        campos por corregir uno sería exasperante. Va como
+                        formsubmit para reenviar los mismos campos ocultos.
+                      - Sin ella, simplemente cierra el modal. Es el caso de las
+                        bajas y del umbral, donde no hay nada que conservar.
+                    {% endcomment %}
+                    {% if url_volver %}
+                    <button type="submit" class="btn btn-secundario"
+                            formaction="{{ url_volver }}"
+                            hx-post="{{ url_volver }}"
+                            hx-target="#modal-contenedor"
+                            hx-swap="innerHTML"
+                            data-sin-carga>Cancelar</button>
+                    {% else %}
+                    <button type="button" class="btn btn-secundario"
+                            onclick="cerrarModal()">Cancelar</button>
+                    {% endif %}
+                </div>
+            </form>
+
+        </div>
+    </div>
+</div>

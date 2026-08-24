@@ -1,0 +1,116 @@
+{% comment %}
+  MODAL DE CONFIRMACION - Gestion Gama (CU-09, paso 2)
+  ----------------------------------------------------------------------------
+  Advierte del alcance del cambio y exige la contrasena del usuario en sesion.
+
+  La contrasena no es un tramite: modificar la formula desencadena una
+  actualizacion masiva e irreversible de todos los precios. Es la precaucion que
+  el R-07 del analisis de riesgos plantea para que un error de tipeo o un equipo
+  desatendido no alteren el inventario completo.
+{% endcomment %}
+
+<div class="modal-fondo" id="modal-confirmar">
+    <div class="modal-caja modal-caja-angosta" role="alertdialog" aria-modal="true"
+         aria-labelledby="texto-advertencia">
+
+        <div class="modal-contenido">
+
+            <svg class="modal-icono-alerta" viewBox="0 0 24 24" fill="none"
+                 stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"
+                 stroke-linecap="round" aria-hidden="true">
+                <path d="M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z"></path>
+                <line x1="12" y1="9" x2="12" y2="14"></line>
+                <line x1="12" y1="17.5" x2="12.01" y2="17.5"></line>
+            </svg>
+
+            <p class="modal-advertencia" id="texto-advertencia">
+                Al modificar la formula de calculo, se recalcularan
+                automaticamente los precios de venta de todos los productos del
+                sistema. Esta accion puede tardar un poco. Esta seguro de que
+                quiere modificarla?
+            </p>
+
+            {% comment %}
+              data-mensaje-carga cambia el texto de la pantalla de carga: es una
+              operacion que puede demorar, y un aviso generico no explicaria por
+              que el sistema tarda.
+            {% endcomment %}
+            <form hx-post="{% url 'inventario:aplicar_formula' %}"
+                  hx-target="#modal-contenedor"
+                  hx-swap="innerHTML"
+                  data-mensaje-carga="Recalculando precios">
+                {% csrf_token %}
+
+                {% comment %}
+                  Los porcentajes viajan ocultos desde el paso anterior. La vista
+                  los revalida antes de aplicarlos: nada impide que alguien los
+                  altere antes de enviarlos.
+                {% endcomment %}
+                <input type="hidden" name="iva" value="{{ iva }}">
+                <input type="hidden" name="ganancia" value="{{ ganancia }}">
+
+                {% if form.errors %}
+                <div class="modal-error">
+                    {% for campo, errores in form.errors.items %}
+                        {% for error in errores %}
+                            <p>{{ error }}</p>
+                        {% endfor %}
+                    {% endfor %}
+                </div>
+                {% endif %}
+
+                <div class="modal-campo-password">
+                    <label for="id_password">Confirmar contrasena:</label>
+                    <div class="password-envoltorio">
+                        <input type="password" name="password" id="id_password"
+                               autocomplete="current-password" required autofocus>
+                        {% comment %}
+                          Mostrar u ocultar la contrasena. Sirve para verificar
+                          lo escrito antes de enviar, util en un teclado poco
+                          familiar o con una contrasena larga.
+                        {% endcomment %}
+                        <button type="button" class="btn-ver-password"
+                                onclick="alternarPassword()"
+                                aria-label="Mostrar u ocultar la contrasena">
+                            <svg class="icono-ojo" viewBox="0 0 24 24" fill="none"
+                                 stroke="currentColor" stroke-width="1.6" aria-hidden="true">
+                                <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path>
+                                <circle cx="12" cy="12" r="3"></circle>
+                            </svg>
+                            <svg class="icono-ojo-tachado" viewBox="0 0 24 24" fill="none"
+                                 stroke="currentColor" stroke-width="1.6" aria-hidden="true">
+                                <path d="M17.94 17.94A10.07 10.07 0 0112 20c-7 0-11-8-11-8a18.45 18.45 0 015.06-5.94M9.9 4.24A9.12 9.12 0 0112 4c7 0 11 8 11 8a18.5 18.5 0 01-2.16 3.19m-6.72-1.07a3 3 0 11-4.24-4.24"></path>
+                                <line x1="1" y1="1" x2="23" y2="23"></line>
+                            </svg>
+                        </button>
+                    </div>
+                </div>
+
+                <div class="modal-acciones">
+                    <button type="submit" class="btn btn-primario">Aceptar</button>
+                    <button type="button" class="btn btn-secundario"
+                            onclick="cerrarModal()">Cancelar</button>
+                </div>
+            </form>
+
+        </div>
+    </div>
+</div>
+
+<script>
+    /**
+     * Alterna entre mostrar y ocultar la contrasena.
+     *
+     * Cambia el type del campo y la clase del boton; el CSS decide cual de los
+     * dos iconos -ojo abierto o tachado- mostrar segun esa clase.
+     */
+    function alternarPassword() {
+        const campo = document.getElementById("id_password");
+        const boton = document.querySelector(".btn-ver-password");
+        if (!campo || !boton) return;
+
+        const visible = campo.type === "text";
+        campo.type = visible ? "password" : "text";
+        boton.classList.toggle("visible", !visible);
+    }
+</script>

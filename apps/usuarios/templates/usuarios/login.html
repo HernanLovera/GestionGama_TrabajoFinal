@@ -48,7 +48,11 @@
                 <p class="titulo">Gama</p>
             </div>
 
-            <form class="login-form">
+            <form class="login-form" method="post" action="{% url 'usuarios:login' %}" data-mensaje-carga="Iniciando sesión...">
+                {# Token CSRF para proteger el formulario #}
+                {% csrf_token %}
+
+                {# Campo de correo electrónico #}
 
                 {% comment %}
                   Campo de correo electrónico.
@@ -78,6 +82,7 @@
                                name="email"
                                id="id_email"
                                placeholder="nombre@correo.com"
+                               value="{{ form.email.value|default:'' }}"
                                autocomplete="email"
                                required>
                     </div>
