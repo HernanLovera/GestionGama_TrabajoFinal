@@ -46,12 +46,16 @@
                 <div class="modal-campo modal-campo-ancho">
                     <label for="id_cantidad_stock">Stock:</label>
                     {% comment %}
-                      step de tres decimales: el fraccionado puede venderse por
-                      peso y quedar en 30,5 kg si alguien compro medio kilo.
+                      El step depende de la medición: los productos vendidos por
+                      peso pueden quedar en 30,5 kg tras una venta de medio kilo,
+                      pero medio tornillo no existe. La vista resuelve cuál
+                      corresponde en la variable stock_decimal.
                     {% endcomment %}
                     <input type="number" name="cantidad_stock" id="id_cantidad_stock"
                            value="{{ form.cantidad_stock.value|default_if_none:''|unlocalize }}"
-                           min="0" step="0.001" placeholder="0" autocomplete="off">
+                           min="0"
+                           step="{% if stock_decimal %}0.001{% else %}1{% endif %}"
+                           placeholder="0" autocomplete="off">
                 </div>
 
                 {% comment %}

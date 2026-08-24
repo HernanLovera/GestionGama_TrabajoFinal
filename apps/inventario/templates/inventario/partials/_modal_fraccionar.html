@@ -1,0 +1,124 @@
+{% comment %}
+  MODAL DE FRACCIONAMIENTO - Gestion Gama (CU-10)
+  ----------------------------------------------------------------------------
+  La accion se inicia desde la fila del producto fraccionado, pero opera sobre
+  su paquete de origen: es de ahi de donde salen las unidades sueltas.
+
+  La cantidad se expresa en PAQUETES y no en unidades porque es lo que el
+  usuario tiene delante: abre tres cajas, no "setenta y cinco tornillos". El
+  sistema hace la conversion multiplicando por el contenido del paquete.
+{% endcomment %}
+
+<div class="modal-fondo">
+    <div class="modal-caja modal-caja-angosta" role="dialog" aria-modal="true"
+         aria-labelledby="titulo-fraccionar">
+
+        <div class="modal-contenido">
+
+            <h2 class="modal-titulo" id="titulo-fraccionar">Fraccionar producto</h2>
+
+            {% comment %}
+              Resumen del producto de origen. Se muestra porque el boton esta en
+              la fila del fraccionado, y sin este dato el usuario no tendria a la
+              vista cual es el paquete que se va a abrir ni cuantos quedan.
+            {% endcomment %}
+            <div class="fraccionar-resumen">
+                <div class="detalle-campo">
+                    <span class="etiqueta">Producto de origen</span>
+                    <span class="valor">{{ paquete.nombre }}</span>
+                </div>
+                <div class="detalle-campo">
+                    <span class="etiqueta">Paquetes disponibles</span>
+                    <span class="valor numero">{{ paquete.cantidad_stock }}</span>
+                </div>
+                <div class="detalle-campo">
+                    <span class="etiqueta">Contenido de cada uno</span>
+                    <span class="valor numero">{{ paquete.unidades_por_paquete_texto }}</span>
+                </div>
+            </div>
+
+            <form hx-post="{% url 'inventario:confirmar_fraccionar' fraccionado.pk %}"
+                  hx-target="#modal-contenedor"
+                  hx-swap="innerHTML"
+                  data-sin-carga>
+                {% csrf_token %}
+
+                {% if form.errors %}
+                <div class="modal-error">
+                    {% for campo, errores in form.errors.items %}
+                        {% for error in errores %}
+                            <p>{{ error }}</p>
+                        {% endfor %}
+                    {% endfor %}
+                </div>
+                {% endif %}
+
+                <div class="modal-campo modal-campo-ancho">
+                    <label for="id_cantidad">Cantidad:</label>
+                    {% comment %}
+                      El max es el stock disponible del paquete. Es una comodidad
+                      del navegador, no una garantia: el valor puede alterarse
+                      antes de enviar, y entre que se abre el modal y se confirma
+                      otro usuario pudo haber vendido parte del stock. La
+                      verificacion real la hace el formulario en el servidor.
+                    {% endcomment %}
+                    <input type="number" name="cantidad" id="id_cantidad"
+                           value="{{ form.cantidad.value|default_if_none:'1' }}"
+                           min="1" max="{{ paquete.cantidad_stock }}" step="1"
+                           autocomplete="off" required autofocus
+                           oninput="actualizarResultado()">
+                </div>
+
+                {% comment %}
+                  Vista previa del resultado. Se calcula en el navegador mientras
+                  el usuario escribe: es una multiplicacion simple y una peticion
+                  al servidor por cada pulsacion seria trabajo desperdiciado. El
+                  valor definitivo lo recalcula igual el servidor al aplicar.
+                {% endcomment %}
+                <p class="fraccionar-previa">
+                    Se agregaran <strong id="previa-unidades">0</strong> unidades a
+                    {{ fraccionado.nombre }}, y quedaran
+                    <strong id="previa-restantes">0</strong> paquetes en stock.
+                </p>
+
+                <div class="modal-acciones">
+                    <button type="submit" class="btn btn-primario">Aceptar</button>
+                    <button type="button" class="btn btn-secundario"
+                            onclick="cerrarModal()">Cancelar</button>
+                </div>
+            </form>
+
+        </div>
+    </div>
+</div>
+
+<script>
+    /**
+     * Actualiza la vista previa del fraccionamiento mientras el usuario escribe.
+     *
+     * Replica el calculo del servidor:
+     *
+     *     unidades   = cantidad x contenido del paquete
+     *     restantes  = stock del paquete - cantidad
+     *
+     * Los dos valores del paquete vienen del servidor al renderizar el modal, y
+     * no cambian durante la interaccion.
+     */
+    function actualizarResultado() {
+        const campo = document.getElementById("id_cantidad");
+        if (!campo) return;
+
+        const contenido = {{ paquete.cantidad_por_paquete|stringformat:"s" }};
+        const disponible = {{ paquete.cantidad_stock }};
+
+        // Un campo vacio se toma como cero: asi la vista previa sigue siendo
+        // legible mientras el usuario borra para escribir otro numero.
+        const cantidad = parseInt(campo.value, 10) || 0;
+
+        document.getElementById("previa-unidades").textContent = cantidad * contenido;
+        document.getElementById("previa-restantes").textContent = disponible - cantidad;
+    }
+
+    // Se ejecuta al cargar el modal para reflejar el valor inicial del campo.
+    actualizarResultado();
+</script>

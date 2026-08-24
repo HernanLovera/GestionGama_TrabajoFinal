@@ -3,7 +3,7 @@ Formularios del módulo de Inventario — Gestión Gama.
 """
 
 import re  # noqa
-
+from django.db import transaction
 from django import forms  # noqa
 from .models import (
     CategoriaProducto,
@@ -163,14 +163,12 @@ class UmbralForm(forms.Form):
     campo del empaquetado descarta la parte fraccionaria por ser entero.
     """
 
-    umbral_minimo = forms.DecimalField(
+    umbral_minimo = forms.IntegerField(
         label="Umbral mínimo",
         min_value=0,
-        max_digits=12,
-        decimal_places=3,
         error_messages={
             "required": "Ingrese el umbral mínimo.",
-            "invalid": "El umbral debe ser un número.",
+            "invalid": "El umbral debe ser un número entero.",
             "min_value": "El umbral no puede ser negativo.",
         },
     )
@@ -228,7 +226,6 @@ class ProductoFraccionadoForm(forms.ModelForm):
     Solo permite editar el nombre y el stock. El resto de los atributos —marca,
     modelo, categoría, tamaño y medición— se heredan del paquete de origen y no
     pueden diferir: un tornillo suelto es el mismo producto que los de la caja.
-    Para cambiarlos hay que modificar el paquete, y el cambio se propaga solo.
 
     Tampoco se edita el precio: se deriva del precio del paquete dividido por su
     contenido (RF-02).
@@ -244,3 +241,298 @@ class ProductoFraccionadoForm(forms.ModelForm):
                 "invalid": "El stock debe ser un número.",
             },
         }
+
+    def clean_cantidad_stock(self):
+        """
+        Exige un stock entero en los productos que se cuentan por unidad.
+
+        La columna admite decimales porque los productos vendidos por peso
+        pueden quedar en 30,5 kg tras una venta de medio kilo. Pero medio
+        tornillo no existe: en los medidos por unidad, un valor fraccionario
+        sería un error de carga y no un dato real.
+
+        La medición se toma de la instancia y no del formulario porque no es un
+        campo editable: se hereda del paquete de origen.
+        """
+        stock = self.cleaned_data["cantidad_stock"]
+
+        es_por_peso = self.instance.medicion == ProductoFraccionado.Medicion.PESO
+
+        # El resto de la división por uno es la parte decimal: si no es cero,
+        # el valor tiene fracción.
+        if not es_por_peso and stock % 1 != 0:
+            raise forms.ValidationError(
+                "Este producto se mide por unidades: el stock debe ser un " "número entero."
+            )
+
+        return stock
+
+
+def _codigo_en_uso(codigo, excluir_pk=None):
+    """
+    Indica si un código ya pertenece a algún producto del sistema.
+
+    Se consulta contra ambos modelos: los códigos identifican productos en el
+    sistema entero, y un empaquetado no puede compartir código con un
+    fraccionado. Al escanear un código de barras, el sistema debe encontrar un
+    único producto.
+    """
+    empaquetados = ProductoEmpaquetado.objects.filter(codigo__iexact=codigo)
+    fraccionados = ProductoFraccionado.objects.filter(codigo__iexact=codigo)
+
+    if excluir_pk is not None:
+        empaquetados = empaquetados.exclude(pk=excluir_pk)
+
+    return empaquetados.exists() or fraccionados.exists()
+
+
+class ProductoEmpaquetadoAltaForm(forms.ModelForm):
+    """
+    Alta de un producto empaquetado y, si corresponde, de su fraccionado
+    derivado (CU-01, CU-04).
+
+    A diferencia del formulario de edición, incluye los campos que definen la
+    naturaleza del producto y no deberían cambiar después: el código, la forma
+    de medición, el contenido del paquete y si es fraccionable.
+
+    No incluye el precio de venta ni el estado de stock: los calcula el sistema
+    al guardar, a partir del precio de compra y la fórmula vigente (CU-08).
+    """
+
+    # Campo que no pertenece al modelo: es el código del producto fraccionado
+    # que se creará junto con este paquete.
+    #
+    # Se pide acá y no en una pantalla aparte porque los dos productos nacen
+    # juntos: separarlos obligaría al usuario a completar dos formularios para
+    # dar de alta lo que conceptualmente es una sola mercadería.
+    codigo_fraccionado = forms.CharField(
+        label="Código fraccionado",
+        max_length=30,
+        required=False,
+        error_messages={"max_length": "El código no puede superar los 30 caracteres."},
+    )
+
+    # Campos que el modelo permite vacíos pero que en el alta son obligatorios.
+    #
+    # La diferencia es deliberada: el modelo los deja opcionales porque un
+    # producto cargado desde un catálogo de proveedor (CU-11) puede llegar
+    # incompleto, pero una carga manual debe estar completa desde el inicio.
+    OBLIGATORIOS = (
+        "marca",
+        "modelo",
+        "categoria",
+        "tamano",
+        "precio_compra",
+        "medicion",
+    )
+
+    class Meta:
+        model = ProductoEmpaquetado
+        fields = [
+            "nombre",
+            "codigo",
+            "marca",
+            "modelo",
+            "categoria",
+            "tamano",
+            "cantidad_stock",
+            "precio_compra",
+            "medicion",
+            "cantidad_por_paquete",
+            "es_fraccionable",
+            "umbral_minimo",
+        ]
+        error_messages = {
+            "nombre": {"required": "Ingrese el nombre del producto."},
+            "codigo": {
+                "required": "Ingrese el código del producto.",
+                "unique": "Ya existe un producto con ese código.",
+            },
+            "cantidad_stock": {
+                "required": "Ingrese la cantidad en stock.",
+                "invalid": "El stock debe ser un número entero.",
+            },
+            "cantidad_por_paquete": {
+                "required": "Ingrese el contenido del paquete.",
+                "invalid": "El contenido debe ser un número.",
+            },
+            "umbral_minimo": {
+                "required": "Ingrese el umbral mínimo.",
+                "invalid": "El umbral debe ser un número entero.",
+            },
+        }
+
+    def __init__(self, *args, **kwargs):
+        """Ajusta el desplegable de categorías y marca los campos obligatorios."""
+        super().__init__(*args, **kwargs)
+
+        self.fields["categoria"].queryset = CategoriaProducto.objects.all()
+        self.fields["categoria"].empty_label = "Seleccionar..."
+
+        for campo in self.OBLIGATORIOS:
+            self.fields[campo].required = True
+
+    def clean_codigo(self):
+        """Normaliza el código del paquete y verifica que no esté en uso."""
+        codigo = self.cleaned_data["codigo"].strip().upper()
+
+        if _codigo_en_uso(codigo):
+            raise forms.ValidationError("Ya existe un producto con ese código.")
+
+        return codigo
+
+    def clean_codigo_fraccionado(self):
+        """Normaliza el código del fraccionado, si se cargó."""
+        codigo = self.cleaned_data.get("codigo_fraccionado", "").strip().upper()
+        return codigo
+
+    def clean(self):
+        """
+        Valida las reglas que dependen de más de un campo.
+
+        Son tres:
+
+          1. Un paquete fraccionable debe contener más de una unidad. Con
+             contenido uno, abrirlo daría una sola unidad —el paquete mismo— y
+             el precio unitario coincidiría con el del paquete entero.
+
+          2. Si es fraccionable, el código del fraccionado es obligatorio: es el
+             que se va a escanear al vender unidades sueltas.
+
+          3. Ese código no puede repetir el del paquete ni el de ningún otro
+             producto. Se comprueba acá y no en clean_codigo_fraccionado porque
+             necesita comparar contra el código del paquete, que se limpia en
+             otro método.
+        """
+        datos = super().clean()
+
+        es_fraccionable = datos.get("es_fraccionable")
+        contenido = datos.get("cantidad_por_paquete")
+        codigo_paquete = datos.get("codigo")
+        codigo_frac = datos.get("codigo_fraccionado")
+
+        if es_fraccionable and contenido is not None and contenido <= 1:
+            self.add_error(
+                "cantidad_por_paquete",
+                "Un paquete fraccionable debe contener más de una unidad.",
+            )
+
+        if es_fraccionable:
+            if not codigo_frac:
+                self.add_error(
+                    "codigo_fraccionado",
+                    "Ingrese el código del producto fraccionado.",
+                )
+            elif codigo_frac == codigo_paquete:
+                self.add_error(
+                    "codigo_fraccionado",
+                    "El código del fraccionado debe ser distinto al del paquete.",
+                )
+            elif _codigo_en_uso(codigo_frac):
+                self.add_error(
+                    "codigo_fraccionado",
+                    "Ya existe un producto con ese código.",
+                )
+
+        return datos
+
+    @transaction.atomic
+    def save(self, commit=True):
+        """
+        Guarda el paquete y, si es fraccionable, su producto derivado.
+
+        La transacción atómica es lo que garantiza que no quede un paquete
+        marcado como fraccionable sin su fraccionado correspondiente: si la
+        creación del segundo fallara, tampoco se guarda el primero.
+
+        Devuelve una tupla (paquete, fraccionado). El segundo es None cuando el
+        paquete no es fraccionable.
+        """
+        paquete = super().save(commit=commit)
+
+        fraccionado = None
+
+        if commit and paquete.es_fraccionable:
+            fraccionado = ProductoFraccionado.crear_desde_paquete(
+                paquete,
+                self.cleaned_data["codigo_fraccionado"],
+            )
+
+        return paquete, fraccionado
+
+
+class FraccionarForm(forms.Form):
+    """
+    Cantidad de paquetes a abrir para generar unidades sueltas (CU-10).
+
+    Se expresa en paquetes y no en unidades porque es lo que el usuario tiene
+    delante: abre tres cajas, no "setenta y cinco tornillos". El sistema hace la
+    conversión multiplicando por el contenido del paquete.
+    """
+
+    cantidad = forms.IntegerField(
+        label="Cantidad",
+        min_value=1,
+        error_messages={
+            "required": "Ingrese la cantidad de paquetes a fraccionar.",
+            "invalid": "La cantidad debe ser un número entero.",
+            "min_value": "Debe fraccionar al menos un paquete.",
+        },
+    )
+
+    def __init__(self, *args, paquete=None, **kwargs):
+        """
+        Recibe el paquete de origen para poder validar contra su stock.
+
+        Se pasa por parámetro y no se toma de la petición dentro del formulario,
+        para que el formulario no dependa del ciclo de request y pueda probarse
+        de forma aislada.
+        """
+        self.paquete = paquete
+        super().__init__(*args, **kwargs)
+
+    def clean_cantidad(self):
+        """
+        Verifica que haya paquetes suficientes para fraccionar.
+
+        Sin esta comprobación, el stock del empaquetado quedaría en negativo:
+        el sistema mostraría menos cero cajas en el almacén, un dato que no
+        corresponde a ninguna realidad física y que además rompería el cálculo
+        del estado de stock.
+
+        La verificación se hace acá y no solo en el navegador porque el máximo
+        del campo puede alterarse antes de enviar, y porque entre que se abre el
+        modal y se confirma, otro usuario pudo haber vendido parte del stock.
+        """
+        cantidad = self.cleaned_data["cantidad"]
+
+        if self.paquete is None:
+            return cantidad
+
+        disponible = self.paquete.cantidad_stock
+
+        if cantidad > disponible:
+            raise forms.ValidationError(
+                f"Solo hay {disponible} paquete{'s' if disponible != 1 else ''} "
+                f"en stock. No es posible fraccionar {cantidad}."
+            )
+
+        return cantidad
+
+    @property
+    def unidades_resultantes(self):
+        """
+        Unidades sueltas que se obtendrán al fraccionar.
+
+        Es la cantidad de paquetes multiplicada por el contenido de cada uno:
+        tres cajas de veinticinco tornillos dan setenta y cinco unidades.
+
+        Solo tiene sentido llamarla después de validar, cuando cleaned_data ya
+        existe.
+        """
+        return self.cleaned_data["cantidad"] * self.paquete.cantidad_por_paquete
+
+    @property
+    def stock_restante(self):
+        """Paquetes cerrados que quedarán tras el fraccionamiento."""
+        return self.paquete.cantidad_stock - self.cleaned_data["cantidad"]

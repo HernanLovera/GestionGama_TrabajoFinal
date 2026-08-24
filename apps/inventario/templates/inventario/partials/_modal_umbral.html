@@ -6,7 +6,6 @@
   umbral puede hacer que un producto pase a estado critico y dispare el proceso
   de reposicion automatica, asi que conviene un paso deliberado de por medio.
 {% endcomment %}
-{% load l10n %}
 <div class="modal-fondo">
     <div class="modal-caja modal-caja-angosta" role="dialog" aria-modal="true"
          aria-labelledby="titulo-umbral">
@@ -41,9 +40,8 @@
                       fraccionado puede venderse por peso y quedar en 5,5 kg.
                     {% endcomment %}
                     <input type="number" name="umbral_minimo" id="id_umbral_minimo"
-                           value="{{ form.umbral_minimo.value|default_if_none:''|unlocalize }}"
-                           min="0"
-                           step="{% if tipo == 'fraccionado' %}0.001{% else %}1{% endif %}"
+                           value="{{ form.umbral_minimo.value|default_if_none:'' }}"
+                           min="0" step="1"
                            placeholder="0" autocomplete="off" autofocus>
                 </div>
 

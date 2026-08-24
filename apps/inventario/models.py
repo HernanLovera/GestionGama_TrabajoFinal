@@ -38,6 +38,29 @@ RECALCULO_VENCE_EN = timedelta(minutes=10)
 GRAMO = Decimal("0.001")
 
 
+def formatear_decimal(valor):
+    """
+    Devuelve un Decimal legible, sin ceros sobrantes ni notación científica.
+
+    normalize() quita los decimales innecesarios (100.50 -> 100.5), pero también
+    los ceros enteros, y compensa con un exponente: 100.00 se convierte en 1E+2.
+    Ese formato es correcto para un cálculo y desconcertante en pantalla.
+
+    Cuando el exponente resulta positivo —la señal de que ocurrió esa
+    conversión— se revierte con quantize. El formato "f" del final garantiza que
+    la representación nunca use notación científica.
+    """
+    if valor is None:
+        return ""
+
+    normalizado = valor.normalize()
+
+    if normalizado.as_tuple().exponent > 0:
+        normalizado = normalizado.quantize(Decimal(1))
+
+    return f"{normalizado:f}"
+
+
 class FormulaCalculo(models.Model):
     """
     Configuración del cálculo del precio de venta (RF-06, CU-08, CU-09).
@@ -414,15 +437,6 @@ class ProductoBase(models.Model):
     # existen 3,5 cajas de tornillos. ProductoFraccionado lo sobreescribe con un
     # campo decimal, ya que el stock a granel sí admite fracciones.
     cantidad_stock = models.PositiveIntegerField("cantidad en stock", default=0)
-    umbral_minimo = models.PositiveIntegerField(
-        "umbral mínimo",
-        default=30,
-        help_text=(
-            "Cuando el stock baja de este valor, el producto pasa a estado "
-            "'Stock bajo' y el sistema puede disparar la reposición automática "
-            "(RF-03). Configurable por producto."
-        ),
-    )
     estado = models.CharField(
         "estado de stock",
         max_length=15,
@@ -495,16 +509,20 @@ class ProductoBase(models.Model):
             cantidad_stock <= umbral_minimo     -> Stock bajo
             cantidad_stock >  umbral_minimo     -> Stock ideal
 
-        Funciona igual para el stock entero de los empaquetados y el decimal de
-        los fraccionados: las comparaciones entre int y Decimal son válidas en
-        Python y no pierden precisión.
+        El umbral se consulta con getattr porque solo lo declara
+        ProductoEmpaquetado: los fraccionados no lo tienen, ya que sus unidades
+        se reponen abriendo paquetes y no pidiéndolas al proveedor. Sin umbral,
+        el valor por defecto de cero deja únicamente dos estados posibles,
+        agotado o disponible, que es lo que corresponde en ese caso.
 
         Se expone como método propio y no se resuelve dentro de save() para
         poder verificarlo en los tests sin necesidad de guardar en la base.
         """
+        umbral = getattr(self, "umbral_minimo", 0)
+
         if self.cantidad_stock <= 0:
             return self.Estado.SIN_STOCK
-        if self.cantidad_stock <= self.umbral_minimo:
+        if self.cantidad_stock <= umbral:
             return self.Estado.BAJO_STOCK
         return self.Estado.STOCK_IDEAL
 
@@ -545,6 +563,16 @@ class ProductoEmpaquetado(ProductoBase):
         ),
     )
 
+    umbral_minimo = models.PositiveIntegerField(
+        "umbral mínimo",
+        default=30,
+        help_text=(
+            "Cuando el stock baja de este valor, el producto pasa a estado "
+            "'Stock bajo' y el sistema puede disparar la reposición automática "
+            "(RF-03). Configurable por producto."
+        ),
+    )
+
     class Meta(ProductoBase.Meta):
         verbose_name = "producto empaquetado"
         verbose_name_plural = "productos empaquetados"
@@ -577,19 +605,14 @@ class ProductoEmpaquetado(ProductoBase):
         Descripción legible de la cantidad por paquete.
 
         Devuelve por ejemplo "100 unidades" o "25 kg", según la medición.
-
-        Vive en el modelo porque no es una simple comparación: implica elegir
-        sufijo según la medición y singularizar el texto cuando la cantidad es
-        uno. Resolverlo en el template requeriría varios if anidados repetidos
-        en cada pantalla que muestre productos.
         """
-        cantidad = self.cantidad_por_paquete
+        cantidad = formatear_decimal(self.cantidad_por_paquete)
+
         if self.medicion == self.Medicion.PESO:
-            return f"{cantidad.normalize()} kg"
-        # normalize() quita los decimales innecesarios: 100.00 -> 100
-        entero = cantidad.normalize()
-        sufijo = "unidad" if entero == 1 else "unidades"
-        return f"{entero} {sufijo}"
+            return f"{cantidad} kg"
+
+        sufijo = "unidad" if self.cantidad_por_paquete == 1 else "unidades"
+        return f"{cantidad} {sufijo}"
 
     @property
     def stock_texto(self):
@@ -655,6 +678,8 @@ class ProductoFraccionado(ProductoBase):
     a mano sino que se calculan (RF-02).
     """
 
+    SUFIJO_NOMBRE = " - a granel"
+
     paquete_origen = models.OneToOneField(
         ProductoEmpaquetado,
         on_delete=models.PROTECT,
@@ -679,19 +704,6 @@ class ProductoFraccionado(ProductoBase):
         decimal_places=3,
         default=Decimal("0"),
         validators=[MinValueValidator(Decimal("0"))],
-    )
-
-    umbral_minimo = models.DecimalField(
-        "umbral mínimo",
-        max_digits=12,
-        decimal_places=3,
-        default=Decimal("30"),
-        validators=[MinValueValidator(Decimal("0"))],
-        help_text=(
-            "Cuando el stock baja de este valor, el producto pasa a estado "
-            "'Stock bajo' y el sistema puede disparar la reposición automática "
-            "(RF-03). Se expresa en la unidad de venta: unidades o kilogramos."
-        ),
     )
 
     CAMPOS_HEREDADOS = ("marca", "modelo", "categoria", "tamano", "medicion")
@@ -744,10 +756,8 @@ class ProductoFraccionado(ProductoBase):
 
         No guarda: quien llama decide cuándo persistir.
         """
-        origen = self.paquete_origen
-
         for campo in self.CAMPOS_HEREDADOS:
-            setattr(self, campo, getattr(origen, campo))
+            setattr(self, campo, getattr(self.paquete_origen, campo))
 
     def _dividir_por_contenido(self, monto):
         """
@@ -804,21 +814,11 @@ class ProductoFraccionado(ProductoBase):
         Los productos por unidad se muestran como enteros (340), y los medidos
         por peso conservan los decimales que tengan, sin ceros sobrantes:
         30,5 kg se muestra como "30,5" y no como "30,500".
-
-        normalize() elimina esos ceros a la derecha. El caso de los enteros se
-        trata aparte porque normalize() los convertiría a notación científica
-        cuando terminan en cero: 340 pasaría a "3.4E+2".
         """
-        cantidad = self.cantidad_stock
-
         if self.medicion == self.Medicion.PESO:
-            texto = str(cantidad.normalize())
-            # Notación científica en valores como 100 -> se fuerza a decimal
-            if "E" in texto:
-                texto = str(cantidad.quantize(Decimal("1")))
-            return texto
+            return formatear_decimal(self.cantidad_stock)
 
-        return str(int(cantidad))
+        return str(int(self.cantidad_stock))
 
     # ------------------------------------------------------------------
     # Validación
@@ -831,10 +831,6 @@ class ProductoFraccionado(ProductoBase):
         Un producto fraccionado solo puede derivar de un empaquetado marcado
         como fraccionable: si el paquete no está pensado para abrirse (un
         martillo, una llave), no tiene sentido generar unidades sueltas de él.
-
-        clean() lo ejecutan los formularios y el admin de forma automática. Al
-        crear instancias por código, hay que llamar a full_clean() de forma
-        explícita si se quiere esta validación.
         """
         super().clean()
 
@@ -842,3 +838,26 @@ class ProductoFraccionado(ProductoBase):
             raise ValidationError(
                 {"paquete_origen": ("El paquete de origen debe estar marcado como fraccionable.")}
             )
+
+    @classmethod
+    def crear_desde_paquete(cls, paquete, codigo):
+        """
+        Da de alta el fraccionado derivado de un paquete recién creado (CU-04).
+
+        El nombre se compone a partir del paquete y el resto de los atributos se
+        copian de él al guardar. Solo el código lo aporta el usuario: es el que
+        va a escanearse en el mostrador al vender unidades sueltas, así que no
+        puede derivarse automáticamente del paquete.
+
+        El stock arranca en cero: no hay unidades sueltas hasta que alguien abra
+        un paquete (CU-10).
+
+        Se implementa como método de clase y no como función suelta para que la
+        regla de composición del nombre viva junto al modelo que la usa.
+        """
+        return cls.objects.create(
+            codigo=codigo,
+            nombre=f"{paquete.nombre}{cls.SUFIJO_NOMBRE}",
+            paquete_origen=paquete,
+            cantidad_stock=0,
+        )

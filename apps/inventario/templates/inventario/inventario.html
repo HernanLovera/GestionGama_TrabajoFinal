@@ -52,27 +52,18 @@
 
         <div class="acciones-grupo">
             {# CU-01 / CU-04 - Alta de producto empaquetado o fraccionado #}
-            <a href="#" class="btn btn-primario">
+            <button type="button" class="btn btn-primario"
+                    hx-get="{% url 'inventario:agregar_producto' %}"
+                    hx-target="#modal-contenedor"
+                    hx-swap="innerHTML"
+                    data-sin-carga>
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
                      stroke-width="2" aria-hidden="true">
                     <line x1="12" y1="5" x2="12" y2="19"></line>
                     <line x1="5" y1="12" x2="19" y2="12"></line>
                 </svg>
                 Agregar producto
-            </a>
-
-            {# CU-10 - Fraccionar productos #}
-            <a href="#" class="btn btn-secundario">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                     stroke-width="1.5" aria-hidden="true">
-                    <circle cx="6" cy="6" r="3"></circle>
-                    <circle cx="6" cy="18" r="3"></circle>
-                    <line x1="20" y1="4" x2="8.12" y2="15.88"></line>
-                    <line x1="14.47" y1="14.48" x2="20" y2="20"></line>
-                    <line x1="8.12" y1="8.12" x2="12" y2="12"></line>
-                </svg>
-                Fraccionar producto
-            </a>
+            </button>
 
             {# Gestión de categorías #}
             <button type="button" class="btn btn-secundario"

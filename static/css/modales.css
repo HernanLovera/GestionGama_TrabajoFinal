@@ -735,3 +735,197 @@
     color: var(--acento);
     font-weight: 500;
 }
+
+/* ---------------------------------------------------------------------------
+   FRACCIONABLE Y CÓDIGO DEL FRACCIONADO
+
+   Van en la misma fila porque son un solo dato compuesto: marcar la casilla no
+   significa nada sin el código, y el código no tiene destino si la casilla está
+   sin marcar.
+   --------------------------------------------------------------------------- */
+.fraccionable-grupo {
+    display: flex;
+    align-items: center;
+    gap: 11px;
+    flex: 1;
+    min-width: 0;
+}
+
+.fraccionable-grupo input[type="text"] {
+    flex: 1;
+    min-width: 0;
+    padding: 8px 11px;
+    background: var(--input-bg);
+    border: 1px solid var(--input-border);
+    color: var(--input-texto);
+    font-size: 0.78rem;
+    font-family: inherit;
+    transition: all 0.2s ease;
+    box-sizing: border-box;
+}
+
+.fraccionable-grupo input[type="text"]:hover:not(:disabled) {
+    border-color: var(--input-border-hover);
+}
+
+.fraccionable-grupo input[type="text"]:focus {
+    outline: none;
+    border-color: var(--acento);
+}
+
+.fraccionable-grupo input[type="text"]::placeholder {
+    color: var(--input-placeholder);
+}
+
+/* Estado bloqueado: mientras la casilla esté sin marcar, el campo se atenúa y
+   el cursor indica que no está disponible. Mostrarlo así, en lugar de
+   ocultarlo, deja claro que existe y qué lo habilita. */
+.fraccionable-grupo input[type="text"]:disabled {
+    opacity: 0.4;
+    cursor: not-allowed;
+}
+
+/* ---------------------------------------------------------------------------
+   CASILLA DE VERIFICACIÓN
+
+   A diferencia del indicador decorativo del inventario, acá sí es una casilla
+   real: en el alta el usuario define el valor, mientras que en la tabla solo se
+   muestra el dato ya cargado.
+   --------------------------------------------------------------------------- */
+.modal-checkbox {
+    width: 17px;
+    height: 17px;
+    flex: none;
+    accent-color: var(--acento);
+    cursor: pointer;
+    margin: 0;
+}
+
+/* ---------------------------------------------------------------------------
+   MODAL CON SCROLL
+
+   El formulario de alta tiene doce campos y puede exceder el alto de la ventana
+   en pantallas chicas. El scroll va en la caja y no en el fondo para que la
+   superposición difuminada permanezca fija mientras el contenido se desplaza.
+   --------------------------------------------------------------------------- */
+.modal-caja {
+    max-height: calc(100vh - 3rem);
+    overflow-y: auto;
+}
+
+/* ---------------------------------------------------------------------------
+   FRACCIONABLE Y CÓDIGO DEL FRACCIONADO
+
+   Van en la misma fila porque son un solo dato compuesto: marcar la casilla no
+   significa nada sin el código, y el código no tiene destino si la casilla está
+   sin marcar.
+   --------------------------------------------------------------------------- */
+.fraccionable-grupo {
+    display: flex;
+    align-items: center;
+    gap: 11px;
+    flex: 1;
+    min-width: 0;
+}
+
+.fraccionable-grupo input[type="text"] {
+    flex: 1;
+    min-width: 0;
+    padding: 8px 11px;
+    background: var(--input-bg);
+    border: 1px solid var(--input-border);
+    color: var(--input-texto);
+    font-size: 0.78rem;
+    font-family: inherit;
+    transition: all 0.2s ease;
+    box-sizing: border-box;
+}
+
+.fraccionable-grupo input[type="text"]:hover:not(:disabled) {
+    border-color: var(--input-border-hover);
+}
+
+.fraccionable-grupo input[type="text"]:focus {
+    outline: none;
+    border-color: var(--acento);
+}
+
+.fraccionable-grupo input[type="text"]::placeholder {
+    color: var(--input-placeholder);
+}
+
+/* Estado bloqueado: mientras la casilla esté sin marcar, el campo se atenúa y
+   el cursor indica que no está disponible. Mostrarlo así, en lugar de
+   ocultarlo, deja claro que existe y qué lo habilita. */
+.fraccionable-grupo input[type="text"]:disabled {
+    opacity: 0.4;
+    cursor: not-allowed;
+}
+
+/* ---------------------------------------------------------------------------
+   RESUMEN DEL PRODUCTO DE ORIGEN
+
+   La acción se inicia desde la fila del producto fraccionado, así que sin este
+   bloque el usuario no tendría a la vista cuál es el paquete que se va a abrir
+   ni cuántos quedan disponibles.
+   --------------------------------------------------------------------------- */
+.fraccionar-resumen {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    padding: 14px 16px;
+    margin-bottom: 20px;
+    background: var(--input-bg);
+    border-left: 2px solid var(--acento);
+}
+
+.fraccionar-resumen .detalle-campo {
+    gap: 4px;
+}
+
+.fraccionar-resumen .valor {
+    /* Los valores del resumen no llevan la barra de acento que sí usan los del
+       detalle de la tabla: acá el bloque entero ya tiene una, y repetirla en
+       cada dato sería ruido visual. */
+    border-left: none;
+    padding-left: 0;
+}
+
+/* ---------------------------------------------------------------------------
+   VISTA PREVIA DEL RESULTADO
+
+   Traduce la cantidad ingresada a sus dos consecuencias: cuántas unidades se
+   suman y cuántos paquetes quedan. Ver ambas antes de confirmar es lo que evita
+   descubrir que el almacén quedó desabastecido después de haber fraccionado.
+   --------------------------------------------------------------------------- */
+.fraccionar-previa {
+    font-size: 0.72rem;
+    line-height: 1.55;
+    color: var(--texto-secundario);
+    text-align: center;
+    margin: 4px 0 20px;
+}
+
+.fraccionar-previa strong {
+    color: var(--acento);
+    font-weight: 500;
+    font-variant-numeric: tabular-nums;
+}
+
+/* ---------------------------------------------------------------------------
+   BOTÓN DE FRACCIONAR EN LA TABLA
+
+   Ocupa el lugar donde antes estaba el de baja en las filas de productos
+   fraccionados. Va en el color de acento del sistema y no en el azul de editar
+   ni en el rojo de eliminar: no es ninguna de esas dos cosas, sino una
+   operación sobre el stock.
+   --------------------------------------------------------------------------- */
+.btn-icono.fraccionar {
+    border-color: var(--accion-fraccionar-borde);
+    color: var(--accion-fraccionar);
+}
+
+.btn-icono.fraccionar:hover {
+    background: var(--accion-fraccionar-fondo);
+    border-color: var(--accion-fraccionar);
+}

@@ -14,6 +14,10 @@ urlpatterns = [
     path("categorias/", views.gestionar_categorias, name="gestionar_categorias"),
     path("categorias/crear/", views.crear_categoria, name="crear_categoria"),
     path("categorias/<int:pk>/eliminar/", views.eliminar_categoria, name="eliminar_categoria"),
+    path("productos/agregar/", views.agregar_producto, name="agregar_producto"),
+    path("productos/agregar/confirmar/", views.confirmar_agregar, name="confirmar_agregar"),
+    path("productos/agregar/volver/", views.volver_agregar, name="volver_agregar"),
+    path("productos/agregar/aplicar/", views.aplicar_agregar, name="aplicar_agregar"),
     path("productos/<str:tipo>/<int:pk>/umbral/", views.editar_umbral, name="editar_umbral"),
     path(
         "productos/<str:tipo>/<int:pk>/umbral/confirmar/",
@@ -41,5 +45,25 @@ urlpatterns = [
         "productos/<str:tipo>/<int:pk>/eliminar/aplicar/",
         views.aplicar_eliminar,
         name="aplicar_eliminar",
+    ),
+    path(
+        "productos/fraccionado/<int:pk>/fraccionar/",
+        views.fraccionar_producto,
+        name="fraccionar_producto",
+    ),
+    path(
+        "productos/fraccionado/<int:pk>/fraccionar/confirmar/",
+        views.confirmar_fraccionar,
+        name="confirmar_fraccionar",
+    ),
+    path(
+        "productos/fraccionado/<int:pk>/fraccionar/volver/",
+        views.volver_fraccionar,
+        name="volver_fraccionar",
+    ),
+    path(
+        "productos/fraccionado/<int:pk>/fraccionar/aplicar/",
+        views.aplicar_fraccionar,
+        name="aplicar_fraccionar",
     ),
 ]

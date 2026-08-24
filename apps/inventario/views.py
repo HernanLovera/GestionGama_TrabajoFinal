@@ -21,6 +21,8 @@ from .forms import (
     ProductoEmpaquetadoForm,
     ProductoFraccionadoForm,
     UmbralForm,
+    ProductoEmpaquetadoAltaForm,
+    FraccionarForm,
 )
 
 # noqa
@@ -30,6 +32,7 @@ from .models import (
     ProductoBase,
     ProductoEmpaquetado,
     ProductoFraccionado,
+    formatear_decimal,
 )
 
 # Cantidad de productos por página. Se pagina en lugar de traer todo el
@@ -45,6 +48,8 @@ PLANTILLA_FRAGMENTO = "inventario/partials/_tabla_productos.html"
 PLANTILLA_MODAL_CATEGORIAS = "inventario/partials/_modal_categorias.html"
 PLANTILLA_LISTA_CATEGORIAS = "inventario/partials/_lista_categorias.html"
 PLANTILLA_ERROR_CATEGORIA = "inventario/partials/_modal_categoria_error.html"
+PLANTILLA_ALTA = "inventario/partials/_modal_agregar_producto.html"
+PLANTILLA_FRACCIONAR = "inventario/partials/_modal_fraccionar.html"
 
 TIPOS = {
     "empaquetado": {
@@ -63,6 +68,7 @@ TIPOS = {
 
 PLANTILLA_CONFIRMAR = "inventario/partials/_modal_confirmar_accion.html"
 PLANTILLA_UMBRAL = "inventario/partials/_modal_umbral.html"
+PLANTILLA_TIPO = "inventario/partials/_modal_tipo_producto.html"
 
 
 def _aplicar_filtros(queryset, filtros):
@@ -582,6 +588,27 @@ def _contexto_confirmacion(mensaje, url_aplicar, datos, detalle=None):
     }
 
 
+def _contexto_producto(producto, tipo, form):
+    """
+    Contexto del modal de edición de producto.
+
+    Se factoriza porque los tres pasos del flujo pueden devolver este mismo
+    formulario: el primero para mostrarlo, y los otros dos si la validación
+    falla.
+    """
+    return {
+        "producto": producto,
+        "tipo": tipo,
+        "form": form,
+        # Determina si el campo de stock admite decimales. Solo los productos
+        # fraccionados vendidos por peso pueden tener stock fraccionario: medio
+        # tornillo no existe, pero medio kilo de clavos sí.
+        "stock_decimal": (
+            tipo == "fraccionado" and producto.medicion == ProductoFraccionado.Medicion.PESO
+        ),
+    }
+
+
 # ##############################################################################
 # UMBRAL MÍNIMO (RF-03)
 # ##############################################################################
@@ -650,14 +677,10 @@ def aplicar_umbral(request, tipo, pk):
             {"producto": producto, "tipo": tipo, "form": form},
         )
 
-    umbral = form.cleaned_data["umbral_minimo"]
+        # El formulario ya devuelve un entero: el umbral se expresa siempre en
+    # unidades enteras, incluso para productos vendidos por peso.
+    producto.umbral_minimo = form.cleaned_data["umbral_minimo"]
 
-    # El umbral del empaquetado es entero: se descarta la parte fraccionaria,
-    # porque no existen 5,5 cajas de tornillos.
-    if tipo == "empaquetado":
-        umbral = int(umbral)
-
-    producto.umbral_minimo = umbral
     # save() sin update_fields para que recalcule el estado de stock: cambiar el
     # umbral puede hacer que un producto pase de "ideal" a "bajo" sin que su
     # cantidad se haya movido.
@@ -682,11 +705,7 @@ def editar_producto(request, tipo, pk):
     return render(
         request,
         config["plantilla"],
-        {
-            "producto": producto,
-            "tipo": tipo,
-            "form": config["form"](instance=producto),
-        },
+        _contexto_producto(producto, tipo, config["form"](instance=producto)),
     )
 
 
@@ -703,7 +722,7 @@ def confirmar_producto(request, tipo, pk):
         return render(
             request,
             config["plantilla"],
-            {"producto": producto, "tipo": tipo, "form": form},
+            _contexto_producto(producto, tipo, form),
         )
 
     # Se reenvían los datos ya validados, tomados del POST original: usar
@@ -741,7 +760,7 @@ def aplicar_producto(request, tipo, pk):
         return render(
             request,
             config["plantilla"],
-            {"producto": producto, "tipo": tipo, "form": form},
+            _contexto_producto(producto, tipo, form),
         )
 
     form.save()
@@ -765,6 +784,13 @@ def eliminar_producto(request, tipo, pk):
     mensaje incluye el stock restante para que el usuario advierta si está por
     dar de baja algo que todavía tiene existencias.
     """
+
+    # El fraccionado no se da de baja por separado: nace y muere con su paquete.
+    # Ocultar el botón en la tabla no alcanza, porque alguien podría llegar acá
+    # escribiendo la URL a mano.
+    if tipo == "fraccionado":
+        raise Http404("Los productos fraccionados no se dan de baja por separado.")
+
     config = _obtener_tipo(tipo)
     producto = _obtener_producto(tipo, pk)
 
@@ -810,6 +836,13 @@ def aplicar_eliminar(request, tipo, pk):
     dan de baja los dos, o ninguno. Dejar el fraccionado activo con su paquete
     dado de baja produciría un producto sin origen del cual derivar su precio.
     """
+
+    # El fraccionado no se da de baja por separado: nace y muere con su paquete.
+    # Ocultar el botón en la tabla no alcanza, porque alguien podría llegar acá
+    # escribiendo la URL a mano.
+    if tipo == "fraccionado":
+        raise Http404("Los productos fraccionados no se dan de baja por separado.")
+
     producto = _obtener_producto(tipo, pk)
     nombre = producto.nombre
 
@@ -825,4 +858,274 @@ def aplicar_eliminar(request, tipo, pk):
             super(ProductoFraccionado, fraccionado).save(update_fields=["activo"])
 
     messages.success(request, f"Se dio de baja el producto {nombre}.")
+    return _redirigir_al_inventario()
+
+
+@login_required
+@bloquear_durante_recalculo
+def agregar_producto(request):
+    """
+    Muestra el formulario de alta vacío (paso 1).
+
+    Ya no hay selección previa de tipo: el alta es siempre de un producto
+    empaquetado. Si se lo marca como fraccionable, el sistema crea también su
+    producto fraccionado derivado, sin que el usuario tenga que darlo de alta
+    por separado.
+    """
+    return render(request, PLANTILLA_ALTA, {"form": ProductoEmpaquetadoAltaForm()})
+
+
+@login_required
+@bloquear_durante_recalculo
+@require_POST
+def confirmar_agregar(request):
+    """
+    Valida los datos y pide confirmación (paso 2).
+
+    Si la validación falla se vuelve a mostrar el formulario con los errores,
+    para que el usuario corrija sin perder lo que había cargado.
+    """
+    form = ProductoEmpaquetadoAltaForm(request.POST)
+
+    if not form.is_valid():
+        return render(request, PLANTILLA_ALTA, {"form": form})
+
+    # Se reenvían los datos tal como llegaron y no los ya convertidos: los
+    # objetos de Python que produce cleaned_data no sobrevivirían al viaje por
+    # campos ocultos.
+    datos = {campo: request.POST.get(campo, "") for campo in form.fields}
+
+    # La casilla de fraccionable no aparece en el POST cuando está sin marcar,
+    # así que el diccionario por comprensión la guardaría como cadena vacía. El
+    # formulario interpretaría esa cadena como "sin marcar", que es lo correcto,
+    # pero conviene ser explícito para que no dependa de esa coincidencia.
+    if not form.cleaned_data["es_fraccionable"]:
+        datos.pop("es_fraccionable", None)
+
+    return render(
+        request,
+        PLANTILLA_CONFIRMAR,
+        _contexto_confirmacion(
+            mensaje="¿Está seguro de que desea agregar este producto?",
+            url_aplicar=reverse("inventario:aplicar_agregar"),
+            datos=datos,
+        )
+        | {"url_volver": reverse("inventario:volver_agregar")},
+    )
+
+
+@login_required
+@bloquear_durante_recalculo
+@require_POST
+def volver_agregar(request):
+    """
+    Regresa al formulario conservando lo que el usuario había cargado.
+
+    Es lo que hace el botón Cancelar de la confirmación. Volver directo al
+    inventario obligaría a recargar los doce campos por corregir uno solo, que
+    es justamente lo que el usuario suele querer hacer al llegar a la
+    confirmación y notar un dato mal cargado.
+    """
+    return render(
+        request,
+        PLANTILLA_ALTA,
+        {"form": ProductoEmpaquetadoAltaForm(request.POST)},
+    )
+
+
+@login_required
+@bloquear_durante_recalculo
+@require_POST
+def aplicar_agregar(request):
+    """
+    Da de alta el producto y, si corresponde, su fraccionado derivado (paso 3).
+
+    Se revalidan los datos: llegan como campos ocultos del paso anterior, y
+    nada impide que alguien los altere antes de enviarlos. Esa revalidación es
+    además la que detecta si otro usuario ocupó el código mientras tanto.
+
+    El save() del formulario crea ambos productos dentro de una transacción
+    atómica, de modo que no pueda quedar un paquete marcado como fraccionable
+    sin su fraccionado correspondiente.
+    """
+    form = ProductoEmpaquetadoAltaForm(request.POST)
+
+    if not form.is_valid():
+        return render(request, PLANTILLA_ALTA, {"form": form})
+
+    paquete, fraccionado = form.save()
+
+    if fraccionado is not None:
+        mensaje = f"Se agregaron los productos {paquete.nombre} " f"y {fraccionado.nombre}."
+    else:
+        mensaje = f"Se agregó el producto {paquete.nombre}."
+
+    messages.success(request, mensaje)
+    return _redirigir_al_inventario()
+
+
+def _obtener_fraccionado(pk):
+    """
+    Recupera un producto fraccionado activo por su clave primaria.
+
+    Se filtra por activo=True para que uno dado de baja no pueda recibir stock
+    escribiendo la URL a mano: sigue existiendo en la base por el historial de
+    ventas, pero no debe volver a la operación.
+    """
+    return get_object_or_404(ProductoFraccionado, pk=pk, activo=True)
+
+
+def _contexto_fraccionar(fraccionado, form):
+    """
+    Contexto del modal de fraccionamiento.
+
+    Se factoriza porque los tres pasos del flujo pueden devolver este mismo
+    formulario: el primero para mostrarlo, y los otros dos si la validación
+    falla.
+    """
+    return {
+        "fraccionado": fraccionado,
+        "paquete": fraccionado.paquete_origen,
+        "form": form,
+    }
+
+
+@login_required
+@bloquear_durante_recalculo
+def fraccionar_producto(request, pk):
+    """Muestra el formulario de fraccionamiento (paso 1)."""
+    fraccionado = _obtener_fraccionado(pk)
+
+    return render(
+        request,
+        PLANTILLA_FRACCIONAR,
+        _contexto_fraccionar(
+            fraccionado,
+            FraccionarForm(paquete=fraccionado.paquete_origen, initial={"cantidad": 1}),
+        ),
+    )
+
+
+@login_required
+@bloquear_durante_recalculo
+@require_POST
+def confirmar_fraccionar(request, pk):
+    """
+    Valida la cantidad y pide confirmación (paso 2).
+
+    El mensaje incluye el stock que quedará en el paquete de origen: es el dato
+    que permite advertir si la operación deja el almacén desabastecido antes de
+    ejecutarla, no después.
+    """
+    fraccionado = _obtener_fraccionado(pk)
+    paquete = fraccionado.paquete_origen
+    form = FraccionarForm(request.POST, paquete=paquete)
+
+    if not form.is_valid():
+        return render(
+            request,
+            PLANTILLA_FRACCIONAR,
+            _contexto_fraccionar(fraccionado, form),
+        )
+
+    cantidad = form.cleaned_data["cantidad"]
+    plural = "es" if cantidad != 1 else ""
+    restantes = form.stock_restante
+    plural_restantes = "es" if restantes != 1 else ""
+
+    mensaje = (
+        f"¿Está seguro que desea fraccionar {cantidad} unidad{plural} "
+        f"del producto {paquete.nombre}?"
+    )
+    detalle = (
+        f"Esta acción dejará al producto de origen con {restantes} "
+        f"unidad{plural_restantes} restante{plural_restantes}, y sumará "
+        f"{formatear_decimal(form.unidades_resultantes)} al stock de "
+        f"{fraccionado.nombre}."
+    )
+
+    return render(
+        request,
+        PLANTILLA_CONFIRMAR,
+        _contexto_confirmacion(
+            mensaje=mensaje,
+            detalle=detalle,
+            url_aplicar=reverse("inventario:aplicar_fraccionar", args=[pk]),
+            datos={"cantidad": cantidad},
+        )
+        | {"url_volver": reverse("inventario:volver_fraccionar", args=[pk])},
+    )
+
+
+@login_required
+@bloquear_durante_recalculo
+@require_POST
+def volver_fraccionar(request, pk):
+    """
+    Regresa al formulario conservando la cantidad ingresada.
+
+    Es lo que hace el botón Cancelar de la confirmación. Volver al inventario
+    obligaría a reabrir el modal y volver a escribir la cantidad por corregir un
+    número que el usuario ya tenía casi bien.
+    """
+    fraccionado = _obtener_fraccionado(pk)
+
+    return render(
+        request,
+        PLANTILLA_FRACCIONAR,
+        _contexto_fraccionar(
+            fraccionado,
+            FraccionarForm(request.POST, paquete=fraccionado.paquete_origen),
+        ),
+    )
+
+
+@login_required
+@bloquear_durante_recalculo
+@require_POST
+def aplicar_fraccionar(request, pk):
+    """
+    Ejecuta el fraccionamiento (paso 3).
+
+    Mueve stock de un producto al otro: descuenta paquetes cerrados del
+    empaquetado y suma las unidades sueltas equivalentes al fraccionado.
+
+    Se revalida la cantidad porque llega como campo oculto del paso anterior, y
+    porque entre la confirmación y el envío otro usuario pudo haber vendido
+    parte del stock: la comprobación contra el disponible se hace contra el
+    valor actual, no contra el que se mostró en pantalla.
+
+    La transacción atómica es lo que impide que las unidades se dupliquen o se
+    pierdan: o se descuentan del paquete y se suman al fraccionado, o no ocurre
+    ninguna de las dos cosas. Sin ella, una falla entre ambos guardados dejaría
+    stock creado de la nada o desaparecido sin explicación.
+    """
+    fraccionado = _obtener_fraccionado(pk)
+    paquete = fraccionado.paquete_origen
+    form = FraccionarForm(request.POST, paquete=paquete)
+
+    if not form.is_valid():
+        return render(
+            request,
+            PLANTILLA_FRACCIONAR,
+            _contexto_fraccionar(fraccionado, form),
+        )
+
+    cantidad = form.cleaned_data["cantidad"]
+    unidades = form.unidades_resultantes
+
+    with transaction.atomic():
+        paquete.cantidad_stock -= cantidad
+        # save() completo y no update_fields: recalcula el estado de stock, que
+        # puede haber pasado a "bajo" o "sin stock" tras el descuento.
+        paquete.save()
+
+        fraccionado.cantidad_stock += unidades
+        fraccionado.save()
+
+    messages.success(
+        request,
+        f"Se fraccionaron {cantidad} unidades de {paquete.nombre}. "
+        f"{fraccionado.nombre} sumó {formatear_decimal(unidades)} al stock.",
+    )
     return _redirigir_al_inventario()

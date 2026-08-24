@@ -7,7 +7,8 @@ Uso:
     python manage.py poblar_inventario --limpiar
 
 Genera productos empaquetados y, a partir de los que son fraccionables, sus
-productos fraccionados correspondientes.
+productos fraccionados correspondientes. Estos ultimos nacen con stock cero:
+no hay unidades sueltas hasta que alguien abra un paquete (CU-10).
 
 Los datos son ficticios y solo sirven para desarrollo: no deben cargarse en el
 entorno del negocio.
@@ -206,9 +207,14 @@ class Command(BaseCommand):
             creados_e += 1
 
             # ---- Fraccionado derivado ----
-            # Solo se genera para los paquetes marcados como fraccionables. El
-            # precio de compra NO se carga: es una propiedad calculada a partir
-            # del paquete de origen (RF-02).
+            #
+            # Ya no se construye a mano: lo crea el propio modelo a partir del
+            # paquete. El nombre se compone de él, los atributos se copian de él
+            # y el stock arranca en cero, porque no hay unidades sueltas hasta
+            # que alguien abra un paquete (CU-10).
+            #
+            # Tampoco tiene umbral mínimo propio: sus unidades se reponen
+            # fraccionando y no pidiéndolas al proveedor.
             if not fraccionable:
                 continue
 
@@ -217,51 +223,7 @@ class Command(BaseCommand):
             if ProductoFraccionado.objects.filter(codigo=codigo_f).exists():
                 continue
 
-            # El nombre describe la unidad suelta, no el paquete: lo que el
-            # cliente pide en el mostrador es "un tornillo", no "una caja".
-            if medicion == "peso":
-                nombre_f = f"{base} {tamano} a granel"  # nosec B311
-                umbral_f = random.choice([5, 10, 20])  # nosec B311 # kilos
-            else:
-                nombre_f = f"{base} {tamano} suelto"  # nosec B311
-                umbral_f = random.choice([20, 50, 100])  # nosec B311 # unidades
-
-            # El stock del fraccionado representa unidades ya extraídas de
-            # paquetes abiertos. Se genera de forma independiente al del
-            # empaquetado, porque son dos existencias distintas: paquetes
-            # cerrados por un lado y unidades sueltas por el otro.
-            #
-            # Se usa Decimal porque cantidad_stock del fraccionado admite
-            # decimales: un producto vendido por peso puede quedar en 30,5 kg.
-            sorteo_f = random.random()  # nosec B311
-            if sorteo_f < 0.12:
-                stock_f = Decimal("0")
-            elif sorteo_f < 0.32:
-                stock_f = Decimal(random.randint(1, umbral_f))  # nosec B311
-            else:
-                stock_f = Decimal(random.randint(umbral_f + 1, umbral_f * 4))  # nosec B311
-
-            # Los productos vendidos por peso reciben una fracción, para que la
-            # pantalla muestre el caso realista: quien compra medio kilo deja el
-            # inventario en 30,5 y no en 30.
-            if medicion == "peso" and stock_f > 0:
-                stock_f += Decimal(random.choice(["0", "0.5", "0.25", "0.1"]))  # nosec B311
-
-            # El precio de venta del fraccionado se deriva de su propio precio
-            # de compra calculado, aplicando el mismo margen provisional.
-            # No se asignan marca, modelo, categoría, tamaño ni medición: el
-            # save() del fraccionado los copia del paquete de origen mediante
-            # sincronizar_con_paquete(). Pasarlos acá sería redundante y, si los
-            # valores no coincidieran, quedarían pisados igual.
-            fraccionado = ProductoFraccionado(
-                codigo=codigo_f,
-                nombre=nombre_f,
-                cantidad_stock=stock_f,
-                umbral_minimo=umbral_f,
-                paquete_origen=empaquetado,
-            )
-
-            fraccionado.save()
+            ProductoFraccionado.crear_desde_paquete(empaquetado, codigo_f)
             creados_f += 1
 
         # ---- Resumen ----

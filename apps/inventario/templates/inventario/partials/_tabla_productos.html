@@ -144,6 +144,30 @@
                                 <path d="M18.5 2.5a2.12 2.12 0 013 3L12 15l-4 1 1-4 9.5-9.5z"></path>
                             </svg>
                         </button>
+
+                        {% comment %}
+                          El empaquetado lleva baja; el fraccionado, en su lugar,
+                          lleva el botón de fraccionar. No se da de baja por
+                          separado —nace y muere con su paquete— y en cambio sí
+                          necesita una vía para reponer sus unidades sueltas.
+                        {% endcomment %}
+                        {% if producto.es_fraccionado %}
+                        <button type="button" class="btn-icono fraccionar"
+                                aria-label="Fraccionar paquetes para {{ producto.nombre }}"
+                                hx-get="{% url 'inventario:fraccionar_producto' producto.pk %}"
+                                hx-target="#modal-contenedor"
+                                hx-swap="innerHTML"
+                                data-sin-carga>
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                                 stroke-width="1.5" aria-hidden="true">
+                                <circle cx="6" cy="6" r="3"></circle>
+                                <circle cx="6" cy="18" r="3"></circle>
+                                <line x1="20" y1="4" x2="8.12" y2="15.88"></line>
+                                <line x1="14.47" y1="14.48" x2="20" y2="20"></line>
+                                <line x1="8.12" y1="8.12" x2="12" y2="12"></line>
+                            </svg>
+                        </button>
+                        {% else %}
                         <button type="button" class="btn-icono eliminar"
                                 aria-label="Dar de baja {{ producto.nombre }}"
                                 hx-get="{% url 'inventario:eliminar_producto' fid producto.pk %}"
@@ -155,6 +179,7 @@
                                 <path d="M3 6h18M8 6V4a1 1 0 011-1h6a1 1 0 011 1v2m3 0v14a2 2 0 01-2 2H7a2 2 0 01-2-2V6"></path>
                             </svg>
                         </button>
+                        {% endif %}
                     </td>
                 </tr>
 
@@ -267,12 +292,12 @@
                               la ejecuta de forma deliberada y no mientras esta
                               consultando datos.
                             {% endcomment %}
+                            {% if not producto.es_fraccionado %}
                             <div class="detalle-grupo">
                                 <div class="detalle-campo">
                                     <span class="etiqueta">Umbral minimo</span>
                                     <span class="valor numero">{{ producto.umbral_minimo }}</span>
                                 </div>
-
                                 <button type="button" class="btn-icono editar"
                                         aria-label="Modificar umbral minimo de {{ producto.nombre }}"
                                         hx-get="{% url 'inventario:editar_umbral' fid producto.pk %}"
@@ -286,6 +311,7 @@
                                     </svg>
                                 </button>
                             </div>
+                            {% endif %}
 
                             {# get_estado_display devuelve la etiqueta legible del choice #}
                             <div class="detalle-campo">
