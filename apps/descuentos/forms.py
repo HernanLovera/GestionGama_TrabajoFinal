@@ -12,7 +12,6 @@ from apps.inventario.models import ProductoEmpaquetado, ProductoFraccionado
 import re  # noqa
 from .models import DescuentoNormal, ANIO_REFERENCIA, DescuentoPlazo, DescuentoExpiracion, Lote
 
-
 PATRON_FECHA = re.compile(r"^(\d{1,2})[/-](\d{1,2})$")
 
 
