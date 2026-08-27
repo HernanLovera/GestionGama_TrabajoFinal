@@ -1,0 +1,338 @@
+/* ---------------------------------------------------------------------------
+   PESTAÑAS
+
+   Cada pestaña es un estado distinto de la pantalla, con su propia URL. Son
+   enlaces reales y no botones para que el usuario pueda guardarlas o
+   compartirlas, y para que el botón de atrás del navegador funcione.
+   --------------------------------------------------------------------------- */
+.pestanas {
+    display: flex;
+    border-bottom: 1px solid var(--card-border);
+    margin-bottom: 1rem;
+}
+
+.pestana {
+    flex: 1;
+    text-align: center;
+    padding: 12px 10px;
+    font-size: 0.62rem;
+    font-weight: 500;
+    letter-spacing: 1.2px;
+    text-transform: uppercase;
+    color: var(--texto-secundario);
+    text-decoration: none;
+    /* El borde transparente reserva el espacio de la línea de acento: sin él,
+       el texto se desplazaría dos píxeles al activarse la pestaña. */
+    border-bottom: 2px solid transparent;
+    transition: all 0.2s ease;
+    cursor: pointer;
+}
+
+.pestana:hover {
+    color: var(--input-texto);
+}
+
+.pestana.activa {
+    color: var(--acento);
+    border-bottom-color: var(--acento);
+    background: var(--card-bg);
+}
+
+/* ---------------------------------------------------------------------------
+   FILTROS
+
+   Más simples que los de inventario: solo estado y búsqueda, así que se apilan
+   en lugar de repartirse en dos columnas.
+   --------------------------------------------------------------------------- */
+.filtros-descuentos {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+}
+
+/* ---------------------------------------------------------------------------
+   COLUMNAS DE LA TABLA
+   --------------------------------------------------------------------------- */
+.tabla-descuentos th.centro,
+.tabla-descuentos td.centro {
+    text-align: center;
+}
+
+.tabla-descuentos .col-nombre-desc {
+    font-weight: 500;
+    color: var(--input-texto);
+}
+
+/* El porcentaje es el dato que define el descuento: va en color de acento y
+   monoespaciado para que la columna se lea alineada. */
+.tabla-descuentos .porcentaje {
+    color: var(--acento);
+    font-family: "Consolas", "Courier New", monospace;
+    font-weight: 500;
+}
+
+.tabla-descuentos .col-duracion {
+    white-space: nowrap;
+    font-size: 0.68rem;
+}
+
+.tabla-descuentos .col-duracion .separador {
+    color: var(--texto-secundario);
+    margin: 0 3px;
+}
+
+.tabla-descuentos .col-producto {
+    max-width: 170px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+/* ---- Días de anticipación ---- */
+.tabla-descuentos .dias-numero {
+    font-family: "Consolas", "Courier New", monospace;
+    font-weight: 500;
+    color: var(--input-texto);
+}
+
+.tabla-descuentos .dias-unidad {
+    font-size: 0.65rem;
+    color: var(--texto-secundario);
+    margin-left: 3px;
+}
+
+/* ---------------------------------------------------------------------------
+   ESTADOS
+
+   Reutilizan las etiquetas de color del inventario y las ventas, para que las
+   tres pantallas se lean con el mismo vocabulario visual.
+   --------------------------------------------------------------------------- */
+.tag-activo {
+    color: var(--estado-exitosa);
+    border-color: var(--estado-exitosa);
+    background: rgba(0, 0, 0, 0.15);
+}
+
+.tag-inactivo {
+    color: var(--texto-secundario);
+    border-color: var(--input-border-hover);
+    background: rgba(0, 0, 0, 0.15);
+}
+
+/* ---------------------------------------------------------------------------
+   BOTONES DE TABLA
+
+   Botones de texto para acciones que no entran en un icono: "Ver lotes" o
+   "Desactivar" no tienen un símbolo evidente, y uno inventado obligaría al
+   usuario a pasar el mouse para descubrir qué hace.
+   --------------------------------------------------------------------------- */
+.btn-tabla {
+    padding: 4px 10px;
+    background: transparent;
+    border: 1px solid var(--input-border);
+    color: var(--texto-secundario);
+    font-family: inherit;
+    font-size: 0.55rem;
+    letter-spacing: 0.8px;
+    text-transform: uppercase;
+    cursor: pointer;
+    transition: all 0.2s ease;
+    white-space: nowrap;
+}
+
+.btn-tabla:hover:not(:disabled) {
+    border-color: var(--acento);
+    color: var(--acento);
+}
+
+/* Un descuento ya activo no puede volver a activarse. Se muestra atenuado en
+   lugar de ocultarlo, para que la columna no cambie de alto entre filas. */
+.btn-tabla:disabled {
+    opacity: 0.25;
+    cursor: not-allowed;
+}
+
+.btn-activar {
+    border-color: var(--accion-activar-borde);
+    color: var(--accion-activar);
+}
+
+.btn-activar:hover:not(:disabled) {
+    background: var(--accion-activar-fondo);
+    border-color: var(--accion-activar);
+    color: var(--accion-activar);
+}
+
+.btn-desactivar {
+    border-color: var(--accion-eliminar-borde);
+    color: var(--accion-eliminar);
+}
+
+.btn-desactivar:hover:not(:disabled) {
+    background: var(--accion-eliminar-fondo);
+    border-color: var(--accion-eliminar);
+    color: var(--accion-eliminar);
+}
+
+/* ---------------------------------------------------------------------------
+   BOTONES APILADOS
+
+   Van uno sobre otro y no en línea porque a lo ancho no entran sin estrechar
+   las columnas de datos, que son las que importan.
+   --------------------------------------------------------------------------- */
+.botones-apilados {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 4px;
+}
+
+/* En la columna de acciones los botones son cuadrados: se centran en lugar de
+   estirarse, para que no se deformen. */
+.acciones .botones-apilados {
+    align-items: flex-end;
+}
+
+/* ---------------------------------------------------------------------------
+   INDICADOR DE VIGENCIA
+
+   Señala si el plazo está transcurriendo en este momento, que es distinto de
+   que el descuento esté activo: un plazo activo cuyas fechas todavía no
+   llegaron no aplica ningún descuento.
+
+   Sin este indicador, el usuario tendría que comparar mentalmente el rango con
+   la fecha de hoy en cada fila.
+   --------------------------------------------------------------------------- */
+.duracion-grupo {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 9px;
+}
+
+.pulso {
+    position: relative;
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    flex-shrink: 0;
+}
+
+/* La onda expansiva es un pseudo-elemento que crece y se desvanece en bucle
+   desde el centro del punto. El translate del 50% lo mantiene centrado
+   mientras cambia de tamaño. */
+.pulso::after {
+    content: "";
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    border-radius: 50%;
+    animation: pulso-onda 1.8s ease-out infinite;
+}
+
+@keyframes pulso-onda {
+    0% {
+        width: 4px;
+        height: 4px;
+        opacity: 0.8;
+    }
+    100% {
+        width: 26px;
+        height: 26px;
+        opacity: 0;
+    }
+}
+
+/* Vigente: el plazo transcurre ahora y el descuento se está aplicando. */
+.pulso-vigente {
+    background: var(--estado-exitosa);
+}
+
+.pulso-vigente::after {
+    background: var(--estado-exitosa);
+}
+
+/* Fuera de rango: el plazo existe pero hoy no cae dentro de sus fechas. */
+.pulso-fuera {
+    background: var(--accion-eliminar);
+}
+
+.pulso-fuera::after {
+    background: var(--accion-eliminar);
+}
+
+/* Un plazo desactivado no pulsa: no hay nada en curso que señalar. El punto se
+   muestra apagado para que la columna no cambie de ancho entre filas. */
+.pulso-apagado {
+    background: var(--input-border-hover);
+    opacity: 0.5;
+}
+
+.pulso-apagado::after {
+    animation: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .pulso::after {
+        animation: none;
+    }
+}
+
+/* ---------------------------------------------------------------------------
+   COLUMNA DE PRODUCTO
+
+   El código va debajo del nombre y no en columna propia: es un dato de apoyo
+   para desambiguar productos parecidos, no algo que se lea de corrido a lo
+   largo de la tabla.
+   --------------------------------------------------------------------------- */
+.col-producto-desc {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    max-width: 230px;
+}
+
+.col-producto-desc .producto-nombre {
+    font-weight: 500;
+    color: var(--input-texto);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.col-producto-desc .producto-codigo {
+    font-family: "Consolas", "Courier New", monospace;
+    font-size: 0.6rem;
+    color: var(--texto-secundario);
+    opacity: 0.75;
+}
+
+/* ---------------------------------------------------------------------------
+   PRECIOS
+
+   El original tachado y atenuado, el rebajado destacado: deja ver de cuánto se
+   parte sin competir con el precio que el cliente termina pagando.
+   --------------------------------------------------------------------------- */
+.tabla-descuentos .precio-original {
+    color: var(--texto-secundario);
+    text-decoration: line-through;
+    /* La línea del tachado va más tenue que el número, para que se lea el
+       precio y no la raya. */
+    text-decoration-color: var(--input-border-hover);
+    font-variant-numeric: tabular-nums;
+}
+
+.tabla-descuentos .precio-rebajado {
+    color: var(--estado-exitosa);
+    font-weight: 500;
+    font-variant-numeric: tabular-nums;
+}
+
+/* Con tres pestañas los títulos se aprietan: se reduce el espaciado entre
+   letras antes que el tamaño de fuente, que afectaría más la legibilidad. */
+.pestanas .pestana {
+    letter-spacing: 0.9px;
+    padding-left: 6px;
+    padding-right: 6px;
+}

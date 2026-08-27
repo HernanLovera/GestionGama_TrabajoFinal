@@ -1,0 +1,171 @@
+{% comment %}
+  DETALLE DE VENTA - Gestion Gama
+  ----------------------------------------------------------------------------
+  Muestra los datos de la venta junto a la lista de productos que la componen.
+
+  Los dos paneles van unidos y no separados: forman una sola unidad de lectura,
+  donde la columna izquierda da el contexto -quien, cuando, como pago- y la
+  derecha el desglose de que se llevo.
+{% endcomment %}
+
+<div class="modal-fondo">
+    <div class="modal-caja modal-caja-venta" role="dialog" aria-modal="true"
+         aria-labelledby="titulo-detalle-venta">
+
+        <button type="button" class="modal-cerrar modal-cerrar-flotante"
+                onclick="cerrarModal()" aria-label="Cerrar">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                 stroke-width="2" aria-hidden="true">
+                <line x1="18" y1="6" x2="6" y2="18"></line>
+                <line x1="6" y1="6" x2="18" y2="18"></line>
+            </svg>
+        </button>
+
+        <div class="venta-columnas">
+
+            {# ---- Columna izquierda: datos de la venta ---- #}
+            <div class="venta-datos">
+                <h2 class="modal-titulo" id="titulo-detalle-venta">Datos de la venta</h2>
+
+                <div class="venta-campo">
+                    <span class="etiqueta">Codigo</span>
+                    <span class="valor numero">{{ venta.codigo }}</span>
+                </div>
+
+                <div class="venta-campo">
+                    <span class="etiqueta">Fecha y hora</span>
+                    <span class="valor">{{ venta.fecha|date:"d/m/Y H:i" }}</span>
+                </div>
+
+                <div class="venta-campo">
+                    <span class="etiqueta">Cajero</span>
+                    <span class="valor">{{ venta.cajero }}</span>
+                </div>
+
+                <div class="venta-campo">
+                    <span class="etiqueta">Metodo de pago</span>
+                    <span class="valor">{{ venta.metodo_pago_display }}</span>
+                </div>
+
+                <div class="venta-campo">
+                    <span class="etiqueta">Estado</span>
+                    <span class="valor">
+                        {% if venta.estado == "anulada" %}
+                            <span class="tag tag-anulada">Anulada</span>
+                        {% else %}
+                            <span class="tag tag-exitosa">Exitosa</span>
+                        {% endif %}
+                    </span>
+                </div>
+
+                {% comment %}
+                  Los datos del comprador solo existen en las ventas con
+                  Mercado Pago, que los registra al procesar el pago (RF-11).
+                  En las de efectivo no hay nada que mostrar.
+                {% endcomment %}
+                {% if venta.cliente %}
+                <div class="venta-campo">
+                    <span class="etiqueta">Comprador</span>
+                    <span class="valor">{{ venta.cliente }}</span>
+                </div>
+
+                <div class="venta-campo">
+                    <span class="etiqueta">DNI</span>
+                    <span class="valor numero">{{ venta.dni_cliente }}</span>
+                </div>
+                {% endif %}
+
+                <div class="venta-campo">
+                    <span class="etiqueta">Notas de venta</span>
+                    <span class="valor">
+                        {% if venta.notas_venta %}
+                            {{ venta.notas_venta }}
+                        {% else %}
+                            <span class="vacio">Sin notas</span>
+                        {% endif %}
+                    </span>
+                </div>
+
+                {% if venta.estado == "anulada" %}
+                <div class="venta-campo">
+                    <span class="etiqueta">Notas de anulacion</span>
+                    <span class="valor">
+                        {% if venta.notas_anulacion %}
+                            {{ venta.notas_anulacion }}
+                        {% else %}
+                            <span class="vacio">Sin notas</span>
+                        {% endif %}
+                    </span>
+                </div>
+                {% endif %}
+            </div>
+
+            {# ---- Columna derecha: lista de productos ---- #}
+            <div class="venta-productos">
+                <h2 class="modal-titulo">Lista de productos</h2>
+
+                <div class="tabla-envoltorio">
+                    <table class="tabla tabla-venta">
+                        <thead>
+                            <tr>
+                                <th>Nombre</th>
+                                <th>Codigo</th>
+                                <th class="num">Cant.</th>
+                                <th class="num">Precio</th>
+                                <th class="num">Descuento</th>
+                                <th class="num">Total</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for item in venta.items %}
+                            <tr>
+                                <td class="col-nombre">{{ item.nombre }}</td>
+                                <td class="col-codigo">{{ item.codigo }}</td>
+                                <td class="num">{{ item.cantidad }}</td>
+                                <td class="num">$ {{ item.precio|floatformat:"0g" }}</td>
+                                <td class="num">
+                                    {% if item.descuento %}
+                                        <span class="valor-descuento">
+                                            &minus; $ {{ item.descuento|floatformat:"0g" }}
+                                        </span>
+                                    {% else %}
+                                        <span class="vacio">&mdash;</span>
+                                    {% endif %}
+                                </td>
+                                <td class="num">$ {{ item.total|floatformat:"0g" }}</td>
+                            </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+
+                {% comment %}
+                  Resumen de totales. El subtotal y el descuento se calculan en
+                  la vista porque los templates de Django no pueden hacer
+                  aritmetica.
+                {% endcomment %}
+                <div class="venta-totales">
+                    <div class="total-linea">
+                        <span>Subtotal</span>
+                        <span class="numero">$ {{ subtotal|floatformat:"0g" }}</span>
+                    </div>
+
+                    {% if descuento_total %}
+                    <div class="total-linea">
+                        <span>Descuentos</span>
+                        <span class="numero valor-descuento">
+                            &minus; $ {{ descuento_total|floatformat:"0g" }}
+                        </span>
+                    </div>
+                    {% endif %}
+
+                    <div class="total-linea total-final">
+                        <span>Precio total</span>
+                        <span class="numero">$ {{ venta.total|floatformat:"0g" }}</span>
+                    </div>
+                </div>
+            </div>
+
+        </div>
+    </div>
+</div>

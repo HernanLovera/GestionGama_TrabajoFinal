@@ -737,71 +737,6 @@
 }
 
 /* ---------------------------------------------------------------------------
-   FRACCIONABLE Y CÓDIGO DEL FRACCIONADO
-
-   Van en la misma fila porque son un solo dato compuesto: marcar la casilla no
-   significa nada sin el código, y el código no tiene destino si la casilla está
-   sin marcar.
-   --------------------------------------------------------------------------- */
-.fraccionable-grupo {
-    display: flex;
-    align-items: center;
-    gap: 11px;
-    flex: 1;
-    min-width: 0;
-}
-
-.fraccionable-grupo input[type="text"] {
-    flex: 1;
-    min-width: 0;
-    padding: 8px 11px;
-    background: var(--input-bg);
-    border: 1px solid var(--input-border);
-    color: var(--input-texto);
-    font-size: 0.78rem;
-    font-family: inherit;
-    transition: all 0.2s ease;
-    box-sizing: border-box;
-}
-
-.fraccionable-grupo input[type="text"]:hover:not(:disabled) {
-    border-color: var(--input-border-hover);
-}
-
-.fraccionable-grupo input[type="text"]:focus {
-    outline: none;
-    border-color: var(--acento);
-}
-
-.fraccionable-grupo input[type="text"]::placeholder {
-    color: var(--input-placeholder);
-}
-
-/* Estado bloqueado: mientras la casilla esté sin marcar, el campo se atenúa y
-   el cursor indica que no está disponible. Mostrarlo así, en lugar de
-   ocultarlo, deja claro que existe y qué lo habilita. */
-.fraccionable-grupo input[type="text"]:disabled {
-    opacity: 0.4;
-    cursor: not-allowed;
-}
-
-/* ---------------------------------------------------------------------------
-   CASILLA DE VERIFICACIÓN
-
-   A diferencia del indicador decorativo del inventario, acá sí es una casilla
-   real: en el alta el usuario define el valor, mientras que en la tabla solo se
-   muestra el dato ya cargado.
-   --------------------------------------------------------------------------- */
-.modal-checkbox {
-    width: 17px;
-    height: 17px;
-    flex: none;
-    accent-color: var(--acento);
-    cursor: pointer;
-    margin: 0;
-}
-
-/* ---------------------------------------------------------------------------
    MODAL CON SCROLL
 
    El formulario de alta tiene doce campos y puede exceder el alto de la ventana
@@ -811,55 +746,6 @@
 .modal-caja {
     max-height: calc(100vh - 3rem);
     overflow-y: auto;
-}
-
-/* ---------------------------------------------------------------------------
-   FRACCIONABLE Y CÓDIGO DEL FRACCIONADO
-
-   Van en la misma fila porque son un solo dato compuesto: marcar la casilla no
-   significa nada sin el código, y el código no tiene destino si la casilla está
-   sin marcar.
-   --------------------------------------------------------------------------- */
-.fraccionable-grupo {
-    display: flex;
-    align-items: center;
-    gap: 11px;
-    flex: 1;
-    min-width: 0;
-}
-
-.fraccionable-grupo input[type="text"] {
-    flex: 1;
-    min-width: 0;
-    padding: 8px 11px;
-    background: var(--input-bg);
-    border: 1px solid var(--input-border);
-    color: var(--input-texto);
-    font-size: 0.78rem;
-    font-family: inherit;
-    transition: all 0.2s ease;
-    box-sizing: border-box;
-}
-
-.fraccionable-grupo input[type="text"]:hover:not(:disabled) {
-    border-color: var(--input-border-hover);
-}
-
-.fraccionable-grupo input[type="text"]:focus {
-    outline: none;
-    border-color: var(--acento);
-}
-
-.fraccionable-grupo input[type="text"]::placeholder {
-    color: var(--input-placeholder);
-}
-
-/* Estado bloqueado: mientras la casilla esté sin marcar, el campo se atenúa y
-   el cursor indica que no está disponible. Mostrarlo así, en lugar de
-   ocultarlo, deja claro que existe y qué lo habilita. */
-.fraccionable-grupo input[type="text"]:disabled {
-    opacity: 0.4;
-    cursor: not-allowed;
 }
 
 /* ---------------------------------------------------------------------------
@@ -928,4 +814,957 @@
 .btn-icono.fraccionar:hover {
     background: var(--accion-fraccionar-fondo);
     border-color: var(--accion-fraccionar);
+}
+
+/* ---------------------------------------------------------------------------
+   CAJA ANCHA
+
+   El formulario de alta tiene trece campos. Apilados en una sola columna
+   obligan a hacer scroll dentro del modal, y los botones de confirmación
+   quedan fuera de vista mientras se completa.
+   --------------------------------------------------------------------------- */
+.modal-caja-ancha {
+    max-width: 760px;
+}
+
+/* ---------------------------------------------------------------------------
+   COLUMNAS
+
+   La división no es arbitraria: a la izquierda va la identificación del
+   producto —qué es y cómo se lo reconoce— y a la derecha los datos operativos
+   —cuánto hay, cuánto cuesta y cómo se maneja.
+
+   Agrupar por afinidad y no por orden de carga permite completar una columna
+   entera sin cambiar de contexto mental.
+   --------------------------------------------------------------------------- */
+.formulario-columnas {
+    display: flex;
+    gap: 26px;
+    margin-bottom: 18px;
+}
+
+.formulario-columna {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 13px;
+}
+
+/* Los campos ya no necesitan margen propio: el gap de la columna lo resuelve
+   de forma uniforme. */
+.formulario-columna .modal-campo {
+    margin-bottom: 0;
+}
+
+/* Con dos columnas hay menos ancho disponible, así que las etiquetas se
+   acortan para que el campo conserve espacio suficiente. */
+.formulario-columna .modal-campo-ancho label {
+    min-width: 82px;
+    font-size: 0.72rem;
+}
+
+/* ---------------------------------------------------------------------------
+   CASILLAS CON ACLARACIÓN
+
+   El texto al lado de la casilla explica qué implica marcarla. Sin él, la
+   etiqueta sola —"Expira", "Fraccionable"— deja al usuario adivinando si se
+   refiere al producto o al paquete.
+   --------------------------------------------------------------------------- */
+.campo-casilla {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    flex: 1;
+    min-width: 0;
+}
+
+.modal-checkbox {
+    width: 17px;
+    height: 17px;
+    flex: none;
+    accent-color: var(--acento);
+    cursor: pointer;
+    margin: 0;
+}
+
+/* ---------------------------------------------------------------------------
+   CÓDIGO DEL FRACCIONADO
+
+   Se bloquea mientras la casilla de fraccionable está sin marcar: sin ella no
+   se va a crear ningún producto derivado al que asignar ese código.
+
+   Se muestra atenuado en lugar de ocultarse, para que el formulario no cambie
+   de alto al marcar la casilla, desplazando los botones justo cuando el
+   usuario está por pulsarlos.
+   --------------------------------------------------------------------------- */
+.formulario-columna input:disabled {
+    opacity: 0.4;
+    cursor: not-allowed;
+}
+
+/* ---------------------------------------------------------------------------
+   RESPONSIVE (RNF-08)
+
+   Por debajo de 700px las columnas se apilan: a 760px de ancho, dos columnas
+   no entran en una pantalla angosta.
+   --------------------------------------------------------------------------- */
+@media (max-width: 700px) {
+    .formulario-columnas {
+        flex-direction: column;
+        gap: 13px;
+    }
+}
+
+.formulario-columna .modal-campo-ancho label {
+    display: flex;
+    align-items: center;
+}
+
+/* ---------------------------------------------------------------------------
+   INDICADOR DE AYUDA
+
+   Marca los campos cuyo significado no es evidente por su nombre. Al pasar el
+   mouse, tooltip.js muestra la aclaración.
+
+   La regla vive acá y no en descuentos.css porque los modales la necesitan
+   igual, y esa hoja no se carga en las pantallas de inventario.
+   --------------------------------------------------------------------------- */
+.ayuda {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 14px;
+    height: 14px;
+    margin-left: 6px;
+    border: 1px solid var(--input-border-hover);
+    border-radius: 50%;
+    font-size: 0.55rem;
+    color: var(--texto-secundario);
+    cursor: help;
+    flex-shrink: 0;
+    transition: all 0.2s ease;
+    /* La etiqueta puede venir en mayúsculas o con espaciado propio: el signo
+       no debe heredarlo. */
+    text-transform: none;
+    letter-spacing: 0;
+}
+
+.ayuda:hover {
+    border-color: var(--acento);
+    color: var(--acento);
+}
+
+/* ---------------------------------------------------------------------------
+   GLOBO DEL TOOLTIP
+
+   Se dibuja como un único elemento reutilizable al final del body, y no como
+   pseudo-elemento de cada indicador.
+
+   La razón es el recorte: la tabla lleva overflow para su scroll horizontal, y
+   eso corta cualquier elemento que se dibuje fuera de sus límites. Un tooltip
+   posicionado dentro de la celda aparecería mutilado. Con position: fixed y un
+   solo elemento en el body, el globo queda por encima de todo.
+   --------------------------------------------------------------------------- */
+.tooltip-globo {
+    position: fixed;
+    z-index: 9500;
+    max-width: 300px;
+    padding: 11px 13px;
+
+    background: var(--card-bg-solido);
+    border: 1px solid var(--acento);
+    box-shadow: var(--card-sombra);
+
+    font-size: 0.7rem;
+    line-height: 1.5;
+    color: var(--input-texto);
+    text-align: left;
+    text-transform: none;
+    letter-spacing: 0;
+    font-weight: 400;
+
+    /* Oculto por defecto. visibility evita que intercepte el mouse mientras no
+       se ve, algo que opacity por sí sola no impide. */
+    opacity: 0;
+    visibility: hidden;
+    transform: translateY(4px);
+    transition: opacity 0.15s ease, transform 0.15s ease, visibility 0.15s ease;
+    pointer-events: none;
+}
+
+.tooltip-globo.visible {
+    opacity: 1;
+    visibility: visible;
+    transform: translateY(0);
+}
+
+/* Franja de acento superior, igual que en los modales y la sidebar. */
+.tooltip-globo::before {
+    content: "";
+    position: absolute;
+    top: -1px;
+    left: -1px;
+    right: -1px;
+    height: 2px;
+    background: linear-gradient(
+        90deg,
+        transparent 0%,
+        var(--acento-oscuro) 20%,
+        var(--acento) 50%,
+        var(--acento-oscuro) 80%,
+        transparent 100%
+    );
+}
+
+/* ---------------------------------------------------------------------------
+   BLOQUE DEL SELECTOR
+
+   Agrupa el buscador, sus resultados y la selección en un recuadro propio:
+   son tres piezas de una misma decisión, y separarlas visualmente del resto
+   del formulario deja claro que funcionan juntas.
+   --------------------------------------------------------------------------- */
+.selector-producto {
+    padding: 14px;
+    margin: 16px 0;
+    border: 1px solid var(--input-border);
+    background: rgba(0, 0, 0, 0.12);
+}
+
+.selector-producto .modal-campo {
+    margin-bottom: 0;
+}
+
+/* ---------------------------------------------------------------------------
+   BUSCADOR
+   --------------------------------------------------------------------------- */
+.buscador-envoltorio {
+    position: relative;
+    flex: 1;
+    min-width: 0;
+}
+
+.buscador-icono {
+    position: absolute;
+    left: 10px;
+    top: 50%;
+    transform: translateY(-50%);
+    display: flex;
+    color: var(--texto-secundario);
+    pointer-events: none;
+}
+
+.buscador-icono svg {
+    width: 13px;
+    height: 13px;
+}
+
+.buscador-envoltorio input {
+    width: 100%;
+    /* El padding izquierdo deja lugar para la lupa. */
+    padding: 8px 11px 8px 31px;
+    background: var(--input-bg);
+    border: 1px solid var(--input-border);
+    color: var(--input-texto);
+    font-size: 0.76rem;
+    font-family: inherit;
+    transition: all 0.2s ease;
+    box-sizing: border-box;
+}
+
+.buscador-envoltorio input:focus {
+    outline: none;
+    border-color: var(--acento);
+}
+
+.buscador-envoltorio input::placeholder {
+    color: var(--input-placeholder);
+}
+
+/* Con un producto ya elegido el buscador se bloquea: un descuento normal recae
+   sobre un único producto, así que permitir elegir otro sin quitar el anterior
+   generaría confusión sobre cuál quedó asignado. */
+.buscador-envoltorio input:disabled {
+    opacity: 0.4;
+    cursor: not-allowed;
+}
+
+/* ---------------------------------------------------------------------------
+   RESULTADOS
+
+   A diferencia de otros buscadores del sistema, esta lista va en el flujo del
+   documento y no superpuesta: el bloque de selección está justo abajo, y un
+   desplegable flotante lo taparía en el momento en que el usuario necesita
+   verlo.
+   --------------------------------------------------------------------------- */
+.resultados-producto {
+    margin-top: 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+}
+
+/* Vacío no debe ocupar espacio: se colapsa solo cuando no tiene contenido. */
+.resultados-producto:empty {
+    display: none;
+}
+
+.resultado-item,
+.seleccionado-item {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 8px 10px;
+    background: var(--input-bg);
+    border: 1px solid var(--input-border);
+    font-size: 0.7rem;
+    transition: border-color 0.2s ease;
+}
+
+.resultado-item:hover {
+    border-color: var(--input-border-hover);
+}
+
+.item-nombre {
+    font-weight: 500;
+    color: var(--input-texto);
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.item-separador {
+    color: var(--texto-secundario);
+    flex-shrink: 0;
+}
+
+/* El código va monoespaciado para que todos tengan el mismo ancho de carácter,
+   igual que en la tabla del inventario. */
+.item-codigo {
+    font-family: "Consolas", "Courier New", monospace;
+    font-size: 0.64rem;
+    color: var(--texto-secundario);
+    flex-shrink: 0;
+}
+
+.item-precio {
+    color: var(--acento);
+    font-variant-numeric: tabular-nums;
+    flex-shrink: 0;
+}
+
+.resultado-vacio {
+    padding: 12px 10px;
+    font-size: 0.68rem;
+    color: var(--texto-secundario);
+    text-align: center;
+}
+
+/* ---------------------------------------------------------------------------
+   BOTONES DE ACCIÓN DE CADA ÍTEM
+   --------------------------------------------------------------------------- */
+.btn-elegir,
+.btn-quitar {
+    width: 24px;
+    height: 24px;
+    background: transparent;
+    border: 1px solid transparent;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    padding: 0;
+    margin-left: 4px;
+    transition: all 0.2s ease;
+}
+
+.btn-elegir {
+    border-color: var(--input-border-hover);
+    color: var(--texto-secundario);
+}
+
+.btn-elegir:hover {
+    border-color: var(--acento);
+    color: var(--acento);
+}
+
+.btn-quitar {
+    border-color: var(--accion-eliminar-borde);
+    color: var(--accion-eliminar);
+}
+
+.btn-quitar:hover {
+    background: var(--accion-eliminar-fondo);
+    border-color: var(--accion-eliminar);
+}
+
+.btn-elegir svg,
+.btn-quitar svg {
+    width: 12px;
+    height: 12px;
+}
+
+/* ---------------------------------------------------------------------------
+   PRODUCTO SELECCIONADO
+   --------------------------------------------------------------------------- */
+.seleccionado-bloque {
+    margin-top: 14px;
+    padding-top: 12px;
+    border-top: 1px solid var(--linea);
+}
+
+.seleccionado-titulo {
+    display: block;
+    font-size: 0.55rem;
+    font-weight: 500;
+    letter-spacing: 1.1px;
+    text-transform: uppercase;
+    color: var(--texto-secundario);
+    margin-bottom: 8px;
+}
+
+/* El seleccionado lleva la barra de acento que lo distingue de los resultados
+   de búsqueda: es una decisión ya tomada, no una opción disponible. */
+.seleccionado-item {
+    border-left: 2px solid var(--acento);
+}
+
+.seleccionado-vacio {
+    font-size: 0.68rem;
+    color: var(--texto-secundario);
+    font-style: italic;
+    margin: 0;
+    padding: 8px 10px;
+}
+
+/* ---------------------------------------------------------------------------
+   RESUMEN DE LA CONFIRMACIÓN
+
+   Muestra el efecto concreto del descuento antes de crearlo. Ver el precio
+   final es lo que permite advertir un porcentaje mal tipeado antes de que el
+   descuento entre en vigencia, y no después de la primera venta.
+   --------------------------------------------------------------------------- */
+.resumen-descuento {
+    margin: 0 0 20px;
+    border: 1px solid var(--input-border);
+    background: var(--input-bg);
+}
+
+.resumen-linea {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 14px;
+    padding: 9px 13px;
+    border-bottom: 1px solid var(--linea);
+    font-size: 0.72rem;
+}
+
+.resumen-linea:last-child {
+    border-bottom: none;
+}
+
+.resumen-etiqueta {
+    color: var(--texto-secundario);
+    flex-shrink: 0;
+}
+
+.resumen-valor {
+    color: var(--input-texto);
+    text-align: right;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+}
+
+.resumen-valor.acento {
+    color: var(--acento);
+    font-weight: 500;
+}
+
+.resumen-valor.tachado {
+    color: var(--texto-secundario);
+    text-decoration: line-through;
+    text-decoration-color: var(--input-border-hover);
+}
+
+.resumen-final {
+    background: rgba(0, 0, 0, 0.15);
+    border-left: 2px solid var(--acento);
+    font-size: 0.78rem;
+}
+
+/* ---------------------------------------------------------------------------
+   MODAL DE ALTA DE DESCUENTO
+
+   Más ancho que un diálogo común porque los resultados de búsqueda llevan
+   nombre, código y precio en una sola línea. A 380px los nombres se cortaban
+   con puntos suspensivos casi siempre, dejando al usuario eligiendo entre
+   "Arandelas planas ..." y "Arandelas plana...".
+   --------------------------------------------------------------------------- */
+.modal-caja-descuento {
+    max-width: 560px;
+}
+
+/* Con más ancho disponible, los resultados pueden mostrar el nombre completo.
+   El mínimo evita que un nombre corto deje el código y el precio pegados a la
+   izquierda, desalineados respecto del resto de la lista. */
+.modal-caja-descuento .item-nombre {
+    min-width: 180px;
+}
+
+/* ---------------------------------------------------------------------------
+   CAJA
+
+   Más ancha que un diálogo común: la tabla lleva cuatro columnas, dos de ellas
+   con importes que no deben romperse en varias líneas.
+   --------------------------------------------------------------------------- */
+.modal-caja-productos {
+    max-width: 560px;
+}
+
+/* ---------------------------------------------------------------------------
+   ENCABEZADO
+
+   El porcentaje va a la izquierda y el cierre a la derecha. No hay título
+   visible: el contenido se explica solo, y agregarlo restaría espacio a la
+   tabla, que es lo que el usuario vino a ver.
+
+   El título existe igual en el marcado, oculto, para que un lector de pantalla
+   anuncie de qué descuento se trata.
+   --------------------------------------------------------------------------- */
+.productos-encabezado {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 14px;
+    margin-bottom: 16px;
+}
+
+/* ---- Porcentaje ----
+   Se muestra como campo deshabilitado y no como texto plano: conserva la forma
+   de un campo, lo que deja claro que es el mismo dato que se edita en otro
+   lado, pero su estado atenuado indica que acá no se toca. */
+.porcentaje-vista {
+    display: flex;
+    align-items: center;
+    gap: 11px;
+    flex: 1;
+    padding: 11px 14px;
+    border: 1px solid var(--input-border);
+    background: rgba(0, 0, 0, 0.12);
+}
+
+.porcentaje-etiqueta {
+    font-size: 0.72rem;
+    font-weight: 500;
+    color: var(--input-texto);
+    flex-shrink: 0;
+}
+
+.porcentaje-campo {
+    width: 78px;
+    padding: 7px 10px;
+    background: var(--input-bg);
+    border: 1px solid var(--input-border);
+    color: var(--acento);
+    font-family: "Consolas", "Courier New", monospace;
+    font-size: 0.78rem;
+    font-weight: 500;
+    text-align: center;
+    box-sizing: border-box;
+    /* Deshabilitado pero legible: el navegador lo atenúa por defecto hasta
+       volverlo difícil de leer, y acá el valor es justamente lo que interesa. */
+    opacity: 1;
+    cursor: default;
+}
+
+.porcentaje-simbolo {
+    font-size: 0.78rem;
+    color: var(--texto-secundario);
+}
+
+/* ---------------------------------------------------------------------------
+   TABLA
+
+   Alto fijo con scroll propio. Se prefiere a dejarla crecer porque la cantidad
+   de productos varía mucho entre descuentos: sin un alto estable, el modal
+   saltaría de tamaño al pasar de uno con tres productos a otro con veinte.
+   --------------------------------------------------------------------------- */
+.productos-tabla {
+    border: 1px solid var(--input-border);
+    max-height: 320px;
+    min-height: 220px;
+    overflow-y: auto;
+}
+
+.tabla-productos-desc {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.72rem;
+}
+
+.tabla-productos-desc thead th {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    background: var(--card-bg-solido);
+    padding: 9px 12px;
+    font-size: 0.55rem;
+    font-weight: 500;
+    letter-spacing: 1.1px;
+    text-transform: uppercase;
+    color: var(--texto-secundario);
+    text-align: left;
+    border-bottom: 1px solid var(--linea);
+}
+
+.tabla-productos-desc th.num,
+.tabla-productos-desc td.num {
+    text-align: right;
+}
+
+.tabla-productos-desc tbody td {
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--linea);
+}
+
+.tabla-productos-desc tbody tr:last-child td {
+    border-bottom: none;
+}
+
+.tabla-productos-desc .col-nombre {
+    color: var(--input-texto);
+    font-weight: 500;
+    max-width: 200px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+/* El código va monoespaciado para que todos tengan el mismo ancho de carácter
+   y la columna se lea alineada, igual que en la tabla del inventario. */
+.tabla-productos-desc .col-codigo {
+    font-family: "Consolas", "Courier New", monospace;
+    font-size: 0.66rem;
+    color: var(--texto-secundario);
+    white-space: nowrap;
+}
+
+.tabla-productos-desc .precio-original {
+    color: var(--texto-secundario);
+    text-decoration: line-through;
+    /* El tachado sobre un color atenuado puede volverse ilegible: se aclara un
+       poco la línea para que el número siga leyéndose debajo. */
+    text-decoration-color: var(--input-border-hover);
+    font-variant-numeric: tabular-nums;
+}
+
+.tabla-productos-desc .precio-rebajado {
+    color: var(--acento);
+    font-weight: 500;
+    font-variant-numeric: tabular-nums;
+}
+
+/* ---------------------------------------------------------------------------
+   ESTADO VACÍO
+   --------------------------------------------------------------------------- */
+.productos-vacio {
+    padding: 40px 20px;
+    text-align: center;
+    color: var(--texto-secundario);
+}
+
+.productos-vacio svg {
+    width: 30px;
+    height: 30px;
+    opacity: 0.3;
+    margin-bottom: 10px;
+}
+
+.productos-vacio p {
+    font-size: 0.72rem;
+    margin: 0;
+}
+
+.productos-vacio .sugerencia {
+    font-size: 0.65rem;
+    opacity: 0.7;
+    margin-top: 5px;
+}
+
+/* ---------------------------------------------------------------------------
+   BOTÓN DE AGREGAR
+
+   Arranca deshabilitado y solo se habilita cuando hay una sugerencia elegida:
+   sin eso, pulsarlo no haría nada y el usuario no sabría por qué.
+   --------------------------------------------------------------------------- */
+.btn-agregar-producto {
+    width: 34px;
+    height: 34px;
+    background: var(--input-bg);
+    border: 1px solid var(--input-border);
+    color: var(--texto-secundario);
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    padding: 0;
+    margin-left: 8px;
+    transition: all 0.2s ease;
+}
+
+.btn-agregar-producto:hover:not(:disabled) {
+    border-color: var(--acento);
+    color: var(--acento);
+}
+
+/* Se muestra atenuado en lugar de ocultarse: así el usuario ve de antemano que
+   la acción existe pero requiere elegir un producto primero. */
+.btn-agregar-producto:disabled {
+    opacity: 0.3;
+    cursor: not-allowed;
+}
+
+.btn-agregar-producto svg {
+    width: 15px;
+    height: 15px;
+}
+
+/* ---------------------------------------------------------------------------
+   SUGERENCIAS
+
+   Van superpuestas y no en el flujo del documento: debajo está la lista de
+   productos ya agregados, y empujarla hacia abajo en cada tecla escrita haría
+   que el modal cambiara de alto constantemente.
+   --------------------------------------------------------------------------- */
+.sugerencias-producto {
+    position: absolute;
+    top: calc(100% + 3px);
+    left: 0;
+    right: 0;
+    z-index: 30;
+    display: flex;
+    flex-direction: column;
+    max-height: 180px;
+    overflow-y: auto;
+    box-shadow: var(--card-sombra);
+}
+
+/* Vacío no debe ocupar espacio ni mostrar borde: se colapsa solo cuando no
+   tiene contenido. */
+.sugerencias-producto:empty {
+    display: none;
+}
+
+.sugerencia-item {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    width: 100%;
+    padding: 8px 11px;
+    background: var(--card-bg-solido);
+    border: 1px solid var(--input-border);
+    border-bottom: none;
+    cursor: pointer;
+    text-align: left;
+    font-family: inherit;
+    font-size: 0.7rem;
+    transition: background 0.15s ease;
+}
+
+.sugerencia-item:last-child {
+    border-bottom: 1px solid var(--input-border);
+}
+
+.sugerencia-item:hover {
+    background: var(--input-bg);
+}
+
+.sugerencia-vacia {
+    padding: 12px 11px;
+    background: var(--card-bg-solido);
+    border: 1px solid var(--input-border);
+    font-size: 0.68rem;
+    color: var(--texto-secundario);
+    text-align: center;
+}
+
+/* ---------------------------------------------------------------------------
+   LISTA DE PRODUCTOS AGREGADOS
+
+   Alto fijo con scroll propio. Sin él, agregar quince productos empujaría los
+   botones de confirmación fuera de la pantalla.
+   --------------------------------------------------------------------------- */
+.elegidos-lista {
+    margin-top: 12px;
+    max-height: 200px;
+    min-height: 90px;
+    overflow-y: auto;
+    border: 1px solid var(--input-border);
+    background: var(--input-bg);
+    display: flex;
+    flex-direction: column;
+}
+
+.elegido-item {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 9px 11px;
+    border-bottom: 1px solid var(--linea);
+    font-size: 0.7rem;
+    flex-shrink: 0;
+}
+
+.elegido-item:last-child {
+    border-bottom: none;
+}
+
+.elegido-item .item-nombre {
+    font-weight: 500;
+    color: var(--input-texto);
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+/* margin-left: auto empuja el botón hacia la derecha, manteniendo la columna
+   alineada aunque los nombres varíen de largo. */
+.elegido-item .btn-quitar {
+    margin-left: auto;
+}
+
+.elegidos-vacio {
+    margin: auto;
+    padding: 16px;
+    font-size: 0.68rem;
+    color: var(--texto-secundario);
+    font-style: italic;
+    text-align: center;
+}
+
+/* ---------------------------------------------------------------------------
+   FILA DE CARGA
+
+   Los dos campos van en línea porque forman una unidad: no se puede agregar un
+   lote sin fecha ni sin cantidad, así que presentarlos juntos deja claro que
+   ambos hacen falta antes de pulsar el botón.
+   --------------------------------------------------------------------------- */
+.lote-carga {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    flex-wrap: wrap;
+    margin-bottom: 10px;
+}
+
+.lote-carga label {
+    font-size: 0.7rem;
+    color: var(--input-texto);
+    flex-shrink: 0;
+}
+
+.lote-carga input {
+    padding: 7px 10px;
+    background: var(--input-bg);
+    border: 1px solid var(--input-border);
+    color: var(--input-texto);
+    font-size: 0.74rem;
+    font-family: inherit;
+    transition: border-color 0.2s ease;
+    box-sizing: border-box;
+    min-width: 0;
+}
+
+.lote-carga input:hover {
+    border-color: var(--input-border-hover);
+}
+
+.lote-carga input:focus {
+    outline: none;
+    border-color: var(--acento);
+}
+
+/* La fecha ocupa más porque el control nativo incluye el ícono del calendario;
+   la cantidad es un número corto y no necesita tanto. */
+.lote-carga input[type="date"] {
+    flex: 1 1 140px;
+}
+
+.lote-carga input[type="number"] {
+    flex: 0 1 90px;
+    text-align: right;
+}
+
+.lote-carga input::placeholder {
+    color: var(--input-placeholder);
+}
+
+/* El selector de fecha nativo dibuja su ícono en negro sobre fondo oscuro, lo
+   que lo vuelve invisible. El filtro lo invierte para que se distinga. */
+[data-tema="oscuro"] .lote-carga input[type="date"]::-webkit-calendar-picker-indicator {
+    filter: invert(0.8);
+    cursor: pointer;
+}
+
+/* ---------------------------------------------------------------------------
+   BOTÓN DE AGREGAR LOTE
+
+   Va debajo de los campos y no al lado: en la fila ya hay dos etiquetas y dos
+   controles, y sumarle un tercer elemento los estrecharía tanto que la fecha
+   dejaría de leerse.
+   --------------------------------------------------------------------------- */
+#btn-agregar-lote {
+    margin-left: 0;
+    margin-bottom: 10px;
+}
+
+/* Margen disponible para cargar lotes. Ver cuántas unidades quedan sin asignar
+   evita que el usuario cargue una cantidad y descubra recién al pulsar el
+   botón que no entra. */
+.lote-disponible {
+    font-size: 0.65rem;
+    color: var(--texto-secundario);
+    margin: 0 0 10px;
+    min-height: 1em;
+}
+
+.lote-disponible:empty {
+    margin-bottom: 0;
+}
+
+/* ---------------------------------------------------------------------------
+   ETIQUETA DE TIPO DE PRODUCTO
+
+   Distingue el paquete cerrado de las unidades sueltas en los resultados de
+   búsqueda. Usa los mismos colores que las etiquetas del inventario, para que
+   el usuario no tenga que aprender dos códigos distintos.
+   --------------------------------------------------------------------------- */
+.tipo-etiqueta {
+    font-size: 0.52rem;
+    letter-spacing: 0.7px;
+    text-transform: uppercase;
+    padding: 2px 6px;
+    border: 1px solid;
+    flex-shrink: 0;
+    /* margin-left: auto empuja este y todo lo que sigue hacia la derecha,
+       manteniendo las columnas alineadas aunque los nombres varíen de largo. */
+    margin-left: auto;
+}
+
+.tipo-empaquetado {
+    color: var(--tag-empaquetado);
+    border-color: var(--tag-empaquetado);
+}
+
+.tipo-fraccionado {
+    color: var(--tag-fraccionado);
+    border-color: var(--tag-fraccionado);
 }

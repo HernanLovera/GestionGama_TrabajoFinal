@@ -1,0 +1,101 @@
+{% comment %}
+  EDICION DE DESCUENTO POR EXPIRACION - Gestion Gama (RF-09)
+  ----------------------------------------------------------------------------
+  Solo se editan el nombre, el porcentaje y los dias de anticipacion.
+
+  El producto asociado no se modifica: cambiarlo equivaldria a crear un
+  descuento distinto, y dejaria los lotes cargados apuntando a mercaderia que ya
+  no les corresponde.
+
+  Los lotes tampoco se gestionan desde aca: agregarlos y quitarlos es una
+  operacion de otra naturaleza, con su propia pantalla.
+{% endcomment %}
+
+<div class="modal-fondo">
+    <div class="modal-caja modal-caja-angosta" role="dialog" aria-modal="true"
+         aria-labelledby="titulo-editar-exp">
+
+        <div class="modal-contenido">
+
+            <div class="modal-encabezado">
+                <h2 class="modal-titulo" id="titulo-editar-exp">Editar descuento</h2>
+                <button type="button" class="modal-cerrar" onclick="cerrarModal()"
+                        aria-label="Cerrar">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                         stroke-width="2" aria-hidden="true">
+                        <line x1="18" y1="6" x2="6" y2="18"></line>
+                        <line x1="6" y1="6" x2="18" y2="18"></line>
+                    </svg>
+                </button>
+            </div>
+
+            <form hx-post="{% url 'descuentos:confirmar_editar_expiracion' descuento.pk %}"
+                  hx-target="#modal-contenedor"
+                  hx-swap="innerHTML"
+                  data-sin-carga>
+                {% csrf_token %}
+
+                <div class="modal-campo modal-campo-ancho">
+                    <label for="id_nombre">Nombre:</label>
+                    <input type="text" name="nombre" id="id_nombre"
+                           value="{{ form.nombre.value|default_if_none:'' }}"
+                           maxlength="100" placeholder="Texto" autocomplete="off"
+                           required autofocus>
+                </div>
+
+                <div class="modal-campo modal-campo-ancho">
+                    <label for="id_porcentaje">Desc. %:</label>
+                    <input type="number" name="porcentaje" id="id_porcentaje"
+                           value="{{ form.porcentaje.value|default_if_none:'' }}"
+                           min="1" max="99" step="1" placeholder="0"
+                           autocomplete="off" required>
+                </div>
+
+                <div class="modal-campo modal-campo-ancho">
+                    <label for="id_dias_anticipacion">
+                        Dias de anticip.
+                        <span class="ayuda" tabindex="0"
+                              data-tooltip="Cuantos dias antes de que expire un lote se activa el descuento. Por ejemplo, 30 significa que el mes previo al vencimiento el producto se vende rebajado."
+                              aria-label="Que significan los dias de anticipacion">?</span>
+                    </label>
+                    <input type="number" name="dias_anticipacion" id="id_dias_anticipacion"
+                           value="{{ form.dias_anticipacion.value|default_if_none:'' }}"
+                           min="1" max="365" step="1" placeholder="0"
+                           autocomplete="off" required>
+                </div>
+
+                {% comment %}
+                  El producto y los lotes se muestran pero no se editan. Sin este
+                  bloque, el usuario no tendria a la vista sobre que esta
+                  operando: el modal se abre desde una fila que ya no queda
+                  visible.
+                {% endcomment %}
+                <div class="modal-nota">
+                    Este descuento se aplica a
+                    <strong>{{ descuento.producto.nombre }}</strong>
+                    ({{ descuento.producto.codigo }}), con
+                    <strong>{{ descuento.cantidad_lotes }}</strong>
+                    lote{% if descuento.cantidad_lotes != 1 %}s{% endif %} cargado{% if descuento.cantidad_lotes != 1 %}s{% endif %}.
+                    Para cambiar el producto, elimine este descuento y cree uno nuevo.
+                </div>
+
+                {% if form.errors %}
+                <div class="modal-error">
+                    {% for campo, errores in form.errors.items %}
+                        {% for error in errores %}
+                            <p>{{ error }}</p>
+                        {% endfor %}
+                    {% endfor %}
+                </div>
+                {% endif %}
+
+                <div class="modal-acciones">
+                    <button type="submit" class="btn btn-primario">Aceptar</button>
+                    <button type="button" class="btn btn-secundario"
+                            onclick="cerrarModal()">Cancelar</button>
+                </div>
+            </form>
+
+        </div>
+    </div>
+</div>

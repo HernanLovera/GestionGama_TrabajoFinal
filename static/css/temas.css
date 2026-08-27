@@ -92,14 +92,6 @@
    --accion-eliminar-borde: rgba(255, 92, 92, 0.45);
    --accion-eliminar-fondo: rgba(255, 92, 92, 0.12);
 
-   /* ---- Acciones de tabla ---- */
-   --accion-editar: #4a9eff;
-   --accion-editar-borde: rgba(74, 158, 255, 0.45);
-   --accion-editar-fondo: rgba(74, 158, 255, 0.12);
-   --accion-eliminar: #ff5c5c;
-   --accion-eliminar-borde: rgba(255, 92, 92, 0.45);
-   --accion-eliminar-fondo: rgba(255, 92, 92, 0.12);
-
    /* ---- Pantalla de carga ---- */
    --cargando-fondo: rgba(5, 5, 5, 0.82);
    /* Color plano de la tarjeta. Hace falta aparte de --card-bg porque la
@@ -114,6 +106,15 @@
    --accion-fraccionar: #d4a84b;
    --accion-fraccionar-borde: rgba(212, 168, 75, 0.45);
    --accion-fraccionar-fondo: rgba(212, 168, 75, 0.12);
+
+   --estado-exitosa: #4ade80;
+
+   --accion-activar: #4ade80;
+   --accion-activar-borde: rgba(74, 222, 128, 0.4);
+   --accion-activar-fondo: rgba(74, 222, 128, 0.12);
+
+   --tag-empaquetado: #00d4ff;
+   --tag-fraccionado: #d4a84b;
 }
 
 /* ---------------------------------------------------------------------------
@@ -182,14 +183,6 @@
    --accion-eliminar-borde: rgba(194, 44, 44, 0.45);
    --accion-eliminar-fondo: rgba(194, 44, 44, 0.1);
 
-   /* ---- Acciones de tabla ---- */
-   --accion-editar: #1d6fd0;
-   --accion-editar-borde: rgba(29, 111, 208, 0.45);
-   --accion-editar-fondo: rgba(29, 111, 208, 0.1);
-   --accion-eliminar: #c22c2c;
-   --accion-eliminar-borde: rgba(194, 44, 44, 0.45);
-   --accion-eliminar-fondo: rgba(194, 44, 44, 0.1);
-
    /* ---- Pantalla de carga ---- */
    --cargando-fondo: rgba(244, 241, 234, 0.88);
    --card-bg-solido: #ffffff;
@@ -202,6 +195,15 @@
    --accion-fraccionar: #8a5e14;
    --accion-fraccionar-borde: rgba(138, 94, 20, 0.45);
    --accion-fraccionar-fondo: rgba(138, 94, 20, 0.1);
+
+   --estado-exitosa: #16803d;
+
+   --accion-activar: #16803d;
+   --accion-activar-borde: rgba(22, 128, 61, 0.4);
+   --accion-activar-fondo: rgba(22, 128, 61, 0.1);
+
+   --tag-empaquetado: #0b6b85;
+   --tag-fraccionado: #8a5e14;
 }
 
 /* ---------------------------------------------------------------------------

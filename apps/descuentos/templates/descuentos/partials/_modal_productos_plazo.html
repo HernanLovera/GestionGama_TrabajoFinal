@@ -1,0 +1,99 @@
+{% comment %}
+  PRODUCTOS DE UN DESCUENTO POR PLAZO - Gestion Gama (RF-08)
+  ----------------------------------------------------------------------------
+  Listado de los productos alcanzados por el descuento, con el precio antes y
+  despues de aplicarlo.
+
+  Es de SOLO LECTURA. Nada de lo que aparece se edita desde aca: ni el
+  porcentaje ni la lista de productos. Para modificar el descuento hay que usar
+  el boton de edicion de la fila, que es donde el usuario espera encontrar esa
+  accion.
+
+  Por eso el campo del porcentaje se muestra deshabilitado en lugar de como
+  texto plano: conserva la forma de un campo, lo que deja claro que es el mismo
+  dato que se edita en otro lado, pero su estado atenuado indica que aca no se
+  toca.
+{% endcomment %}
+
+<div class="modal-fondo">
+    <div class="modal-caja modal-caja-productos" role="dialog" aria-modal="true"
+         aria-labelledby="titulo-productos-plazo">
+
+        <div class="modal-contenido">
+
+            <h2 class="sr-only" id="titulo-productos-plazo">
+                Productos alcanzados por el descuento {{ descuento.nombre }}
+            </h2>
+
+            {# ---- Encabezado: porcentaje y cierre ---- #}
+            <div class="productos-encabezado">
+                <div class="porcentaje-vista">
+                    <span class="porcentaje-etiqueta">Descuento</span>
+                    <input type="text" class="porcentaje-campo"
+                           value="{{ descuento.porcentaje }}"
+                           disabled aria-label="Porcentaje de descuento aplicado">
+                    <span class="porcentaje-simbolo">%</span>
+                </div>
+
+                <button type="button" class="modal-cerrar" onclick="cerrarModal()"
+                        aria-label="Cerrar">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                         stroke-width="2" aria-hidden="true">
+                        <line x1="18" y1="6" x2="6" y2="18"></line>
+                        <line x1="6" y1="6" x2="18" y2="18"></line>
+                    </svg>
+                </button>
+            </div>
+
+            {# ---- Listado de productos ---- #}
+            <div class="productos-tabla">
+                <table class="tabla tabla-productos-desc">
+                    <thead>
+                        <tr>
+                            <th>Nombre</th>
+                            <th>Codigo</th>
+                            <th class="num">P. venta</th>
+                            <th class="num">P. rebajado</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for producto in productos %}
+                        <tr>
+                            <td class="col-nombre">{{ producto.nombre }}</td>
+                            <td class="col-codigo">{{ producto.codigo }}</td>
+                            {% comment %}
+                              El precio original va tachado y atenuado, y el
+                              rebajado en el color de acento. Ver los dos juntos
+                              permite evaluar el descuento sin hacer la cuenta
+                              mentalmente.
+                            {% endcomment %}
+                            <td class="num precio-original">
+                                $ {{ producto.precio_venta|floatformat:"0g" }}
+                            </td>
+                            <td class="num precio-rebajado">
+                                $ {{ producto.precio_rebajado|floatformat:"0g" }}
+                            </td>
+                        </tr>
+                        {% empty %}
+                        <tr>
+                            <td colspan="4">
+                                <div class="productos-vacio">
+                                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                                         stroke-width="1.5" aria-hidden="true">
+                                        <path d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4"></path>
+                                    </svg>
+                                    <p>Este descuento todavia no tiene productos asignados.</p>
+                                    <p class="sugerencia">
+                                        Agregalos desde el boton de edicion de la fila.
+                                    </p>
+                                </div>
+                            </td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+
+        </div>
+    </div>
+</div>

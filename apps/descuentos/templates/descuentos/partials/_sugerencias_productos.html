@@ -1,0 +1,32 @@
+{% comment %}
+  SUGERENCIAS DEL BUSCADOR DE PRODUCTOS - Gestion Gama
+  ----------------------------------------------------------------------------
+  Fragmento que devuelve la vista mientras el usuario escribe.
+
+  A diferencia del selector del descuento normal, aca las sugerencias no se
+  agregan de inmediato: al pulsar una queda resaltada en el buscador, y recien
+  el boton mas la incorpora a la lista. Separar los dos pasos permite corregir
+  un clic equivocado sin tener que quitar el producto de la tabla.
+{% endcomment %}
+
+{% for producto in productos %}
+{% comment %}
+  El nombre y el codigo se escapan con escapejs porque viajan dentro de una
+  llamada de JavaScript: un producto llamado O'Ring romperia la sintaxis sin
+  ese filtro.
+{% endcomment %}
+<button type="button" class="sugerencia-item"
+        onclick="elegirSugerencia('{{ producto.identificador }}', '{{ producto.nombre|escapejs }}', '{{ producto.codigo|escapejs }}')">
+    <span class="item-nombre">{{ producto.nombre }}</span>
+    <span class="item-separador">&ndash;</span>
+    <span class="item-codigo">{{ producto.codigo }}</span>
+</button>
+{% empty %}
+<div class="sugerencia-vacia">
+    {% if termino %}
+        No se encontraron productos que coincidan con la busqueda.
+    {% else %}
+        Escriba el nombre o el codigo del producto.
+    {% endif %}
+</div>
+{% endfor %}

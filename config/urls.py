@@ -31,4 +31,6 @@ urlpatterns = [
     # Rutas del módulo de usuarios, sin prefijo: el login queda en /login/
     path("", include("apps.usuarios.urls")),
     path("inventario/", include("apps.inventario.urls")),
+    path("ventas/", include("apps.ventas.urls")),
+    path("descuentos/", include("apps.descuentos.urls")),
 ]
