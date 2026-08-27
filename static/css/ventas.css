@@ -1,0 +1,299 @@
+/* ============================================================================
+   VENTAS — Gestión Gama
+   ----------------------------------------------------------------------------
+   Estilos propios de la pantalla de ventas. Se carga DESPUÉS de inventario.css,
+   del que reutiliza la barra superior, los filtros, la tabla y las filas
+   desplegables.
+
+   Acá solo va lo que esa base no cubre: los estados de venta, el botón de
+   anulación, el de lista de productos y el modal de detalle.
+
+   No declara colores literales: todos vienen de temas.css.
+   ============================================================================ */
+
+/* ---------------------------------------------------------------------------
+   COLUMNAS
+   --------------------------------------------------------------------------- */
+
+/* El código de venta identifica la fila, igual que el nombre en inventario:
+   va destacado y es el disparador del despliegue. */
+.tabla .col-codigo-venta {
+    font-family: "Consolas", "Courier New", monospace;
+    font-weight: 500;
+    cursor: pointer;
+    user-select: none;
+}
+
+.tabla th.centro,
+.tabla td.centro {
+    text-align: center;
+}
+
+/* Toda la fila despliega el detalle al hacer clic */
+.fila-venta {
+    cursor: pointer;
+    user-select: none;
+}
+
+/* ---------------------------------------------------------------------------
+   ESTADOS DE VENTA
+
+   Usan las mismas etiquetas de color que los tipos de producto en inventario,
+   para que las dos pantallas se lean con el mismo vocabulario visual.
+   --------------------------------------------------------------------------- */
+.tag-exitosa {
+    color: var(--estado-exitosa);
+    border-color: var(--estado-exitosa);
+    background: rgba(0, 0, 0, 0.15);
+}
+
+.tag-anulada {
+    color: var(--accion-eliminar);
+    border-color: var(--accion-eliminar);
+    background: rgba(0, 0, 0, 0.15);
+}
+
+/* ---------------------------------------------------------------------------
+   BOTÓN DE LISTA DE PRODUCTOS
+
+   Va en su propia columna y no entre las acciones porque no modifica nada:
+   solo muestra información. Lleva texto además del icono para que esa
+   diferencia quede clara sin necesidad de pasar el mouse.
+   --------------------------------------------------------------------------- */
+.btn-lista-productos {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 5px 11px;
+    background: var(--input-bg);
+    border: 1px solid var(--input-border);
+    color: var(--texto-secundario);
+    font-family: inherit;
+    font-size: 0.6rem;
+    letter-spacing: 0.8px;
+    text-transform: uppercase;
+    cursor: pointer;
+    transition: all 0.2s ease;
+}
+
+.btn-lista-productos:hover {
+    border-color: var(--acento);
+    color: var(--acento);
+}
+
+.btn-lista-productos svg {
+    width: 13px;
+    height: 13px;
+    flex-shrink: 0;
+}
+
+/* ---------------------------------------------------------------------------
+   BOTÓN DE ANULACIÓN
+
+   Rojo, igual que el de baja en inventario: son acciones de la misma
+   naturaleza, y usar el mismo color evita que el usuario tenga que aprender
+   dos códigos distintos.
+   --------------------------------------------------------------------------- */
+.btn-icono.anular {
+    border-color: var(--accion-eliminar-borde);
+    color: var(--accion-eliminar);
+}
+
+.btn-icono.anular:hover:not(:disabled) {
+    background: var(--accion-eliminar-fondo);
+    border-color: var(--accion-eliminar);
+}
+
+/* Una venta ya anulada no puede volver a anularse. Se muestra atenuado en
+   lugar de ocultarlo, para que la columna no quede vacía y desalineada. */
+.btn-icono.anular:disabled {
+    opacity: 0.25;
+    cursor: not-allowed;
+}
+
+/* ---------------------------------------------------------------------------
+   DETALLE DE LA FILA
+
+   Ganancias y pérdidas van con colores opuestos: son las dos caras del mismo
+   dato, y verlas contrastadas permite evaluar la venta de un vistazo.
+   --------------------------------------------------------------------------- */
+.valor-ganancia {
+    color: var(--estado-exitosa);
+    border-left-color: var(--estado-exitosa);
+}
+
+.valor-perdida {
+    color: var(--accion-eliminar);
+    border-left-color: var(--accion-eliminar);
+}
+
+/* Las notas son texto libre y pueden ser largas: se les permite ocupar más
+   ancho y cortar en varias líneas, a diferencia del resto de los datos del
+   detalle, que son valores cortos. */
+.detalle-notas {
+    max-width: 280px;
+}
+
+.detalle-notas .valor {
+    white-space: normal;
+    line-height: 1.45;
+}
+
+/* ---------------------------------------------------------------------------
+   MODAL DE DETALLE
+
+   Dos columnas unidas: la izquierda da el contexto —quién, cuándo, cómo pagó—
+   y la derecha el desglose de qué se llevó.
+   --------------------------------------------------------------------------- */
+.modal-caja-venta {
+    max-width: 900px;
+    position: relative;
+}
+
+/* El botón de cierre flota sobre la esquina en lugar de ocupar una fila de
+   encabezado: con dos columnas, un encabezado propio obligaría a elegir sobre
+   cuál de las dos ponerlo. */
+.modal-cerrar-flotante {
+    position: absolute;
+    top: 14px;
+    right: 14px;
+    z-index: 2;
+}
+
+.venta-columnas {
+    display: flex;
+    align-items: stretch;
+}
+
+/* ---- Columna de datos ---- */
+.venta-datos {
+    flex: 0 0 270px;
+    padding: 22px 24px;
+    display: flex;
+    flex-direction: column;
+    gap: 15px;
+    /* La línea divisoria es lo que une visualmente las dos columnas: sin ella
+       parecerían dos tarjetas sueltas, con ella se leen como un solo bloque. */
+    border-right: 1px solid var(--linea);
+}
+
+.venta-campo {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
+.venta-campo .etiqueta {
+    font-size: 0.52rem;
+    font-weight: 500;
+    letter-spacing: 1.2px;
+    text-transform: uppercase;
+    color: var(--texto-secundario);
+}
+
+.venta-campo .valor {
+    font-size: 0.76rem;
+    color: var(--input-texto);
+    line-height: 1.45;
+}
+
+.venta-campo .valor.numero {
+    font-family: "Consolas", "Courier New", monospace;
+    font-size: 0.72rem;
+}
+
+/* ---- Columna de productos ---- */
+.venta-productos {
+    flex: 1;
+    min-width: 0;
+    padding: 22px 24px;
+    display: flex;
+    flex-direction: column;
+}
+
+.venta-productos .modal-titulo {
+    margin-bottom: 14px;
+}
+
+/* La tabla del modal va más compacta que la del listado: es un desglose de
+   apoyo, no la vista principal. */
+.tabla-venta {
+    font-size: 0.72rem;
+}
+
+.tabla-venta thead th {
+    font-size: 0.53rem;
+    padding: 8px 10px;
+}
+
+.tabla-venta tbody td {
+    padding: 8px 10px;
+}
+
+.tabla-venta tbody tr:hover {
+    background: transparent;
+}
+
+.valor-descuento {
+    color: var(--accion-eliminar);
+}
+
+/* ---------------------------------------------------------------------------
+   TOTALES
+
+   margin-top: auto los empuja al fondo de la columna, de modo que queden
+   alineados con el borde inferior aunque la lista de productos sea corta.
+   --------------------------------------------------------------------------- */
+.venta-totales {
+    margin-top: auto;
+    padding-top: 16px;
+}
+
+.total-linea {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 16px;
+    padding: 6px 12px;
+    font-size: 0.72rem;
+    color: var(--texto-secundario);
+}
+
+.total-linea .numero {
+    font-family: "Consolas", "Courier New", monospace;
+    font-variant-numeric: tabular-nums;
+}
+
+/* El total final se destaca: es el dato que el cliente pagó y el que se
+   compara contra el comprobante. */
+.total-final {
+    margin-top: 6px;
+    padding: 12px;
+    background: var(--input-bg);
+    border-left: 2px solid var(--acento);
+    font-size: 0.82rem;
+    font-weight: 500;
+    color: var(--input-texto);
+}
+
+.total-final .numero {
+    color: var(--acento);
+}
+
+/* ---------------------------------------------------------------------------
+   RESPONSIVE (RNF-08)
+
+   Por debajo de 800px las dos columnas se apilan: a 270px la de datos más la
+   tabla no entran una al lado de la otra.
+   --------------------------------------------------------------------------- */
+@media (max-width: 800px) {
+    .venta-columnas {
+        flex-direction: column;
+    }
+
+    .venta-datos {
+        flex: none;
+        border-right: none;
+        border-bottom: 1px solid var(--linea);
+    }
+}

@@ -28,8 +28,7 @@ from django.utils import timezone  # noqa
 # Precisión de los precios. Se usa Decimal y no float porque los flotantes
 # tienen errores de redondeo que, acumulados sobre montos de venta, producen
 # diferencias de caja.
-CENTAVOS = Decimal("0.0001")
-DOS_DECIMALES = Decimal("0.01")
+CENTAVOS = Decimal("0.01")
 CIEN = Decimal("100")
 RECALCULO_VENCE_EN = timedelta(minutes=10)
 # Precisión del stock fraccionado por peso: tres decimales permiten registrar
@@ -175,7 +174,7 @@ class FormulaCalculo(models.Model):
         comercialmente el margen: un factor de 2.24 se lee directamente como
         "124% por encima del costo".
         """
-        return ((CIEN + self.iva + self.ganancia) / CIEN).quantize(DOS_DECIMALES)
+        return ((CIEN + self.iva + self.ganancia) / CIEN).quantize(CENTAVOS)
 
     @property
     def expresion(self):
@@ -356,6 +355,15 @@ class ProductoBase(models.Model):
     class Medicion(models.TextChoices):
         UNIDADES = "unidades", "Unidades"
         PESO = "peso", "Peso"
+
+    es_expirable = models.BooleanField(
+        "expira",
+        default=False,
+        help_text=(
+            "Indica si el producto tiene fecha de vencimiento. Habilita los "
+            "descuentos por expiración (RF-09)."
+        ),
+    )
 
     # ---- Estados de stock ----
     # El estado resume la situación del producto respecto de su umbral mínimo.
@@ -706,7 +714,14 @@ class ProductoFraccionado(ProductoBase):
         validators=[MinValueValidator(Decimal("0"))],
     )
 
-    CAMPOS_HEREDADOS = ("marca", "modelo", "categoria", "tamano", "medicion")
+    CAMPOS_HEREDADOS = (
+        "marca",
+        "modelo",
+        "categoria",
+        "tamano",
+        "medicion",
+        "es_expirable",
+    )
 
     class Meta(ProductoBase.Meta):
         verbose_name = "producto fraccionado"

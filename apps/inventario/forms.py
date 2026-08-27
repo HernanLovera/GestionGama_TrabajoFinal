@@ -197,6 +197,7 @@ class ProductoEmpaquetadoForm(forms.ModelForm):
             "tamano",
             "cantidad_stock",
             "precio_compra",
+            "es_expirable",
         ]
         error_messages = {
             "nombre": {"required": "Ingrese el nombre del producto."},
@@ -340,6 +341,7 @@ class ProductoEmpaquetadoAltaForm(forms.ModelForm):
             "medicion",
             "cantidad_por_paquete",
             "es_fraccionable",
+            "es_expirable",
             "umbral_minimo",
         ]
         error_messages = {

@@ -1,0 +1,256 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% comment %}
+  PANTALLA DE VENTAS - Gestion Gama
+  ----------------------------------------------------------------------------
+  Listado de ventas registradas (CU-38: Consultar ventas).
+
+  ESTADO ACTUAL: SOLO VISUAL. Las ventas son datos de ejemplo definidos en la
+  vista; el registro y la anulacion todavia no estan implementados.
+
+  Comparte la estructura y las hojas de estilo de inventario: misma barra
+  superior, mismos filtros, misma tabla con filas desplegables. Reutilizar esa
+  base y no rehacerla mantiene las dos pantallas coherentes entre si y evita
+  duplicar reglas de CSS que despues habria que corregir por partida doble.
+{% endcomment %}
+
+{% block title %}Ventas - Gestion Gama{% endblock %}
+
+{% block extra_css %}
+    <link rel="stylesheet" href="{% static 'css/inventario.css' %}">
+    <link rel="stylesheet" href="{% static 'css/ventas.css' %}">
+{% endblock %}
+
+{% block sidebar %}
+    {% include "partials/sidebar.html" %}
+{% endblock %}
+
+{% block clase_layout %}layout-contenido{% endblock %}
+
+{% block content %}
+
+{# ---------- Barra superior ---------- #}
+<div class="barra-superior">
+
+    <div class="barra-izquierda">
+
+        <div class="pantalla-titulo">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                 stroke-width="1.5" aria-hidden="true">
+                <circle cx="9" cy="21" r="1"></circle>
+                <circle cx="20" cy="21" r="1"></circle>
+                <path d="M1 1h4l2.68 13.39a2 2 0 002 1.61h9.72a2 2 0 002-1.61L23 6H6"></path>
+            </svg>
+            <h1>Ventas</h1>
+            <span class="contador">
+                {{ total_resultados }} venta{% if total_resultados != 1 %}s{% endif %}
+            </span>
+        </div>
+
+        <div class="acciones-grupo">
+            {# CU-36 - Registrar venta. Pendiente de implementacion. #}
+            <button type="button" class="btn btn-primario">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                     stroke-width="2" aria-hidden="true">
+                    <line x1="12" y1="5" x2="12" y2="19"></line>
+                    <line x1="5" y1="12" x2="19" y2="12"></line>
+                </svg>
+                Registrar venta
+            </button>
+        </div>
+    </div>
+
+</div>
+
+{% comment %}
+  ---------- Filtros de busqueda (RF-14) ----------
+
+  Misma mecanica que en inventario: un unico formulario GET que HTMX envia al
+  cambiar cualquier control, reemplazando solo la tabla.
+
+  La busqueda cubre unicamente el codigo de venta, que es el dato que figura en
+  el comprobante que el cliente trae al mostrador. Buscar por nombre de producto
+  exigiria recorrer los items de cada venta, una consulta mucho mas costosa para
+  un caso que rara vez se necesita.
+{% endcomment %}
+<form method="get"
+      id="form-filtros"
+      action="{% url 'ventas:ventas' %}"
+      hx-get="{% url 'ventas:ventas' %}"
+      hx-target="#tabla-ventas"
+      hx-swap="outerHTML"
+      hx-push-url="true"
+      hx-indicator="#tabla-ventas"
+      hx-trigger="change, submit, keyup changed delay:400ms from:#f-buscar"
+      data-sin-carga>
+<div class="panel">
+    <div class="panel-cuerpo">
+        <div class="filtros-layout">
+
+            <div class="filtros-izquierda">
+
+                {% comment %}
+                  Las tres opciones son mutuamente excluyentes: una venta esta
+                  exitosa o anulada, nunca ambas.
+                {% endcomment %}
+                <div class="filtro-tipo" role="radiogroup" aria-label="Estado de la venta">
+                    <label class="opcion-tipo">
+                        <input type="radio" name="estado" value="todas"
+                               {% if filtros.estado == "todas" %}checked{% endif %}>
+                        <span class="marca" aria-hidden="true"></span>
+                        <span class="texto">Todas</span>
+                    </label>
+                    <label class="opcion-tipo">
+                        <input type="radio" name="estado" value="exitosa"
+                               {% if filtros.estado == "exitosa" %}checked{% endif %}>
+                        <span class="marca" aria-hidden="true"></span>
+                        <span class="texto">Exitosas</span>
+                    </label>
+                    <label class="opcion-tipo">
+                        <input type="radio" name="estado" value="anulada"
+                               {% if filtros.estado == "anulada" %}checked{% endif %}>
+                        <span class="marca" aria-hidden="true"></span>
+                        <span class="texto">Anuladas</span>
+                    </label>
+                </div>
+
+                <div class="fila-busqueda">
+                    <div class="campo-filtro campo-buscar">
+                        <label for="f-buscar">Buscar</label>
+                        <div class="buscar-envoltorio">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                                 stroke-width="2" aria-hidden="true">
+                                <circle cx="11" cy="11" r="8"></circle>
+                                <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+                            </svg>
+                            <input type="search" id="f-buscar" name="q"
+                                   value="{{ filtros.q }}"
+                                   placeholder="Codigo de venta...">
+                        </div>
+                    </div>
+
+                    <button type="submit" class="btn btn-secundario btn-chico">Buscar</button>
+
+                    <button type="button" class="btn-limpiar"
+                            onclick="limpiarFiltros()">Limpiar filtros</button>
+                </div>
+
+            </div>
+
+            <div class="filtros-derecha">
+
+                <div class="campo-filtro">
+                    <label for="f-cajero">Cajero</label>
+                    {% comment %}
+                      Los cajeros salen de los usuarios activos del sistema: son
+                      quienes pueden registrar una venta.
+
+                      Se filtra por el nombre visible y no por el ID porque los
+                      datos son de ejemplo. Al implementar el modelo Venta, el
+                      value pasara a ser la clave primaria del usuario.
+                    {% endcomment %}
+                    <select id="f-cajero" name="cajero">
+                        <option value="">Todos</option>
+                        {% for cajero in cajeros %}
+                            {% with nombre=cajero.get_full_name|default:cajero.email %}
+                            <option value="{{ nombre }}"
+                                    {% if filtros.cajero == nombre %}selected{% endif %}>
+                                {{ nombre }}
+                            </option>
+                            {% endwith %}
+                        {% endfor %}
+                    </select>
+                </div>
+
+                <div class="campo-filtro">
+                    <label for="f-fecha">Fecha</label>
+                    {% comment %}
+                      type="date" abre el calendario nativo del navegador y
+                      entrega el valor en formato ISO, que es el que la vista
+                      espera. Escribirlo a mano tambien funciona.
+                    {% endcomment %}
+                    <input type="date" id="f-fecha" name="fecha"
+                           value="{{ filtros.fecha }}">
+                </div>
+
+                <div class="campo-filtro">
+                    <label for="f-metodo">Metodo de pago</label>
+                    <select id="f-metodo" name="metodo_pago">
+                        <option value="">Todos</option>
+                        {% for valor, etiqueta in metodos_pago %}
+                            <option value="{{ valor }}"
+                                    {% if filtros.metodo_pago == valor %}selected{% endif %}>
+                                {{ etiqueta }}
+                            </option>
+                        {% endfor %}
+                    </select>
+                </div>
+
+            </div>
+
+        </div>
+    </div>
+</div>
+</form>
+
+{# ---------- Tabla de ventas ---------- #}
+{% include "ventas/partials/_tabla_ventas.html" %}
+
+<script>
+    /**
+     * Despliega u oculta la fila de detalle de una venta.
+     *
+     * Cada venta tiene dos filas asociadas por su clave primaria:
+     *   - data-venta="N"          -> la fila visible
+     *   - data-detalle-venta="N"  -> la fila de detalle
+     */
+    function alternarDetalleVenta(id) {
+        const fila = document.querySelector('[data-venta="' + id + '"]');
+        const detalle = document.querySelector('[data-detalle-venta="' + id + '"]');
+
+        if (!fila || !detalle) return;
+
+        fila.classList.toggle("abierta");
+        detalle.classList.toggle("abierta");
+    }
+
+    /**
+     * Vacia todos los campos de filtro y recarga el listado completo.
+     *
+     * Se manipula el formulario en lugar de navegar a la URL sin parametros,
+     * para que la limpieza tambien ocurra sin recargar la pagina.
+     */
+    function limpiarFiltros() {
+        const formulario = document.getElementById("form-filtros");
+        if (!formulario) return;
+
+        formulario.querySelector('input[name="estado"][value="todas"]').checked = true;
+        formulario.querySelector("#f-buscar").value = "";
+        formulario.querySelector("#f-cajero").value = "";
+        formulario.querySelector("#f-fecha").value = "";
+        formulario.querySelector("#f-metodo").value = "";
+
+        htmx.trigger(formulario, "submit");
+    }
+
+    {% comment %}
+      Delegacion de eventos para el despliegue de filas.
+
+      Se escucha en el documento y no en cada fila porque HTMX reemplaza la
+      tabla entera al filtrar: los listeners registrados sobre las filas
+      originales dejarian de existir, y las filas nuevas quedarian sin responder
+      al clic.
+    {% endcomment %}
+    document.addEventListener("click", function (evento) {
+        if (evento.target.closest(".btn-icono")) return;
+        if (evento.target.closest(".btn-lista-productos")) return;
+
+        const fila = evento.target.closest(".fila-venta");
+        if (!fila) return;
+
+        alternarDetalleVenta(fila.dataset.venta);
+    });
+</script>
+
+{% endblock %}

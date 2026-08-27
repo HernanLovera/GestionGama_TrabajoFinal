@@ -42,6 +42,8 @@ INSTALLED_APPS = [
     "django_htmx",
     "apps.usuarios",
     "apps.inventario",
+    "apps.ventas",
+    "apps.descuentos",
 ]
 
 AUTH_USER_MODEL = "usuarios.Usuario"

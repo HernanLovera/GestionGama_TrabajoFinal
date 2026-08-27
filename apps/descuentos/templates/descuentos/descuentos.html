@@ -1,0 +1,212 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% comment %}
+  PANTALLA DE DESCUENTOS - Gestion Gama
+  ----------------------------------------------------------------------------
+  Gestion de los dos tipos de descuento del sistema (RF-08, RF-09).
+
+  ESTADO ACTUAL: SOLO VISUAL. Los descuentos son datos de ejemplo definidos en
+  la vista; el alta, la edicion y la activacion todavia no estan implementadas.
+
+  DOS PESTANIAS
+
+  Los dos tipos no comparten estructura y por eso van separados en lugar de en
+  una sola tabla con columnas vacias:
+
+    - Por plazo: vigente entre dos fechas, aplicable a varios productos.
+    - Por expiracion: se activa cuando a un lote le faltan pocos dias para
+      vencer, y se asocia a un unico producto.
+
+  Comparte las hojas de estilo de inventario: misma barra superior, mismos
+  filtros, misma tabla. Reutilizar esa base mantiene las pantallas coherentes y
+  evita duplicar reglas que despues habria que corregir por partida doble.
+{% endcomment %}
+
+{% block title %}Descuentos - Gestion Gama{% endblock %}
+
+{% block extra_css %}
+    <link rel="stylesheet" href="{% static 'css/inventario.css' %}">
+    <link rel="stylesheet" href="{% static 'css/descuentos.css' %}">
+{% endblock %}
+
+{% block sidebar %}
+    {% include "partials/sidebar.html" %}
+{% endblock %}
+
+{% block clase_layout %}layout-contenido{% endblock %}
+
+{% block content %}
+
+{# ---------- Barra superior ---------- #}
+<div class="barra-superior">
+    <div class="barra-izquierda">
+        <div class="pantalla-titulo">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                 stroke-width="1.5" aria-hidden="true">
+                <line x1="19" y1="5" x2="5" y2="19"></line>
+                <circle cx="6.5" cy="6.5" r="2.5"></circle>
+                <circle cx="17.5" cy="17.5" r="2.5"></circle>
+            </svg>
+            <h1>Descuentos</h1>
+            <span class="contador">
+                {{ total_resultados }} descuento{% if total_resultados != 1 %}s{% endif %}
+            </span>
+        </div>
+    </div>
+</div>
+
+{% comment %}
+  ---------- Pestanias ----------
+
+  Son enlaces reales y no botones: cada pestania es un estado distinto de la
+  pantalla, con su propia URL. Asi el usuario puede guardarla o compartirla, y
+  el boton de atras del navegador funciona como se espera.
+
+  hx-target apunta al contenido completo y no solo a la tabla porque al cambiar
+  de pestania tambien cambian los encabezados de columna.
+{% endcomment %}
+
+
+<div id="contenido-descuentos">
+
+    <div class="pestanas" role="tablist">
+        <a class="pestana {% if pestana == 'normal' %}activa{% endif %}"
+            role="tab" aria-selected="{% if pestana == 'normal' %}true{% else %}false{% endif %}"
+            href="{% url 'descuentos:descuentos' %}?pestana=normal"
+            hx-get="{% url 'descuentos:descuentos' %}?pestana=normal"
+            hx-target="#contenido-descuentos"
+            hx-select="#contenido-descuentos"
+            hx-swap="outerHTML"
+            hx-push-url="true"
+            data-sin-carga>Desc. normal</a>
+            
+        <a class="pestana {% if pestana == 'plazo' %}activa{% endif %}"
+            role="tab" aria-selected="{% if pestana == 'plazo' %}true{% else %}false{% endif %}"
+            href="{% url 'descuentos:descuentos' %}?pestana=plazo"
+            hx-get="{% url 'descuentos:descuentos' %}?pestana=plazo"
+            hx-target="#contenido-descuentos"
+            hx-select="#contenido-descuentos"
+            hx-swap="outerHTML"
+            hx-push-url="true"
+            data-sin-carga>Desc. por plazo</a>
+
+        <a class="pestana {% if pestana == 'expiracion' %}activa{% endif %}"
+            role="tab" aria-selected="{% if pestana == 'expiracion' %}true{% else %}false{% endif %}"
+            href="{% url 'descuentos:descuentos' %}?pestana=expiracion"
+            hx-get="{% url 'descuentos:descuentos' %}?pestana=expiracion"
+            hx-target="#contenido-descuentos"
+            hx-select="#contenido-descuentos"
+            hx-swap="outerHTML"
+            hx-push-url="true"
+            data-sin-carga>Desc. por expiracion</a>
+    </div>
+
+    {% comment %}
+      ---------- Filtros ----------
+
+      La pestania activa viaja como campo oculto: sin el, filtrar desde la
+      segunda pestania devolveria los datos de la primera.
+    {% endcomment %}
+    <form method="get"
+          id="form-filtros"
+          action="{% url 'descuentos:descuentos' %}"
+          hx-get="{% url 'descuentos:descuentos' %}"
+          hx-target="#tabla-descuentos"
+          hx-swap="outerHTML"
+          hx-push-url="true"
+          hx-trigger="change, submit, keyup changed delay:400ms from:#f-buscar"
+          data-sin-carga>
+
+        <input type="hidden" name="pestana" value="{{ pestana }}">
+
+    <div class="panel">
+        <div class="panel-cuerpo">
+            <div class="filtros-descuentos">
+
+                <div class="filtro-tipo" role="radiogroup" aria-label="Estado del descuento">
+                    <label class="opcion-tipo">
+                        <input type="radio" name="estado" value="todos"
+                               {% if filtros.estado == "todos" %}checked{% endif %}>
+                        <span class="marca" aria-hidden="true"></span>
+                        <span class="texto">Todos</span>
+                    </label>
+                    <label class="opcion-tipo">
+                        <input type="radio" name="estado" value="activos"
+                               {% if filtros.estado == "activos" %}checked{% endif %}>
+                        <span class="marca" aria-hidden="true"></span>
+                        <span class="texto">Activos</span>
+                    </label>
+                    <label class="opcion-tipo">
+                        <input type="radio" name="estado" value="inactivos"
+                               {% if filtros.estado == "inactivos" %}checked{% endif %}>
+                        <span class="marca" aria-hidden="true"></span>
+                        <span class="texto">Inactivos</span>
+                    </label>
+                </div>
+
+                <div class="fila-busqueda">
+                    <div class="campo-filtro campo-buscar">
+                        <label for="f-buscar">Buscar</label>
+                        <div class="buscar-envoltorio">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                                 stroke-width="2" aria-hidden="true">
+                                <circle cx="11" cy="11" r="8"></circle>
+                                <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+                            </svg>
+                            <input type="search" id="f-buscar" name="q"
+                                   value="{{ filtros.q }}"
+                                   placeholder="Nombre del descuento...">
+                        </div>
+                    </div>
+
+                    <button type="submit" class="btn btn-secundario btn-chico">Buscar</button>
+
+                    {# RF-08 / RF-09 - Alta de descuento. Pendiente. #}
+                    {% if pestana == "normal" %}
+                    <button type="button" class="btn btn-primario btn-chico"
+                            hx-get="{% url 'descuentos:agregar_descuento' %}"
+                            hx-target="#modal-contenedor" hx-swap="innerHTML" data-sin-carga>
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                             stroke-width="2" aria-hidden="true">
+                            <line x1="12" y1="5" x2="12" y2="19"></line>
+                            <line x1="5" y1="12" x2="19" y2="12"></line>
+                        </svg>
+                        Agregar desc.
+                    </button>
+                    {% elif pestana == "plazo" %}
+                    <button type="button" class="btn btn-primario btn-chico"
+                            hx-get="{% url 'descuentos:agregar_plazo' %}"
+                            hx-target="#modal-contenedor" hx-swap="innerHTML" data-sin-carga>
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                             stroke-width="2" aria-hidden="true">
+                            <line x1="12" y1="5" x2="12" y2="19"></line>
+                            <line x1="5" y1="12" x2="19" y2="12"></line>
+                        </svg>
+                        Agregar desc.
+                    </button>
+                    {% elif pestana == "expiracion" %}
+                    <button type="button" class="btn btn-primario btn-chico"
+                            hx-get="{% url 'descuentos:agregar_expiracion' %}"
+                            hx-target="#modal-contenedor" hx-swap="innerHTML" data-sin-carga>
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                             stroke-width="2" aria-hidden="true">
+                            <line x1="12" y1="5" x2="12" y2="19"></line>
+                            <line x1="5" y1="12" x2="19" y2="12"></line>
+                        </svg>
+                        Agregar desc.
+                    </button>
+                    {% endif %}
+                </div>
+
+            </div>
+        </div>
+    </div>
+    </form>
+
+    {# ---------- Tabla segun la pestania activa ---------- #}
+    {% include plantilla_tabla %}
+
+</div>
+
+{% endblock %}

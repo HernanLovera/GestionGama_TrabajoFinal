@@ -1,0 +1,45 @@
+{% comment %}
+  SUGERENCIAS DE PRODUCTOS EXPIRABLES - Gestion Gama
+  ----------------------------------------------------------------------------
+  Fragmento que devuelve la vista mientras el usuario escribe.
+
+  Solo aparecen productos que vencen y que no tengan ya un descuento por
+  expiracion. Ese filtrado lo hace la consulta, no este template.
+
+  Al pulsar una sugerencia el producto queda asignado de inmediato, sin paso
+  intermedio: el descuento admite un solo producto, asi que no hay lista que
+  armar.
+{% endcomment %}
+
+{% for producto in productos %}
+{% comment %}
+  El nombre y el codigo se escapan con escapejs porque viajan dentro de una
+  llamada de JavaScript: un producto llamado O'Ring romperia la sintaxis sin
+  ese filtro.
+{% endcomment %}
+<button type="button" class="sugerencia-item"
+        onclick="elegirSugerencia('{{ producto.identificador }}', '{{ producto.nombre|escapejs }}', '{{ producto.codigo|escapejs }}', {{ producto.stock }})">
+    <span class="item-nombre">{{ producto.nombre }}</span>
+
+    {% comment %}
+      El tipo distingue el paquete cerrado de las unidades sueltas. Sin él, dos
+      resultados con nombres parecidos —"Bolsa de cemento 50 kg" y "Bolsa de
+      cemento 50 kg - a granel"— obligarían a leer el sufijo del nombre para
+      saber cuál es cuál.
+    {% endcomment %}
+    <span class="tipo-etiqueta tipo-{{ producto.tipo }}">
+        {% if producto.tipo == "empaquetado" %}Emp.{% else %}Frac.{% endif %}
+    </span>
+
+    <span class="item-codigo">{{ producto.codigo }}</span>
+    <span class="item-precio">{{ producto.stock }} u.</span>
+</button>
+{% empty %}
+<div class="sugerencia-vacia">
+    {% if termino %}
+        No hay productos con vencimiento disponibles que coincidan.
+    {% else %}
+        Escriba el nombre o el codigo del producto.
+    {% endif %}
+</div>
+{% endfor %}

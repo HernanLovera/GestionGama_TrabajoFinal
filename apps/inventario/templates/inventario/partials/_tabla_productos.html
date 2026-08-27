@@ -224,6 +224,22 @@
                                     <span class="valor numero">{{ producto.paquete_origen.unidades_por_paquete_texto }}</span>
                                 </div>
 
+                                <div class="indicador-check {% if producto.es_expirable %}si{% else %}no{% endif %}"
+                                     role="img"
+                                     aria-label="Este producto {% if not producto.es_expirable %}no {% endif %}tiene fecha de vencimiento">
+                                    <span class="caja" aria-hidden="true">
+                                        <svg class="icono-si" viewBox="0 0 24 24" fill="none"
+                                             stroke="currentColor" stroke-width="3">
+                                            <path d="M20 6L9 17l-5-5"></path>
+                                        </svg>
+                                        <svg class="icono-no" viewBox="0 0 24 24" fill="none"
+                                             stroke="currentColor" stroke-width="3">
+                                            <path d="M18 6L6 18M6 6l12 12"></path>
+                                        </svg>
+                                    </span>
+                                    <span class="texto">Expirable</span>
+                                </div>
+
                             {% else %}
 
                                 <div class="detalle-campo">
@@ -270,6 +286,24 @@
                                     </span>
                                     <span class="texto">
                                         {% if producto.es_fraccionable %}Fraccionable{% else %}No fraccionable{% endif %}
+                                    </span>
+                                </div>
+
+                                <div class="indicador-check {% if producto.es_expirable %}si{% else %}no{% endif %}"
+                                     role="img"
+                                     aria-label="Este producto {% if not producto.es_expirable %}no {% endif %}tiene fecha de vencimiento">
+                                    <span class="caja" aria-hidden="true">
+                                        <svg class="icono-si" viewBox="0 0 24 24" fill="none"
+                                             stroke="currentColor" stroke-width="3">
+                                            <path d="M20 6L9 17l-5-5"></path>
+                                        </svg>
+                                        <svg class="icono-no" viewBox="0 0 24 24" fill="none"
+                                             stroke="currentColor" stroke-width="3">
+                                            <path d="M18 6L6 18M6 6l12 12"></path>
+                                        </svg>
+                                    </span>
+                                    <span class="texto">
+                                        {% if producto.es_expirable %}Expirable{% else %}No expira{% endif %}
                                     </span>
                                 </div>
 

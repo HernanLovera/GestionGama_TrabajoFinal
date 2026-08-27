@@ -33,7 +33,16 @@ from apps.inventario.models import (
 # posibles, si es fraccionable, unidad de medición)
 # ----------------------------------------------------------------------------
 CATALOGO = [
-    ("Martillo carpintero", "Herramientas", "HRM", ["300 g", "500 g", "800 g"], False, "unidades"),
+    # (nombre base, categoría, prefijo, tamaños, fraccionable, medición, expira)
+    (
+        "Martillo carpintero",
+        "Herramientas",
+        "HRM",
+        ["300 g", "500 g", "800 g"],
+        False,
+        "unidades",
+        False,
+    ),
     (
         "Destornillador Phillips",
         "Herramientas",
@@ -41,41 +50,77 @@ CATALOGO = [
         ["PH0", "PH1", "PH2", "PH3"],
         False,
         "unidades",
+        False,
     ),
-    ("Destornillador plano", "Herramientas", "HRM", ["3 mm", "5 mm", "8 mm"], False, "unidades"),
-    ("Pinza universal", "Herramientas", "HRM", ['6"', '7"', '8"'], False, "unidades"),
-    ("Llave ajustable", "Herramientas", "HRM", ['6"', '10"', '12"'], False, "unidades"),
-    ("Serrucho de mano", "Herramientas", "HRM", ['16"', '20"', '22"'], False, "unidades"),
-    ("Cinta metrica", "Herramientas", "HRM", ["3 m", "5 m", "8 m"], False, "unidades"),
-    ("Nivel de burbuja", "Herramientas", "HRM", ["30 cm", "60 cm", "100 cm"], False, "unidades"),
-    ("Alicate de corte", "Herramientas", "HRM", ['5"', '7"'], False, "unidades"),
-    ("Juego de llaves Allen", "Herramientas", "HRM", ["9 piezas", "13 piezas"], False, "unidades"),
-    ("Caja de tornillos", "Fijaciones", "FIJ", ["4x25 mm", "6x40 mm", "8x60 mm"], True, "unidades"),
-    ("Caja de clavos", "Fijaciones", "FIJ", ['1"', '2"', '3"'], True, "peso"),
-    ("Tarugos plasticos", "Fijaciones", "FIJ", ["6 mm", "8 mm", "10 mm"], True, "unidades"),
-    ("Tuercas hexagonales", "Fijaciones", "FIJ", ["M6", "M8", "M10"], True, "unidades"),
-    ("Arandelas planas", "Fijaciones", "FIJ", ["M6", "M8", "M10"], True, "unidades"),
-    ("Remaches pop", "Fijaciones", "FIJ", ["3.2 mm", "4.0 mm", "4.8 mm"], True, "unidades"),
-    ("Latex interior", "Pinturas", "PIN", ["1 L", "4 L", "10 L", "20 L"], False, "unidades"),
-    ("Esmalte sintetico", "Pinturas", "PIN", ["0.5 L", "1 L", "4 L"], False, "unidades"),
-    ("Barniz marino", "Pinturas", "PIN", ["1 L", "4 L"], False, "unidades"),
-    ("Diluyente", "Pinturas", "PIN", ["1 L", "5 L"], False, "unidades"),
-    ("Rodillo de pintura", "Pinturas", "PIN", ["10 cm", "22 cm"], False, "unidades"),
-    ("Pincel de cerda", "Pinturas", "PIN", ['1"', '2"', '3"'], False, "unidades"),
-    ("Cable unipolar", "Electricidad", "ELE", ["1.5 mm2", "2.5 mm2", "4 mm2"], True, "peso"),
-    ("Llave termica", "Electricidad", "ELE", ["10 A", "16 A", "25 A"], False, "unidades"),
-    ("Tomacorriente doble", "Electricidad", "ELE", ["Estandar"], False, "unidades"),
-    ("Lampara LED", "Electricidad", "ELE", ["7 W", "12 W", "20 W"], False, "unidades"),
-    ("Cinta aisladora", "Electricidad", "ELE", ["10 m", "20 m"], False, "unidades"),
-    ("Cano PVC", "Plomeria", "PLO", ["20 mm", "40 mm", "63 mm"], False, "unidades"),
-    ("Codo PVC 90 grados", "Plomeria", "PLO", ["20 mm", "40 mm"], True, "unidades"),
-    ("Canilla de bronce", "Plomeria", "PLO", ['1/2"', '3/4"'], False, "unidades"),
-    ("Teflon en cinta", "Plomeria", "PLO", ["10 m", "20 m"], True, "unidades"),
-    ("Sifon flexible", "Plomeria", "PLO", ["Estandar"], False, "unidades"),
-    ("Bolsa de cemento", "Construccion", "CON", ["25 kg", "50 kg"], False, "peso"),
-    ("Bolsa de cal", "Construccion", "CON", ["25 kg"], False, "peso"),
-    ("Malla de alambre", "Construccion", "CON", ["1 m", "2 m"], False, "unidades"),
-    ("Ladrillo hueco", "Construccion", "CON", ["8 cm", "12 cm", "18 cm"], True, "unidades"),
+    (
+        "Destornillador plano",
+        "Herramientas",
+        "HRM",
+        ["3 mm", "5 mm", "8 mm"],
+        False,
+        "unidades",
+        False,
+    ),
+    ("Pinza universal", "Herramientas", "HRM", ['6"', '7"', '8"'], False, "unidades", False),
+    ("Llave ajustable", "Herramientas", "HRM", ['6"', '10"', '12"'], False, "unidades", False),
+    ("Serrucho de mano", "Herramientas", "HRM", ['16"', '20"', '22"'], False, "unidades", False),
+    ("Cinta metrica", "Herramientas", "HRM", ["3 m", "5 m", "8 m"], False, "unidades", False),
+    (
+        "Nivel de burbuja",
+        "Herramientas",
+        "HRM",
+        ["30 cm", "60 cm", "100 cm"],
+        False,
+        "unidades",
+        False,
+    ),
+    ("Alicate de corte", "Herramientas", "HRM", ['5"', '7"'], False, "unidades", False),
+    (
+        "Juego de llaves Allen",
+        "Herramientas",
+        "HRM",
+        ["9 piezas", "13 piezas"],
+        False,
+        "unidades",
+        False,
+    ),
+    (
+        "Caja de tornillos",
+        "Fijaciones",
+        "FIJ",
+        ["4x25 mm", "6x40 mm", "8x60 mm"],
+        True,
+        "unidades",
+        False,
+    ),
+    ("Caja de clavos", "Fijaciones", "FIJ", ['1"', '2"', '3"'], True, "peso", False),
+    ("Tarugos plasticos", "Fijaciones", "FIJ", ["6 mm", "8 mm", "10 mm"], True, "unidades", False),
+    ("Tuercas hexagonales", "Fijaciones", "FIJ", ["M6", "M8", "M10"], True, "unidades", False),
+    ("Arandelas planas", "Fijaciones", "FIJ", ["M6", "M8", "M10"], True, "unidades", False),
+    ("Remaches pop", "Fijaciones", "FIJ", ["3.2 mm", "4.0 mm", "4.8 mm"], True, "unidades", False),
+    # Las pinturas y solventes tienen vida útil: se secan, se separan o pierden
+    # propiedades con el tiempo.
+    ("Latex interior", "Pinturas", "PIN", ["1 L", "4 L", "10 L", "20 L"], False, "unidades", True),
+    ("Esmalte sintetico", "Pinturas", "PIN", ["0.5 L", "1 L", "4 L"], False, "unidades", True),
+    ("Barniz marino", "Pinturas", "PIN", ["1 L", "4 L"], False, "unidades", True),
+    ("Diluyente", "Pinturas", "PIN", ["1 L", "5 L"], False, "unidades", True),
+    ("Rodillo de pintura", "Pinturas", "PIN", ["10 cm", "22 cm"], False, "unidades", False),
+    ("Pincel de cerda", "Pinturas", "PIN", ['1"', '2"', '3"'], False, "unidades", False),
+    ("Cable unipolar", "Electricidad", "ELE", ["1.5 mm2", "2.5 mm2", "4 mm2"], True, "peso", False),
+    ("Llave termica", "Electricidad", "ELE", ["10 A", "16 A", "25 A"], False, "unidades", False),
+    ("Tomacorriente doble", "Electricidad", "ELE", ["Estandar"], False, "unidades", False),
+    ("Lampara LED", "Electricidad", "ELE", ["7 W", "12 W", "20 W"], False, "unidades", False),
+    ("Cinta aisladora", "Electricidad", "ELE", ["10 m", "20 m"], False, "unidades", False),
+    ("Cano PVC", "Plomeria", "PLO", ["20 mm", "40 mm", "63 mm"], False, "unidades", False),
+    ("Codo PVC 90 grados", "Plomeria", "PLO", ["20 mm", "40 mm"], True, "unidades", False),
+    ("Canilla de bronce", "Plomeria", "PLO", ['1/2"', '3/4"'], False, "unidades", False),
+    ("Teflon en cinta", "Plomeria", "PLO", ["10 m", "20 m"], True, "unidades", False),
+    ("Sifon flexible", "Plomeria", "PLO", ["Estandar"], False, "unidades", False),
+    # Los aglomerantes fraguan con la humedad ambiente y tienen fecha límite.
+    ("Bolsa de cemento", "Construccion", "CON", ["25 kg", "50 kg"], False, "peso", True),
+    ("Bolsa de cal", "Construccion", "CON", ["25 kg"], False, "peso", True),
+    ("Malla de alambre", "Construccion", "CON", ["1 m", "2 m"], False, "unidades", False),
+    ("Ladrillo hueco", "Construccion", "CON", ["8 cm", "12 cm", "18 cm"], True, "unidades", False),
 ]
 
 MARCAS = ["Stanley", "Bahco", "Tramontina", "Black+Decker", "Sika", "Alba", "Generica"]
@@ -144,9 +189,11 @@ class Command(BaseCommand):
         # (producto x tamaño) y después se recorre, para no repetir productos
         # idénticos si la cantidad pedida es menor al total disponible.
         combinaciones = []
-        for base, categoria, prefijo, tamanos, fraccionable, medicion in CATALOGO:
+        for base, categoria, prefijo, tamanos, fraccionable, medicion, expira in CATALOGO:
             for tamano in tamanos:
-                combinaciones.append((base, categoria, prefijo, tamano, fraccionable, medicion))
+                combinaciones.append(
+                    (base, categoria, prefijo, tamano, fraccionable, medicion, expira)
+                )
 
         random.shuffle(combinaciones)
 
@@ -154,7 +201,7 @@ class Command(BaseCommand):
         creados_f = 0
 
         for indice, datos in enumerate(combinaciones[:cantidad], start=1):
-            base, categoria, prefijo, tamano, fraccionable, medicion = datos
+            base, categoria, prefijo, tamano, fraccionable, medicion, expira = datos
 
             codigo = f"{prefijo}-{indice:04d}"
 
@@ -203,6 +250,7 @@ class Command(BaseCommand):
                 cantidad_por_paquete=cantidad_paquete,
                 cantidad_stock=stock,
                 umbral_minimo=umbral,
+                es_expirable=expira,
             )
             creados_e += 1
 

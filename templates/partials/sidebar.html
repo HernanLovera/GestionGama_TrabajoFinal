@@ -78,7 +78,7 @@
             <span class="etiqueta">Inventario</span>
         </a>
 
-        <a href="#" class="sidebar-item" data-etiqueta="Ventas">
+        <a href="{% url 'ventas:ventas' %}" class="sidebar-item {% if request.resolver_match.app_name == 'ventas' %}activo{% endif %}" data-etiqueta="Ventas" data-sin-carga>
             <span class="icono-caja">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
                      stroke-width="1.5" aria-hidden="true">
@@ -114,7 +114,7 @@
             <span class="etiqueta">Clientes</span>
         </a>
 
-        <a href="#" class="sidebar-item" data-etiqueta="Descuentos">
+        <a href="{% url 'descuentos:descuentos' %}" class="sidebar-item {% if request.resolver_match.app_name == 'descuentos' %}activo{% endif %}" data-etiqueta="Descuentos" data-sin-carga>
             <span class="icono-caja">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
                      stroke-width="1.5" aria-hidden="true">

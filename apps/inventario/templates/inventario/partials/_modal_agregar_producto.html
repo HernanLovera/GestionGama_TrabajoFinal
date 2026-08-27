@@ -6,16 +6,20 @@
   fraccionable, el sistema crea tambien su producto fraccionado derivado, sin
   que el usuario tenga que darlo de alta por separado.
 
-  Lo unico que el fraccionado necesita del usuario es su codigo: el nombre se
-  compone a partir del paquete, los demas atributos se copian de el y el stock
-  arranca en cero.
+  DISPOSICION EN DOS COLUMNAS
 
-  No incluye el precio de venta ni el estado de stock: los calcula el sistema al
-  guardar, a partir del precio de compra y la formula vigente (CU-08).
+  Los campos se reparten en dos columnas para que el formulario entre en
+  pantalla sin scroll. La division no es arbitraria:
+
+    - Izquierda: identificacion del producto. Que es y como se lo reconoce.
+    - Derecha: datos operativos. Cuanto hay, cuanto cuesta y como se maneja.
+
+  Agrupar por afinidad y no por orden de carga permite que el usuario complete
+  una columna entera sin cambiar de contexto mental.
 {% endcomment %}
 
 <div class="modal-fondo">
-    <div class="modal-caja" role="dialog" aria-modal="true"
+    <div class="modal-caja modal-caja-ancha" role="dialog" aria-modal="true"
          aria-labelledby="titulo-alta">
 
         <div class="modal-contenido">
@@ -38,6 +42,193 @@
                   data-sin-carga>
                 {% csrf_token %}
 
+                <div class="formulario-columnas">
+
+                    {# ---- Columna izquierda: identificacion ---- #}
+                    <div class="formulario-columna">
+
+                        <div class="modal-campo modal-campo-ancho">
+                            <label for="id_nombre">Nombre:</label>
+                            <input type="text" name="nombre" id="id_nombre"
+                                   value="{{ form.nombre.value|default_if_none:'' }}"
+                                   maxlength="150" placeholder="Texto" autocomplete="off"
+                                   required autofocus>
+                        </div>
+
+                        <div class="modal-campo modal-campo-ancho">
+                            <label for="id_codigo">Codigo:</label>
+                            <input type="text" name="codigo" id="id_codigo"
+                                   value="{{ form.codigo.value|default_if_none:'' }}"
+                                   maxlength="30" placeholder="Texto" autocomplete="off" required>
+                        </div>
+
+                        <div class="modal-campo modal-campo-ancho">
+                            <label for="id_marca">Marca:</label>
+                            <input type="text" name="marca" id="id_marca"
+                                   value="{{ form.marca.value|default_if_none:'' }}"
+                                   maxlength="80" placeholder="Texto" autocomplete="off" required>
+                        </div>
+
+                        <div class="modal-campo modal-campo-ancho">
+                            <label for="id_modelo">Modelo:</label>
+                            <input type="text" name="modelo" id="id_modelo"
+                                   value="{{ form.modelo.value|default_if_none:'' }}"
+                                   maxlength="80" placeholder="Texto" autocomplete="off" required>
+                        </div>
+
+                        <div class="modal-campo modal-campo-ancho">
+                            <label for="id_categoria">Categoria:</label>
+                            <select name="categoria" id="id_categoria" required>
+                                <option value="">Seleccionar...</option>
+                                {% for categoria in form.fields.categoria.queryset %}
+                                    <option value="{{ categoria.pk }}"
+                                        {% if form.categoria.value|stringformat:"s" == categoria.pk|stringformat:"s" %}selected{% endif %}>
+                                        {{ categoria.nombre }}
+                                    </option>
+                                {% endfor %}
+                            </select>
+                        </div>
+
+                        <div class="modal-campo modal-campo-ancho">
+                            <label for="id_tamano">Tamano:</label>
+                            <input type="text" name="tamano" id="id_tamano"
+                                   value="{{ form.tamano.value|default_if_none:'' }}"
+                                   maxlength="60" placeholder="Texto" autocomplete="off" required>
+                        </div>
+
+                        {% comment %}
+                          EXPIRA
+
+                          Se declara como caracteristica del producto y no como
+                          fecha concreta: la fecha de vencimiento pertenece a
+                          cada lote recibido, no al producto en general. Dos
+                          bolsas del mismo cemento compradas con meses de
+                          diferencia vencen en momentos distintos.
+
+                          Habilita los descuentos por expiracion (RF-09).
+                        {% endcomment %}
+                        <div class="modal-campo modal-campo-ancho">
+                            <label for="id_es_expirable">
+                                Expira:
+                                <span class="ayuda" tabindex="0"
+                                    data-tooltip="Marcar si el producto posee fecha de vencimiento."
+                                    aria-label="Que significa que un producto expire">?</span>
+                            </label>
+                            <div class="campo-casilla">
+                                <input type="checkbox" name="es_expirable" id="id_es_expirable"
+                                    class="modal-checkbox"
+                                    {% if form.es_expirable.value %}checked{% endif %}>
+                            </div>
+                        </div>
+
+                    </div>
+
+                    {# ---- Columna derecha: datos operativos ---- #}
+                    <div class="formulario-columna">
+
+                        <div class="modal-campo modal-campo-ancho">
+                            <label for="id_cantidad_stock">Stock:</label>
+                            <input type="number" name="cantidad_stock" id="id_cantidad_stock"
+                                   value="{{ form.cantidad_stock.value|default_if_none:'0' }}"
+                                   min="0" step="1" placeholder="0" autocomplete="off" required>
+                        </div>
+
+                        <div class="modal-campo modal-campo-ancho">
+                            <label for="id_precio_compra">P. compra:</label>
+                            {% comment %}
+                              unlocalize es necesario: con el idioma en espaniol,
+                              Django formatea los decimales con coma, pero un
+                              input de tipo number solo acepta punto como
+                              separador. Sin esto, el navegador descarta el valor
+                              y el campo aparece vacio.
+                            {% endcomment %}
+                            <input type="number" name="precio_compra" id="id_precio_compra"
+                                   value="{{ form.precio_compra.value|default_if_none:''|unlocalize }}"
+                                   min="0" step="0.01" placeholder="$ 0,00" autocomplete="off" required>
+                        </div>
+
+                        <div class="modal-campo modal-campo-ancho">
+                            <label for="id_medicion">Medicion:</label>
+                            {% comment %}
+                              Define si el producto se cuenta por unidades o se
+                              pesa. Es determinante para el calculo del precio
+                              del fraccionado derivado (RF-02), asi que se pide
+                              en el alta y no despues.
+                            {% endcomment %}
+                            <select name="medicion" id="id_medicion" required>
+                                <option value="">Seleccionar...</option>
+                                {% for valor, etiqueta in form.fields.medicion.choices %}
+                                    {% if valor %}
+                                    <option value="{{ valor }}"
+                                        {% if form.medicion.value == valor %}selected{% endif %}>
+                                        {{ etiqueta }}
+                                    </option>
+                                    {% endif %}
+                                {% endfor %}
+                            </select>
+                        </div>
+
+                        <div class="modal-campo modal-campo-ancho">
+                            <label for="id_cantidad_por_paquete">Cant. paquete:</label>
+                            <input type="number" name="cantidad_por_paquete" id="id_cantidad_por_paquete"
+                                   value="{{ form.cantidad_por_paquete.value|default_if_none:'1'|unlocalize }}"
+                                   min="0" step="0.01" placeholder="0" autocomplete="off" required>
+                        </div>
+
+                        <div class="modal-campo modal-campo-ancho">
+                            <label for="id_umbral_minimo">Umbral minimo:</label>
+                            <input type="number" name="umbral_minimo" id="id_umbral_minimo"
+                                   value="{{ form.umbral_minimo.value|default_if_none:'30' }}"
+                                   min="0" step="1" placeholder="0" autocomplete="off" required>
+                        </div>
+
+                        {% comment %}
+                          FRACCIONABLE Y CODIGO DEL FRACCIONADO
+
+                          Van juntos porque son un solo dato compuesto: marcar
+                          la casilla no significa nada sin el codigo, y el
+                          codigo no tiene destino si la casilla esta sin marcar.
+
+                          El campo arranca bloqueado y solo se habilita al
+                          marcar la casilla. Se usa disabled y no una validacion
+                          al enviar porque asi el usuario ve de antemano que el
+                          campo no corresponde, en lugar de descubrirlo al
+                          intentar guardar.
+                        {% endcomment %}
+                        <div class="modal-campo modal-campo-ancho">
+                            <label for="id_es_fraccionable">
+                                Fraccionable:
+                                <span class="ayuda" tabindex="0"
+                                      data-tooltip="Marcar si el producto puede ser vendido a granel (suelto)."
+                                      aria-label="Que significa que un producto sea fraccionable">?</span>
+                            </label>
+                            <div class="campo-casilla">
+                                <input type="checkbox" name="es_fraccionable" id="id_es_fraccionable"
+                                       class="modal-checkbox"
+                                       onchange="alternarCodigoFraccionado()"
+                                       {% if form.es_fraccionable.value %}checked{% endif %}>
+                            </div>
+                        </div>
+
+                        <div class="modal-campo modal-campo-ancho">
+                            <label for="id_codigo_fraccionado">Cod. fracc.:</label>
+                            <input type="text" name="codigo_fraccionado" id="id_codigo_fraccionado"
+                                   value="{{ form.codigo_fraccionado.value|default_if_none:'' }}"
+                                   maxlength="30" placeholder="Codigo del fraccionado"
+                                   autocomplete="off" disabled>
+                        </div>
+
+                    </div>
+
+                </div>
+
+                {% comment %}
+                  Los avisos van debajo de los campos y encima de los botones:
+                  es el ultimo lugar donde el usuario mira antes de confirmar, y
+                  ademas evita que el formulario se desplace hacia abajo al
+                  aparecer un error, corriendo de lugar el campo que estaba
+                  completando.
+                {% endcomment %}
                 {% if form.errors %}
                 <div class="modal-error">
                     {% for campo, errores in form.errors.items %}
@@ -47,137 +238,6 @@
                     {% endfor %}
                 </div>
                 {% endif %}
-
-                <div class="modal-campo modal-campo-ancho">
-                    <label for="id_nombre">Nombre:</label>
-                    <input type="text" name="nombre" id="id_nombre"
-                           value="{{ form.nombre.value|default_if_none:'' }}"
-                           maxlength="150" placeholder="Texto" autocomplete="off"
-                           required autofocus>
-                </div>
-
-                <div class="modal-campo modal-campo-ancho">
-                    <label for="id_codigo">Codigo:</label>
-                    <input type="text" name="codigo" id="id_codigo"
-                           value="{{ form.codigo.value|default_if_none:'' }}"
-                           maxlength="30" placeholder="Texto" autocomplete="off" required>
-                </div>
-
-                <div class="modal-campo modal-campo-ancho">
-                    <label for="id_marca">Marca:</label>
-                    <input type="text" name="marca" id="id_marca"
-                           value="{{ form.marca.value|default_if_none:'' }}"
-                           maxlength="80" placeholder="Texto" autocomplete="off" required>
-                </div>
-
-                <div class="modal-campo modal-campo-ancho">
-                    <label for="id_modelo">Modelo:</label>
-                    <input type="text" name="modelo" id="id_modelo"
-                           value="{{ form.modelo.value|default_if_none:'' }}"
-                           maxlength="80" placeholder="Texto" autocomplete="off" required>
-                </div>
-
-                <div class="modal-campo modal-campo-ancho">
-                    <label for="id_categoria">Categoria:</label>
-                    <select name="categoria" id="id_categoria" required>
-                        <option value="">Seleccionar...</option>
-                        {% for categoria in form.fields.categoria.queryset %}
-                            <option value="{{ categoria.pk }}"
-                                {% if form.categoria.value|stringformat:"s" == categoria.pk|stringformat:"s" %}selected{% endif %}>
-                                {{ categoria.nombre }}
-                            </option>
-                        {% endfor %}
-                    </select>
-                </div>
-
-                <div class="modal-campo modal-campo-ancho">
-                    <label for="id_tamano">Tamano:</label>
-                    <input type="text" name="tamano" id="id_tamano"
-                           value="{{ form.tamano.value|default_if_none:'' }}"
-                           maxlength="60" placeholder="Texto" autocomplete="off" required>
-                </div>
-
-                <div class="modal-campo modal-campo-ancho">
-                    <label for="id_cantidad_stock">Stock:</label>
-                    <input type="number" name="cantidad_stock" id="id_cantidad_stock"
-                           value="{{ form.cantidad_stock.value|default_if_none:'0' }}"
-                           min="0" step="1" placeholder="0" autocomplete="off" required>
-                </div>
-
-                <div class="modal-campo modal-campo-ancho">
-                    <label for="id_precio_compra">P. compra:</label>
-                    {% comment %}
-                      unlocalize es necesario: con el idioma en espaniol, Django
-                      formatea los decimales con coma, pero un input de tipo
-                      number solo acepta punto como separador. Sin esto, el
-                      navegador descarta el valor y el campo aparece vacio.
-                    {% endcomment %}
-                    <input type="number" name="precio_compra" id="id_precio_compra"
-                           value="{{ form.precio_compra.value|default_if_none:''|unlocalize }}"
-                           min="0" step="0.01" placeholder="$ 0,00" autocomplete="off" required>
-                </div>
-
-                <div class="modal-campo modal-campo-ancho">
-                    <label for="id_medicion">Medicion:</label>
-                    {% comment %}
-                      Define si el producto se cuenta por unidades o se pesa. Es
-                      determinante para el calculo del precio del fraccionado
-                      derivado (RF-02), asi que se pide en el alta y no despues.
-                    {% endcomment %}
-                    <select name="medicion" id="id_medicion" required>
-                        <option value="">Seleccionar...</option>
-                        {% for valor, etiqueta in form.fields.medicion.choices %}
-                            {% if valor %}
-                            <option value="{{ valor }}"
-                                {% if form.medicion.value == valor %}selected{% endif %}>
-                                {{ etiqueta }}
-                            </option>
-                            {% endif %}
-                        {% endfor %}
-                    </select>
-                </div>
-
-                <div class="modal-campo modal-campo-ancho">
-                    <label for="id_cantidad_por_paquete">Cant. paquete:</label>
-                    <input type="number" name="cantidad_por_paquete" id="id_cantidad_por_paquete"
-                           value="{{ form.cantidad_por_paquete.value|default_if_none:'1'|unlocalize }}"
-                           min="0" step="0.01" placeholder="0" autocomplete="off" required>
-                </div>
-
-                <div class="modal-campo modal-campo-ancho">
-                    <label for="id_umbral_minimo">Umbral minimo:</label>
-                    <input type="number" name="umbral_minimo" id="id_umbral_minimo"
-                           value="{{ form.umbral_minimo.value|default_if_none:'30' }}"
-                           min="0" step="1" placeholder="0" autocomplete="off" required>
-                </div>
-
-                {% comment %}
-                  FRACCIONABLE Y CODIGO DEL FRACCIONADO
-
-                  Van en la misma fila porque son un solo dato compuesto: marcar
-                  la casilla no significa nada sin el codigo, y el codigo no
-                  tiene destino si la casilla esta sin marcar.
-
-                  El campo arranca bloqueado y solo se habilita al marcar la
-                  casilla. Se usa disabled y no una validacion al enviar porque
-                  asi el usuario ve de antemano que el campo no corresponde, en
-                  lugar de descubrirlo al intentar guardar.
-                {% endcomment %}
-                <div class="modal-campo modal-campo-ancho campo-fraccionable">
-                    <label for="id_es_fraccionable">Fraccionable:</label>
-
-                    <div class="fraccionable-grupo">
-                        <input type="checkbox" name="es_fraccionable" id="id_es_fraccionable"
-                               class="modal-checkbox"
-                               onchange="alternarCodigoFraccionado()"
-                               {% if form.es_fraccionable.value %}checked{% endif %}>
-
-                        <input type="text" name="codigo_fraccionado" id="id_codigo_fraccionado"
-                               value="{{ form.codigo_fraccionado.value|default_if_none:'' }}"
-                               maxlength="30" placeholder="Codigo del fraccionado"
-                               autocomplete="off" disabled>
-                    </div>
-                </div>
 
                 <div class="modal-acciones">
                     <button type="submit" class="btn btn-primario">Agregar</button>
@@ -205,7 +265,8 @@
      *
      * Se marca required junto con la habilitacion, para que el navegador avise
      * antes de enviar. La validacion real la hace el formulario del lado del
-     * servidor, porque nada impide enviar la peticion sin pasar por la interfaz.
+     * servidor, porque nada impide enviar la peticion sin pasar por la
+     * interfaz.
      */
     function alternarCodigoFraccionado() {
         const casilla = document.getElementById("id_es_fraccionable");

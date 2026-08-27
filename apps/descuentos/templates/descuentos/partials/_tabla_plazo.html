@@ -1,0 +1,243 @@
+{% comment %}
+  TABLA DE DESCUENTOS POR PLAZO - Gestion Gama (RF-08)
+  ----------------------------------------------------------------------------
+  Descuentos vigentes entre dos fechas, aplicables a varios productos.
+
+  Las fechas se expresan solo con dia y mes: los plazos se repiten todos los
+  anios, asi que fijar el anio obligaria a recrear cada descuento estacional
+  cada temporada.
+
+  Las filas no se despliegan: toda la informacion del descuento entra en las
+  columnas, y la lista de productos tiene su propio modal.
+
+  El id "tabla-descuentos" es el destino de los intercambios de HTMX y debe
+  venir en la respuesta, porque el reemplazo se hace con hx-swap="outerHTML".
+{% endcomment %}
+
+<div class="panel" id="tabla-descuentos">
+    <div class="tabla-envoltorio">
+        <table class="tabla tabla-descuentos">
+            <thead>
+                <tr>
+                    <th>Nombre</th>
+                    <th class="num">% Desc.</th>
+                    <th class ="centro">
+                        Duracion
+                        <span class="ayuda" tabindex="0"
+                            data-tooltip="Para mas informacion, colocar el mouse sobre el indicador de estado junto al rango de fechas."
+                            aria-label="Como interpretar el indicador de la duracion">?</span>
+                    </th>
+                    <th>
+                        Estado
+                        {% comment %}
+                          La aclaracion es necesaria porque "activo" aca no
+                          significa lo que parece: un plazo activo cuyas fechas
+                          todavia no llegaron no aplica ningun descuento.
+                        {% endcomment %}
+                        <span class="ayuda" tabindex="0"
+                              data-tooltip="En este caso, el estado no indica que se este aplicando el descuento, sino que indica que el plazo se encuentra activado. El descuento se aplicara dentro del rango de fechas especificado para cada plazo si este se encuentra activo."
+                              aria-label="Que significa el estado de un plazo">?</span>
+                    </th>
+                    <th class="centro">Productos</th>
+                    <th class="centro">Disponibilidad</th>
+                    <th class="acciones">Acciones</th>
+                </tr>
+            </thead>
+            <tbody>
+
+                {% for descuento in descuentos %}
+                <tr>
+                    <td class="col-nombre-desc">{{ descuento.nombre }}</td>
+
+                    <td class="num porcentaje">{{ descuento.porcentaje }}%</td>
+
+                    {% comment %}
+                      DURACION E INDICADOR DE VIGENCIA
+
+                      El punto pulsante señala si el plazo esta transcurriendo
+                      en este momento, que es distinto de que el descuento este
+                      activo. Sin el, el usuario tendria que comparar
+                      mentalmente el rango con la fecha de hoy en cada fila.
+
+                      Un plazo desactivado no pulsa: no hay nada en curso que
+                      señalar.
+                    {% endcomment %}
+                    <td class="col-duracion centro">
+                        <span class="duracion-grupo">
+                            {% if not descuento.activo %}
+                                <span class="pulso pulso-apagado" tabindex="0"
+                                      data-tooltip="El plazo esta desactivado: el descuento no se aplica aunque las fechas coincidan."
+                                      aria-label="Plazo desactivado"></span>
+                            {% elif descuento.esta_vigente %}
+                                <span class="pulso pulso-vigente" tabindex="0"
+                                      data-tooltip="El plazo esta transcurriendo: el descuento se esta aplicando ahora mismo."
+                                      aria-label="Descuento aplicandose"></span>
+                            {% else %}
+                                <span class="pulso pulso-fuera" tabindex="0"
+                                      data-tooltip="La fecha de hoy esta fuera del rango: el descuento no se aplica hasta que el plazo comience."
+                                      aria-label="Fuera del rango de fechas"></span>
+                            {% endif %}
+
+                            <span class="duracion-fechas">
+                                {{ descuento.desde_texto }}
+                                <span class="separador">&ndash;</span>
+                                {{ descuento.hasta_texto }}
+                            </span>
+                        </span>
+                    </td>
+
+                    <td>
+                        {% if descuento.activo %}
+                            <span class="tag tag-activo">Activo</span>
+                        {% else %}
+                            <span class="tag tag-inactivo">Inactivo</span>
+                        {% endif %}
+                    </td>
+
+                    {% comment %}
+                      Abre el listado de productos alcanzados por el descuento.
+                      Muestra la cantidad para que no haya que abrirlo solo para
+                      descubrir que esta vacio.
+                    {% endcomment %}
+                    <td class="centro">
+                        <button type="button" class="btn-tabla"
+                                hx-get="{% url 'descuentos:productos_plazo' descuento.pk %}"
+                                hx-target="#modal-contenedor"
+                                hx-swap="innerHTML"
+                                data-sin-carga
+                                aria-label="Ver los productos de {{ descuento.nombre }}">
+                            Ver ({{ descuento.cantidad_productos }})
+                        </button>
+                    </td>
+
+                    {% comment %}
+                      Activacion y desactivacion manual (RF-08).
+
+                      Por ahora solo visual. El boton que no corresponde queda
+                      deshabilitado: un descuento ya activo no puede volver a
+                      activarse, y mostrar el boton habilitado invitaria a
+                      intentarlo.
+
+                      Van apilados y no en linea porque a lo ancho no entran sin
+                      estrechar las columnas de datos, que son las que importan.
+                    {% endcomment %}
+                    <td class="centro">
+                        <div class="botones-apilados">
+                            <button type="button" class="btn-tabla btn-activar"
+                                    {% if descuento.activo %}disabled{% endif %}
+                                    hx-post="{% url 'descuentos:activar_plazo' descuento.pk %}"
+                                    hx-headers='{"X-CSRFToken": "{{ csrf_token }}"}'
+                                    data-mensaje-carga="Activando plazo"
+                                    aria-label="Activar {{ descuento.nombre }}">Activar</button>
+
+                            <button type="button" class="btn-tabla btn-desactivar"
+                                    {% if not descuento.activo %}disabled{% endif %}
+                                    hx-post="{% url 'descuentos:desactivar_plazo' descuento.pk %}"
+                                    hx-headers='{"X-CSRFToken": "{{ csrf_token }}"}'
+                                    data-mensaje-carga="Desactivando plazo"
+                                    aria-label="Desactivar {{ descuento.nombre }}">Desactivar</button>
+                        </div>
+                    </td>
+
+                    <td class="acciones">
+                        <div class="botones-apilados">
+                            <button type="button" class="btn-icono editar"
+                                    hx-get="{% url 'descuentos:editar_plazo' descuento.pk %}"
+                                    hx-target="#modal-contenedor"
+                                    hx-swap="innerHTML"
+                                    data-sin-carga
+                                    aria-label="Modificar {{ descuento.nombre }}">
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                                    stroke-width="1.5" aria-hidden="true">
+                                    <path d="M11 4H4a2 2 0 00-2 2v14a2 2 0 002 2h14a2 2 0 002-2v-7"></path>
+                                    <path d="M18.5 2.5a2.12 2.12 0 013 3L12 15l-4 1 1-4 9.5-9.5z"></path>
+                                </svg>
+                            </button>
+
+                            <button type="button" class="btn-icono eliminar"
+                                    hx-get="{% url 'descuentos:eliminar_plazo' descuento.pk %}"
+                                    hx-target="#modal-contenedor"
+                                    hx-swap="innerHTML"
+                                    data-sin-carga
+                                    aria-label="Eliminar {{ descuento.nombre }}">
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                                    stroke-width="1.5" aria-hidden="true">
+                                    <path d="M3 6h18M8 6V4a1 1 0 011-1h6a1 1 0 011 1v2m3 0v14a2 2 0 01-2 2H7a2 2 0 01-2-2V6"></path>
+                                </svg>
+                            </button>
+                        </div>
+                    </td>
+                </tr>
+
+                {% empty %}
+                <tr>
+                    <td colspan="7">
+                        <div class="estado-vacio">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                                 stroke-width="1.5" aria-hidden="true">
+                                <line x1="19" y1="5" x2="5" y2="19"></line>
+                                <circle cx="6.5" cy="6.5" r="2.5"></circle>
+                                <circle cx="17.5" cy="17.5" r="2.5"></circle>
+                            </svg>
+                            <p>No se encontraron descuentos por plazo.</p>
+                            <p class="sugerencia">Proba ajustando los filtros o agregando uno nuevo.</p>
+                        </div>
+                    </td>
+                </tr>
+                {% endfor %}
+
+            </tbody>
+        </table>
+    </div>
+
+    {% if pagina.paginator.count %}
+    <div class="tabla-pie">
+        <span class="info">
+            Mostrando {{ pagina.start_index }} a {{ pagina.end_index }}
+            de {{ pagina.paginator.count }} descuentos
+        </span>
+
+        {% if pagina.paginator.num_pages > 1 %}
+        <div class="paginacion">
+            {% if pagina.has_previous %}
+                <a class="pagina" aria-label="Pagina anterior"
+                   href="?page={{ pagina.previous_page_number }}{% if querystring %}&amp;{{ querystring }}{% endif %}"
+                   hx-get="?page={{ pagina.previous_page_number }}{% if querystring %}&amp;{{ querystring }}{% endif %}"
+                   hx-target="#tabla-descuentos" hx-swap="outerHTML"
+                   hx-push-url="true" data-sin-carga>&lsaquo;</a>
+            {% else %}
+                <button type="button" class="pagina" disabled aria-label="Pagina anterior">&lsaquo;</button>
+            {% endif %}
+
+            {% for numero in rango_paginas %}
+                {% if numero == elipsis %}
+                    <button type="button" class="pagina" disabled>{{ numero }}</button>
+                {% elif numero == pagina.number %}
+                    <a class="pagina activa" aria-current="page"
+                       href="?page={{ numero }}{% if querystring %}&amp;{{ querystring }}{% endif %}"
+                       hx-get="?page={{ numero }}{% if querystring %}&amp;{{ querystring }}{% endif %}"
+                       hx-target="#tabla-descuentos" hx-swap="outerHTML"
+                       hx-push-url="true" data-sin-carga>{{ numero }}</a>
+                {% else %}
+                    <a class="pagina"
+                       href="?page={{ numero }}{% if querystring %}&amp;{{ querystring }}{% endif %}"
+                       hx-get="?page={{ numero }}{% if querystring %}&amp;{{ querystring }}{% endif %}"
+                       hx-target="#tabla-descuentos" hx-swap="outerHTML"
+                       hx-push-url="true" data-sin-carga>{{ numero }}</a>
+                {% endif %}
+            {% endfor %}
+
+            {% if pagina.has_next %}
+                <a class="pagina" aria-label="Pagina siguiente"
+                   href="?page={{ pagina.next_page_number }}{% if querystring %}&amp;{{ querystring }}{% endif %}"
+                   hx-get="?page={{ pagina.next_page_number }}{% if querystring %}&amp;{{ querystring }}{% endif %}"
+                   hx-target="#tabla-descuentos" hx-swap="outerHTML"
+                   hx-push-url="true" data-sin-carga>&rsaquo;</a>
+            {% else %}
+                <button type="button" class="pagina" disabled aria-label="Pagina siguiente">&rsaquo;</button>
+            {% endif %}
+        </div>
+        {% endif %}
+    </div>
+    {% endif %}
+</div>

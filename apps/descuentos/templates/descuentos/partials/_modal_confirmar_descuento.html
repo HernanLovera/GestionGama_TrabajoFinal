@@ -1,0 +1,79 @@
+{% comment %}
+  CONFIRMACION DE ALTA DE DESCUENTO - Gestion Gama
+  ----------------------------------------------------------------------------
+  Muestra el efecto concreto del descuento antes de crearlo: que producto
+  alcanza, cuanto costaba y cuanto va a costar.
+
+  Ver el precio final es lo que permite advertir un porcentaje mal tipeado
+  antes de que el descuento entre en vigencia, y no despues de la primera venta.
+{% endcomment %}
+
+<div class="modal-fondo">
+    <div class="modal-caja modal-caja-angosta" role="alertdialog" aria-modal="true"
+         aria-labelledby="texto-confirmacion-desc">
+
+        <div class="modal-contenido">
+
+            <svg class="modal-icono-alerta" viewBox="0 0 24 24" fill="none"
+                 stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"
+                 stroke-linecap="round" aria-hidden="true">
+                <path d="M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z"></path>
+                <line x1="12" y1="9" x2="12" y2="14"></line>
+                <line x1="12" y1="17.5" x2="12.01" y2="17.5"></line>
+            </svg>
+
+            <p class="modal-advertencia" id="texto-confirmacion-desc">
+                Esta seguro de que desea crear este descuento?
+            </p>
+
+            <div class="resumen-descuento">
+                <div class="resumen-linea">
+                    <span class="resumen-etiqueta">Producto</span>
+                    <span class="resumen-valor">{{ seleccionado.nombre }}</span>
+                </div>
+                <div class="resumen-linea">
+                    <span class="resumen-etiqueta">Descuento</span>
+                    <span class="resumen-valor acento">{{ descuento.porcentaje }}%</span>
+                </div>
+                <div class="resumen-linea">
+                    <span class="resumen-etiqueta">Precio actual</span>
+                    <span class="resumen-valor tachado">
+                        $ {{ descuento.precio_venta|floatformat:"0g" }}
+                    </span>
+                </div>
+                <div class="resumen-linea resumen-final">
+                    <span class="resumen-etiqueta">Precio rebajado</span>
+                    <span class="resumen-valor acento">
+                        $ {{ descuento.precio_rebajado|floatformat:"0g" }}
+                    </span>
+                </div>
+            </div>
+
+            <form hx-post="{{ url_aplicar }}"
+                  hx-target="#modal-contenedor"
+                  hx-swap="innerHTML"
+                  data-mensaje-carga="Creando descuento">
+                {% csrf_token %}
+
+                {% for nombre, valor in datos %}
+                <input type="hidden" name="{{ nombre }}" value="{{ valor }}">
+                {% endfor %}
+
+                <div class="modal-acciones">
+                    <button type="submit" class="btn btn-primario">Aceptar</button>
+                    {% comment %}
+                      Cancelar regresa al formulario con los datos cargados, no
+                      al listado: perder la busqueda del producto por corregir
+                      un porcentaje mal tipeado seria exasperante.
+                    {% endcomment %}
+                    <button type="submit" class="btn btn-secundario"
+                            hx-post="{{ url_volver }}"
+                            hx-target="#modal-contenedor"
+                            hx-swap="innerHTML"
+                            data-sin-carga>Cancelar</button>
+                </div>
+            </form>
+
+        </div>
+    </div>
+</div>
