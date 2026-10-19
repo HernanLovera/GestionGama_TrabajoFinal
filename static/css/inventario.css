@@ -1,7 +1,8 @@
 /* ============================================================================
    INVENTARIO — Gestión Gama
    ----------------------------------------------------------------------------
-   Pantalla principal del módulo de inventario (CU-07: Consultar inventario).
+   Pantalla principal del módulo de inventario: la lista de productos, con sus
+   filtros y su búsqueda.
 
    Mantiene el lenguaje visual de la sidebar y el login —cuadro de icono,
    mayúsculas con letter-spacing, barra de acento, franja dorada— pero con
@@ -197,7 +198,7 @@
    FÓRMULA DE CÁLCULO
 
    Se muestra como dato de solo lectura (elemento <code>), NO como campo
-   editable: la fórmula se modifica desde su propia pantalla (CU-09), donde el
+   editable: la fórmula se modifica desde su propia pantalla, donde el
    sistema exige una vista previa del impacto antes de aplicar el cambio masivo
    de precios. Un <input> sugeriría que se puede editar en el momento.
 
@@ -413,6 +414,42 @@
     background-color: #ffffff;
 }
 
+/* ---- Categoría en cascada ----
+   Tres desplegables en fila: categoría, subcategoría y subcategoría 2, todos
+   del mismo ancho fijo, para que no se estiren hasta ocupar la fila. Los de
+   subcategoría quedan encogidos (angostos y atenuados) mientras no tienen
+   opciones, es decir, hasta que se elige el nivel anterior y este tiene
+   subcategorías. */
+.filtros-separador {
+    width: 100%;
+    border: none;
+    border-top: 1px solid var(--input-border);
+    margin: 4px 0;
+}
+
+.filtro-categorias {
+    display: flex;
+    align-items: flex-end;
+    gap: 10px;
+    flex-wrap: wrap;
+}
+
+.filtro-categorias .campo-filtro {
+    flex: 0 0 180px;
+    min-width: 0;
+    transition: flex 0.2s ease, opacity 0.2s ease;
+}
+
+.filtro-categorias .campo-filtro.encogido {
+    flex: 0 0 70px;
+    min-width: 70px;
+    opacity: 0.4;
+}
+
+.filtro-categorias .campo-filtro.encogido select {
+    cursor: not-allowed;
+}
+
 /* ---- Fila de búsqueda ---- */
 .fila-busqueda {
     display: flex;
@@ -557,22 +594,25 @@
     white-space: nowrap;
 }
 
+/* Mismas variables que .tipo-empaquetado / .tipo-fraccionado en modales.css,
+   para que el color de cada tipo de producto se lea igual en toda la
+   aplicación (por ejemplo, al buscar productos para un descuento). */
 .tag-empaquetado {
-    color: var(--icono-color);
-    border-color: var(--icono-color);
+    color: var(--tag-empaquetado);
+    border-color: var(--tag-empaquetado);
     background: rgba(0, 0, 0, 0.15);
 }
 
 .tag-fraccionado {
-    color: var(--acento);
-    border-color: var(--acento);
+    color: var(--tag-fraccionado);
+    border-color: var(--tag-fraccionado);
     background: rgba(0, 0, 0, 0.15);
 }
 
 /* ---- Indicador de stock ----
    El color comunica el estado sin necesidad de leer el número: si el stock
-   está por debajo del umbral mínimo configurado, se marca en advertencia.
-   Esto refuerza visualmente el RF-03 (control por falta de stock). */
+   está por debajo del umbral mínimo configurado, se marca en advertencia, y
+   si no hay stock, como agotado. */
 .stock {
     font-variant-numeric: tabular-nums;
 }
@@ -652,8 +692,7 @@
 /* ---------------------------------------------------------------------------
    ESTADO VACÍO
 
-   Se muestra cuando ningún producto coincide con los filtros aplicados,
-   condición prevista en la excepción del CU-07.
+   Se muestra cuando ningún producto coincide con los filtros aplicados.
    --------------------------------------------------------------------------- */
 .estado-vacio {
     text-align: center;
@@ -842,8 +881,8 @@
 }
 
 /* El valor NO es un campo de texto: es un <span> de solo lectura. Los datos
-   solo pueden modificarse desde la pantalla de edición del producto (CU-02 /
-   CU-05), que valida los cambios y los registra en el log de auditoría.
+   solo pueden modificarse desde la pantalla de edición del producto, que
+   valida los cambios y los registra en el log de auditoría.
    Mostrarlos en un <input> sugeriría que se pueden editar acá mismo.
 
    El estilo evita deliberadamente el aspecto de campo: sin borde envolvente ni
@@ -1006,7 +1045,7 @@
 
 
 /* ---------------------------------------------------------------------------
-   RESPONSIVE (RNF-08)
+   RESPONSIVE
    --------------------------------------------------------------------------- */
 @media (max-width: 1100px) {
     .filtros-derecha {

@@ -1,11 +1,18 @@
 {% comment %}
-  DETALLE DE VENTA - Gestion Gama
+  DETALLE DE VENTA - Gestion Gama (CU-38)
   ----------------------------------------------------------------------------
   Muestra los datos de la venta junto a la lista de productos que la componen.
 
   Los dos paneles van unidos y no separados: forman una sola unidad de lectura,
   donde la columna izquierda da el contexto -quien, cuando, como pago- y la
   derecha el desglose de que se llevo.
+
+  LOS DATOS SON LOS DEL MOMENTO DE LA VENTA
+
+  Cada renglon guarda el nombre, el codigo, el precio y el descuento tal como
+  estaban al vender. Por eso este modal no consulta los productos: si alguno
+  cambio de precio o se dio de baja, el comprobante debe seguir mostrando lo que
+  el cliente efectivamente pago.
 {% endcomment %}
 
 <div class="modal-fondo">
@@ -39,18 +46,20 @@
 
                 <div class="venta-campo">
                     <span class="etiqueta">Cajero</span>
-                    <span class="valor">{{ venta.cajero }}</span>
+                    <span class="valor">
+                        {{ venta.cajero.get_full_name|default:venta.cajero.email }}
+                    </span>
                 </div>
 
                 <div class="venta-campo">
                     <span class="etiqueta">Metodo de pago</span>
-                    <span class="valor">{{ venta.metodo_pago_display }}</span>
+                    <span class="valor">{{ venta.get_metodo_pago_display }}</span>
                 </div>
 
                 <div class="venta-campo">
                     <span class="etiqueta">Estado</span>
                     <span class="valor">
-                        {% if venta.estado == "anulada" %}
+                        {% if venta.esta_anulada %}
                             <span class="tag tag-anulada">Anulada</span>
                         {% else %}
                             <span class="tag tag-exitosa">Exitosa</span>
@@ -58,35 +67,32 @@
                     </span>
                 </div>
 
-                {% comment %}
-                  Los datos del comprador solo existen en las ventas con
-                  Mercado Pago, que los registra al procesar el pago (RF-11).
-                  En las de efectivo no hay nada que mostrar.
-                {% endcomment %}
-                {% if venta.cliente %}
                 <div class="venta-campo">
-                    <span class="etiqueta">Comprador</span>
-                    <span class="valor">{{ venta.cliente }}</span>
+                    <span class="etiqueta">Ganancias</span>
+                    <span class="valor numero valor-ganancia">
+                        $ {{ venta.ganancias|floatformat:"2g" }}
+                    </span>
                 </div>
 
                 <div class="venta-campo">
-                    <span class="etiqueta">DNI</span>
-                    <span class="valor numero">{{ venta.dni_cliente }}</span>
+                    <span class="etiqueta">Perdidas</span>
+                    <span class="valor numero valor-perdida">
+                        $ {{ venta.perdidas|floatformat:"2g" }}
+                    </span>
                 </div>
-                {% endif %}
 
                 <div class="venta-campo">
                     <span class="etiqueta">Notas de venta</span>
                     <span class="valor">
-                        {% if venta.notas_venta %}
-                            {{ venta.notas_venta }}
+                        {% if venta.comentarios %}
+                            {{ venta.comentarios }}
                         {% else %}
                             <span class="vacio">Sin notas</span>
                         {% endif %}
                     </span>
                 </div>
 
-                {% if venta.estado == "anulada" %}
+                {% if venta.esta_anulada %}
                 <div class="venta-campo">
                     <span class="etiqueta">Notas de anulacion</span>
                     <span class="valor">
@@ -117,22 +123,22 @@
                             </tr>
                         </thead>
                         <tbody>
-                            {% for item in venta.items %}
+                            {% for item in venta.items.all %}
                             <tr>
                                 <td class="col-nombre">{{ item.nombre }}</td>
                                 <td class="col-codigo">{{ item.codigo }}</td>
                                 <td class="num">{{ item.cantidad }}</td>
-                                <td class="num">$ {{ item.precio|floatformat:"0g" }}</td>
+                                <td class="num">$ {{ item.precio_unitario|floatformat:"2g" }}</td>
                                 <td class="num">
-                                    {% if item.descuento %}
+                                    {% if item.porcentaje_descuento %}
                                         <span class="valor-descuento">
-                                            &minus; $ {{ item.descuento|floatformat:"0g" }}
+                                            {{ item.porcentaje_descuento }}%
                                         </span>
                                     {% else %}
                                         <span class="vacio">&mdash;</span>
                                     {% endif %}
                                 </td>
-                                <td class="num">$ {{ item.total|floatformat:"0g" }}</td>
+                                <td class="num">$ {{ item.total|floatformat:"2g" }}</td>
                             </tr>
                             {% endfor %}
                         </tbody>
@@ -140,28 +146,29 @@
                 </div>
 
                 {% comment %}
-                  Resumen de totales. El subtotal y el descuento se calculan en
-                  la vista porque los templates de Django no pueden hacer
-                  aritmetica.
+                  Los totales salen de la venta y no se recalculan sumando los
+                  renglones: son los importes con los que efectivamente se cobro,
+                  y deben coincidir con la caja aunque los precios hayan cambiado
+                  desde entonces.
                 {% endcomment %}
                 <div class="venta-totales">
                     <div class="total-linea">
                         <span>Subtotal</span>
-                        <span class="numero">$ {{ subtotal|floatformat:"0g" }}</span>
+                        <span class="numero">$ {{ venta.subtotal|floatformat:"2g" }}</span>
                     </div>
 
-                    {% if descuento_total %}
+                    {% if venta.descuento_total %}
                     <div class="total-linea">
                         <span>Descuentos</span>
                         <span class="numero valor-descuento">
-                            &minus; $ {{ descuento_total|floatformat:"0g" }}
+                            &minus; $ {{ venta.descuento_total|floatformat:"2g" }}
                         </span>
                     </div>
                     {% endif %}
 
                     <div class="total-linea total-final">
                         <span>Precio total</span>
-                        <span class="numero">$ {{ venta.total|floatformat:"0g" }}</span>
+                        <span class="numero">$ {{ venta.total|floatformat:"2g" }}</span>
                     </div>
                 </div>
             </div>

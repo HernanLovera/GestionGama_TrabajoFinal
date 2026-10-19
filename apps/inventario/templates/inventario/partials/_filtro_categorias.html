@@ -1,0 +1,55 @@
+{% comment %}
+  FILTRO DE CATEGORIAS EN CASCADA - Gestion Gama
+  ----------------------------------------------------------------------------
+  Tres desplegables: categoria (las categorias raiz), subcategoria y
+  subcategoria 2. Cada uno ofrece las subcategorias del elegido en el nivel
+  anterior; mientras no haya opciones, queda encogido y deshabilitado.
+
+  Vive en un fragmento propio porque, al filtrar sin recargar, el servidor lo
+  devuelve actualizado junto con la tabla: las opciones de un nivel dependen de
+  lo elegido en el anterior. En esa respuesta llega con hx-swap-oob, que le
+  indica a HTMX que reemplace este bloque (por su id) ademas de la tabla.
+
+  Los desplegables pertenecen al formulario de filtros (atributo form), asi que
+  se envian con el resto de los filtros aunque el bloque se reemplace.
+{% endcomment %}
+
+<div class="filtro-categorias" id="filtro-categorias"{% if oob %} hx-swap-oob="true"{% endif %}>
+
+    <div class="campo-filtro">
+        <label for="f-categoria">Categoria</label>
+        <select id="f-categoria" name="categoria" form="form-filtros">
+            <option value="">Todas</option>
+            {% for c in categorias %}
+                <option value="{{ c.pk }}" {% if categoria_elegida == c %}selected{% endif %}>{{ c.nombre }}</option>
+            {% endfor %}
+        </select>
+    </div>
+
+    <div class="campo-filtro{% if not subcategorias %} encogido{% endif %}">
+        <label for="f-subcategoria">Subcategoria</label>
+        <select id="f-subcategoria" name="subcategoria" form="form-filtros"
+                {% if not subcategorias %}disabled{% endif %}>
+            {% if subcategorias %}
+                <option value="">Todas</option>
+                {% for s in subcategorias %}
+                    <option value="{{ s.pk }}" {% if subcategoria_elegida == s %}selected{% endif %}>{{ s.nombre }}</option>
+                {% endfor %}
+            {% endif %}
+        </select>
+    </div>
+
+    <div class="campo-filtro{% if not subcategorias_2 %} encogido{% endif %}">
+        <label for="f-subcategoria-2">Subcategoria 2</label>
+        <select id="f-subcategoria-2" name="subcategoria_2" form="form-filtros"
+                {% if not subcategorias_2 %}disabled{% endif %}>
+            {% if subcategorias_2 %}
+                <option value="">Todas</option>
+                {% for s in subcategorias_2 %}
+                    <option value="{{ s.pk }}" {% if subcategoria_2_elegida == s %}selected{% endif %}>{{ s.nombre }}</option>
+                {% endfor %}
+            {% endif %}
+        </select>
+    </div>
+
+</div>

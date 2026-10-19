@@ -1,5 +1,5 @@
 {% comment %}
-  TABLA DE VENTAS - Gestion Gama
+  TABLA DE VENTAS - Gestion Gama (CU-38)
   ----------------------------------------------------------------------------
   Fragmento reutilizable con el listado y su paginacion.
 
@@ -45,9 +45,9 @@
                     {# El formato corto evita que la columna se ensanche de mas #}
                     <td>{{ venta.fecha|date:"d/m/Y H:i" }}</td>
 
-                    <td>{{ venta.cajero }}</td>
+                    <td>{{ venta.cajero.get_full_name|default:venta.cajero.email }}</td>
 
-                    <td class="num">$ {{ venta.total|floatformat:"0g" }}</td>
+                    <td class="num">$ {{ venta.total|floatformat:"2g" }}</td>
 
                     {% comment %}
                       El estado se muestra con la misma etiqueta de color que el
@@ -55,7 +55,7 @@
                       se lean con el mismo vocabulario visual.
                     {% endcomment %}
                     <td>
-                        {% if venta.estado == "anulada" %}
+                        {% if venta.esta_anulada %}
                             <span class="tag tag-anulada">Anulada</span>
                         {% else %}
                             <span class="tag tag-exitosa">Exitosa</span>
@@ -63,10 +63,9 @@
                     </td>
 
                     {% comment %}
-                      Boton que abre el detalle completo de la venta con su lista
-                      de productos. Va en su propia columna y no entre las
-                      acciones porque no modifica nada: solo muestra
-                      informacion.
+                      Abre el detalle completo con la lista de productos. Va en
+                      su propia columna y no entre las acciones porque no
+                      modifica nada: solo muestra informacion.
                     {% endcomment %}
                     <td class="centro">
                         <button type="button" class="btn-lista-productos"
@@ -84,7 +83,7 @@
                                 <line x1="3" y1="12" x2="3.01" y2="12"></line>
                                 <line x1="3" y1="18" x2="3.01" y2="18"></line>
                             </svg>
-                            <span>Ver</span>
+                            <span>Ver ({{ venta.cantidad_items }})</span>
                         </button>
                     </td>
 
@@ -97,7 +96,7 @@
                     {% endcomment %}
                     <td class="acciones">
                         <button type="button" class="btn-icono anular"
-                                {% if venta.estado == "anulada" %}disabled{% endif %}
+                                {% if venta.esta_anulada %}disabled{% endif %}
                                 aria-label="Anular la venta {{ venta.codigo }}">
                             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
                                  stroke-width="2.2" aria-hidden="true">
@@ -120,27 +119,27 @@
                             <div class="detalle-campo">
                                 <span class="etiqueta">Ganancias</span>
                                 <span class="valor numero valor-ganancia">
-                                    $ {{ venta.ganancias|floatformat:"0g" }}
+                                    $ {{ venta.ganancias|floatformat:"2g" }}
                                 </span>
                             </div>
 
                             <div class="detalle-campo">
                                 <span class="etiqueta">Perdidas</span>
                                 <span class="valor numero valor-perdida">
-                                    $ {{ venta.perdidas|floatformat:"0g" }}
+                                    $ {{ venta.perdidas|floatformat:"2g" }}
                                 </span>
                             </div>
 
                             <div class="detalle-campo">
                                 <span class="etiqueta">Metodo de pago</span>
-                                <span class="valor">{{ venta.metodo_pago_display }}</span>
+                                <span class="valor">{{ venta.get_metodo_pago_display }}</span>
                             </div>
 
                             <div class="detalle-campo detalle-notas">
                                 <span class="etiqueta">Notas de venta</span>
                                 <span class="valor">
-                                    {% if venta.notas_venta %}
-                                        {{ venta.notas_venta }}
+                                    {% if venta.comentarios %}
+                                        {{ venta.comentarios }}
                                     {% else %}
                                         <span class="vacio">Sin notas</span>
                                     {% endif %}

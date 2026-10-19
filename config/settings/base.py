@@ -10,8 +10,10 @@ For the full list of settings and their values, see
 https://docs.djangoproject.com/en/6.1/ref/settings/
 """
 
+import os
 from pathlib import Path
 
+from celery.schedules import crontab  # noqa: E402
 from decouple import config
 
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
@@ -40,10 +42,13 @@ INSTALLED_APPS = [
     "django.contrib.messages",
     "django.contrib.staticfiles",
     "django_htmx",
+    "django_celery_beat",
     "apps.usuarios",
     "apps.inventario",
-    "apps.ventas",
+    # "apps.ventas",
     "apps.descuentos",
+    "apps.pedidos",
+    "apps.proveedores",
 ]
 
 AUTH_USER_MODEL = "usuarios.Usuario"
@@ -151,3 +156,87 @@ LOGIN_URL = "usuarios:login"
 # Por ahora apunta al propio login porque la pantalla principal no existe;
 # se actualiza en el Paso 3.
 LOGIN_REDIRECT_URL = "inventario:inventario"
+
+# ============================================================================
+# CELERY
+# ============================================================================
+#
+# Redis actúa como intermediario entre Django y el worker: Django deposita las
+# tareas ahí y el worker las retira para ejecutarlas.
+#
+# La URL sale de una variable de entorno para que producción pueda apuntar a
+# otro servidor sin tocar el código. El valor por defecto corresponde a un Redis
+# local en su puerto habitual.
+CELERY_BROKER_URL = os.environ.get("REDIS_URL", "redis://localhost:6379/0")
+
+# Los resultados se guardan en la misma instancia de Redis pero en otra base de
+# datos —el /1 del final—, para que no se mezclen con la cola de tareas
+# pendientes y sea posible vaciar una sin afectar la otra.
+CELERY_RESULT_BACKEND = os.environ.get("REDIS_URL_RESULTADOS", "redis://localhost:6379/1")
+
+# Formato de serialización. JSON en lugar del pickle que Celery usaba por
+# defecto en versiones antiguas: pickle puede ejecutar código arbitrario al
+# deserializar, lo que convierte a cualquiera con acceso a Redis en alguien con
+# acceso al servidor.
+CELERY_ACCEPT_CONTENT = ["json"]
+CELERY_TASK_SERIALIZER = "json"
+CELERY_RESULT_SERIALIZER = "json"
+
+# Zona horaria de las tareas programadas. Debe coincidir con la de Django o las
+# tareas diarias correrían a una hora distinta de la esperada.
+CELERY_TIMEZONE = TIME_ZONE
+CELERY_ENABLE_UTC = True
+
+# Tiempo que se conservan los resultados antes de descartarse. Un día alcanza
+# para consultar cómo terminó una tarea reciente sin que Redis acumule
+# resultados viejos indefinidamente.
+CELERY_RESULT_EXPIRES = 60 * 60 * 24
+
+# Límite de duración de una tarea. Si algo se cuelga —una consulta que no
+# termina, una conexión que no responde— el worker la corta en lugar de quedar
+# ocupado para siempre.
+#
+# El límite blando llega primero y permite que la tarea capture la excepción y
+# haga limpieza; el duro la termina sin contemplaciones.
+CELERY_TASK_SOFT_TIME_LIMIT = 60 * 10
+CELERY_TASK_TIME_LIMIT = 60 * 15
+
+# Confirmación tardía: el worker avisa que terminó la tarea recién cuando
+# efectivamente terminó, y no al recibirla.
+#
+# Importa para el recálculo de precios (CU-09): si el worker se cae a mitad del
+# proceso, la tarea vuelve a la cola y otro la retoma, en lugar de darse por
+# hecha sin haberse completado.
+CELERY_TASK_ACKS_LATE = True
+
+# Cuántas tareas retira el worker por vez. Con el valor por defecto toma varias
+# de golpe, lo que conviene para tareas cortas y perjudica a las largas: una
+# tarea rápida quedaría esperando detrás de un recálculo de diez minutos.
+CELERY_WORKER_PREFETCH_MULTIPLIER = 1
+
+
+# ============================================================================
+# TAREAS PROGRAMADAS
+# ============================================================================
+#
+# celery beat es el proceso que dispara estas tareas en el momento indicado.
+# Debe estar corriendo además del worker: beat las programa, el worker las
+# ejecuta.
+
+
+CELERY_BEAT_SCHEDULE = {
+    "limpiar-lotes-vencidos": {
+        "task": "apps.descuentos.tasks.limpiar_lotes_vencidos",
+        # A las tres de la mañana, cuando el negocio está cerrado: eliminar
+        # lotes mientras alguien registra una venta podría dejar la pantalla
+        # mostrando datos que acaban de dejar de existir.
+        "schedule": crontab(hour=3, minute=0),
+    },
+}
+
+CACHES = {
+    "default": {
+        "BACKEND": "django.core.cache.backends.redis.RedisCache",
+        "LOCATION": os.environ.get("REDIS_URL_CACHE", "redis://localhost:6379/2"),
+    }
+}

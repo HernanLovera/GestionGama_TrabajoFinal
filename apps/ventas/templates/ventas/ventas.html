@@ -50,7 +50,11 @@
 
         <div class="acciones-grupo">
             {# CU-36 - Registrar venta. Pendiente de implementacion. #}
-            <button type="button" class="btn btn-primario">
+            <button type="button" class="btn btn-primario"
+                    hx-get="{% url 'ventas:registrar_venta' %}"
+                    hx-target="#modal-contenedor"
+                    hx-swap="innerHTML"
+                    data-sin-carga>
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
                      stroke-width="2" aria-hidden="true">
                     <line x1="12" y1="5" x2="12" y2="19"></line>
@@ -143,22 +147,26 @@
                 <div class="campo-filtro">
                     <label for="f-cajero">Cajero</label>
                     {% comment %}
-                      Los cajeros salen de los usuarios activos del sistema: son
-                      quienes pueden registrar una venta.
+                      Los cajeros son los usuarios que efectivamente registraron
+                      alguna venta, no todos los del sistema: ofrecer en el
+                      filtro a alguien que nunca vendió daría siempre cero
+                      resultados.
 
-                      Se filtra por el nombre visible y no por el ID porque los
-                      datos son de ejemplo. Al implementar el modelo Venta, el
-                      value pasara a ser la clave primaria del usuario.
+                      El value es el ID y no el nombre: renombrar a un usuario no
+                      debería romper un filtro guardado, y dos personas con el
+                      mismo nombre serían indistinguibles.
+
+                      La comparación usa stringformat porque el ID viene del
+                      modelo como número y el filtro guardado como texto: sin
+                      convertirlo, la opción seleccionada nunca coincidiría.
                     {% endcomment %}
                     <select id="f-cajero" name="cajero">
                         <option value="">Todos</option>
                         {% for cajero in cajeros %}
-                            {% with nombre=cajero.get_full_name|default:cajero.email %}
-                            <option value="{{ nombre }}"
-                                    {% if filtros.cajero == nombre %}selected{% endif %}>
-                                {{ nombre }}
+                            <option value="{{ cajero.pk }}"
+                                    {% if filtros.cajero == cajero.pk|stringformat:"s" %}selected{% endif %}>
+                                {{ cajero.get_full_name|default:cajero.email }}
                             </option>
-                            {% endwith %}
                         {% endfor %}
                     </select>
                 </div>

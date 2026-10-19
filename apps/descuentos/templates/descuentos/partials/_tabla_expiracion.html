@@ -42,7 +42,7 @@
                 <tr>
                     <td class="col-nombre-desc">{{ descuento.nombre }}</td>
 
-                    <td class="num porcentaje">{{ descuento.porcentaje }}%</td>
+                    <td class="num porcentaje">{{ descuento.porcentaje_desc }}%</td>
 
                     {% comment %}
                       El numero va destacado y la unidad atenuada: asi la
@@ -82,7 +82,7 @@
                       derivado a granel son registros separados.
                     {% endcomment %}
                     <td>
-                        {% if descuento.tipo_producto == "empaquetado" %}
+                        {% if descuento.producto.tipo_producto == "empaquetado" %}
                             <span class="tag tag-empaquetado">Empaquetado</span>
                         {% else %}
                             <span class="tag tag-fraccionado">Fraccionado</span>

@@ -11,39 +11,6 @@ urlpatterns = [
     # "pestana". Así el estado queda en la URL y el usuario puede guardarla o
     # compartirla, sin necesidad de dos vistas que harían lo mismo.
     path("", views.descuentos, name="descuentos"),
-    path("agregar/", views.agregar_descuento, name="agregar_descuento"),
-    path("agregar/buscar/", views.buscar_producto_descuento, name="buscar_producto_descuento"),
-    path("agregar/confirmar/", views.confirmar_descuento, name="confirmar_descuento"),
-    path("agregar/volver/", views.volver_descuento, name="volver_descuento"),
-    path("agregar/aplicar/", views.aplicar_descuento, name="aplicar_descuento"),
-    path("<int:pk>/editar/", views.editar_descuento, name="editar_descuento"),
-    path(
-        "<int:pk>/editar/confirmar/",
-        views.confirmar_editar_descuento,
-        name="confirmar_editar_descuento",
-    ),
-    path("<int:pk>/editar/volver/", views.volver_editar_descuento, name="volver_editar_descuento"),
-    path(
-        "<int:pk>/editar/aplicar/", views.aplicar_editar_descuento, name="aplicar_editar_descuento"
-    ),
-    path("<int:pk>/eliminar/", views.eliminar_descuento, name="eliminar_descuento"),
-    path(
-        "<int:pk>/eliminar/aplicar/",
-        views.aplicar_eliminar_descuento,
-        name="aplicar_eliminar_descuento",
-    ),
-    path(
-        "<int:pk>/activar/",
-        views.cambiar_estado_descuento,
-        {"activar": True},
-        name="activar_descuento",
-    ),
-    path(
-        "<int:pk>/desactivar/",
-        views.cambiar_estado_descuento,
-        {"activar": False},
-        name="desactivar_descuento",
-    ),
     path("plazo/<int:pk>/productos/", views.productos_plazo, name="productos_plazo"),
     path("plazo/agregar/", views.agregar_plazo, name="agregar_plazo"),
     path("plazo/agregar/confirmar/", views.confirmar_plazo, name="confirmar_plazo"),

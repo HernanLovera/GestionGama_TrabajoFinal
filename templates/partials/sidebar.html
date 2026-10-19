@@ -1,3 +1,4 @@
+{% load permisos %}
 {% comment %}
   SIDEBAR GLOBAL - Gestion Gama
   ----------------------------------------------------------------------------
@@ -5,12 +6,13 @@
   gestion. Se incluye desde base.html mediante el bloque "sidebar", que cada
   pantalla activa segun lo necesite.
 
-  VISIBILIDAD POR ROL
-  Las opciones exclusivas del gerente se filtran con user.rol, de modo que las
-  restricciones del RF-19 se reflejan en la interfaz. Importante: esto oculta
-  los enlaces, NO protege las vistas. Cada vista debe validar los permisos del
-  lado del servidor de todas formas, porque un empleado podria escribir la URL
-  a mano.
+  VISIBILIDAD SEGUN EL USUARIO
+  El boton de cada pantalla se muestra solo si el usuario tiene el permiso de
+  verla (filtro tiene_permiso, de usuarios/templatetags/permisos.py). Las
+  pantallas que todavia no tienen su permiso se muestran segun user.rol.
+  Importante: esto oculta los enlaces, NO protege las vistas. Cada vista
+  controla el permiso del lado del servidor de todas formas, porque un usuario
+  podria escribir la direccion a mano.
 
   ITEM ACTIVO
   Se resuelve comparando request.resolver_match.app_name con el nombre de la
@@ -59,13 +61,19 @@
         {% comment %}
           GRUPO 1 - OPERACION DIARIA
           Pantallas que el empleado usa de forma habitual durante la jornada.
-          Accesibles para ambos roles segun el RF-19.
+          Las usan el gerente y el empleado.
 
           El atributo data-etiqueta alimenta el tooltip que aparece cuando la
           sidebar esta colapsada (ver sidebar.css).
         {% endcomment %}
         <span class="sidebar-grupo">Operacion</span>
 
+        {% comment %}
+          El boton de cada pantalla solo se muestra si el rol del usuario tiene
+          el permiso de verla. La pantalla controla el permiso por su cuenta:
+          ocultar el boton no impide escribir la direccion a mano.
+        {% endcomment %}
+        {% if user|tiene_permiso:"inventario.ver_inventario" %}
         <a href="{% url 'inventario:inventario' %}" data-sin-carga
            class="sidebar-item {% if request.resolver_match.app_name == 'inventario' %}activo{% endif %}"
            data-etiqueta="Inventario">
@@ -77,7 +85,8 @@
             </span>
             <span class="etiqueta">Inventario</span>
         </a>
-
+        {% endif %}
+        {% comment %}
         <a href="{% url 'ventas:ventas' %}" class="sidebar-item {% if request.resolver_match.app_name == 'ventas' %}activo{% endif %}" data-etiqueta="Ventas" data-sin-carga>
             <span class="icono-caja">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
@@ -89,6 +98,7 @@
             </span>
             <span class="etiqueta">Ventas</span>
         </a>
+        {% endcomment %}
 
         <a href="#" class="sidebar-item" data-etiqueta="Pedidos">
             <span class="icono-caja">
@@ -114,6 +124,7 @@
             <span class="etiqueta">Clientes</span>
         </a>
 
+        
         <a href="{% url 'descuentos:descuentos' %}" class="sidebar-item {% if request.resolver_match.app_name == 'descuentos' %}activo{% endif %}" data-etiqueta="Descuentos" data-sin-carga>
             <span class="icono-caja">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
@@ -125,11 +136,12 @@
             </span>
             <span class="etiqueta">Descuentos</span>
         </a>
+        
 
         {% comment %}
           GRUPO 2 - ADMINISTRACION
-          Pantallas restringidas al rol Gerente segun el RF-19. El empleado no
-          debe ver siquiera los enlaces.
+          Pantallas restringidas al rol Gerente. El empleado no debe ver
+          siquiera los enlaces.
         {% endcomment %}
         {% if user.rol == "gerente" %}
 
@@ -206,7 +218,7 @@
         </div>
 
         {% comment %}
-          Cambio de tema (RNF-10).
+          Cambio de tema.
 
           El boton aplica el cambio de inmediato en la interfaz y, en paralelo,
           lo persiste en el perfil del usuario mediante una peticion al servidor
@@ -221,7 +233,7 @@
         </button>
 
         {% comment %}
-          Cierre de sesion (CU-25).
+          Cierre de sesion.
 
           Es un formulario POST y no un enlace: si el cierre de sesion
           respondiera a un GET, bastaria con que una pagina externa incluyera

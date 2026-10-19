@@ -1,540 +1,619 @@
-"""
-Formularios del módulo de Inventario — Gestión Gama.
-"""
-
 import re  # noqa
-from django.db import transaction
 from django import forms  # noqa
 from .models import (
-    CategoriaProducto,
+    Categoria,
+    Modelo,
+    Marca,
+    Tamano,
+    Producto,
     ProductoEmpaquetado,
-    ProductoFraccionado,
     FormulaCalculo,
+    PRECIO_VENTA_MAXIMO,
 )  # noqa
 
-PATRON_CATEGORIA = re.compile(r"^[A-Za-zÁÉÍÓÚáéíóúÑñÜü0-9 ]+$")
 
-
-class FormulaForm(forms.ModelForm):
+class FormulaForm(forms.Form):
     """
-    Formulario de modificación de la fórmula de cálculo (CU-09).
+    Formulario para modificar la fórmula de cálculo de los precios de venta.
 
-    Valida únicamente los porcentajes. La confirmación por contraseña se maneja
-    aparte, en ConfirmacionForm: son dos pasos distintos del flujo y mezclarlos
-    obligaría a arrastrar la contraseña por una pantalla donde todavía no hace
-    falta.
+    Trae los parámetros vigentes y valida que estén completos y sean números
+    enteros, el IVA entre 1 y 99 y la ganancia de 1 o más; al aplicar, el
+    modelo los vuelve a controlar.
     """
 
-    class Meta:
-        model = FormulaCalculo
-        fields = ["iva", "ganancia"]
-        error_messages = {
-            "iva": {
-                "required": "Ingrese el porcentaje de IVA.",
-                "invalid": "El IVA debe ser un número.",
-            },
-            "ganancia": {
-                "required": "Ingrese el porcentaje de ganancia.",
-                "invalid": "La ganancia debe ser un número.",
-            },
-        }
+    iva = forms.IntegerField(
+        min_value=1,
+        max_value=99,
+        error_messages={
+            "required": "Todos los parámetros son obligatorios.",
+            "invalid": "Los parámetros deben ser números enteros.",
+            "min_value": "El IVA debe estar entre 1 y 99.",
+            "max_value": "El IVA debe estar entre 1 y 99.",
+        },
+    )
+    ganancia = forms.IntegerField(
+        min_value=1,
+        error_messages={
+            "required": "Todos los parámetros son obligatorios.",
+            "invalid": "Los parámetros deben ser números enteros.",
+            "min_value": "La ganancia debe ser mayor o igual a 1.",
+        },
+    )
 
-    def clean_iva(self):
-        """Rechaza porcentajes negativos: no existe un IVA por debajo de cero."""
-        iva = self.cleaned_data["iva"]
-        if iva < 0:
-            raise forms.ValidationError("El IVA no puede ser negativo.")
-        return iva
-
-    def clean_ganancia(self):
-        """
-        Rechaza ganancias negativas.
-
-        Una ganancia negativa haría que el sistema vendiera por debajo del costo
-        en todo el inventario a la vez, que es exactamente el escenario que el
-        R-07 del análisis de riesgos identifica como crítico.
-        """
-        ganancia = self.cleaned_data["ganancia"]
-        if ganancia < 0:
-            raise forms.ValidationError("La ganancia no puede ser negativa.")
-        return ganancia
+    def __init__(self, *args, formula, **kwargs):
+        """Si no se indican otros valores, el formulario muestra los parámetros vigentes."""
+        kwargs.setdefault("initial", {"iva": formula.iva, "ganancia": formula.ganancia})
+        super().__init__(*args, **kwargs)
 
 
-class ConfirmacionForm(forms.Form):
+class ConfirmacionContrasenaForm(forms.Form):
     """
-    Confirmación por contraseña del usuario en sesión (CU-09).
-
-    Se exige la contraseña porque modificar la fórmula desencadena una
-    actualización masiva e irreversible de todos los precios del sistema. Es la
-    misma precaución que el R-07 del análisis de riesgos plantea para evitar que
-    un error de tipeo o un equipo desatendido alteren el inventario completo.
+    Le pide al usuario que vuelva a escribir su contraseña antes de
+    confirmar una acción sensible, como modificar la fórmula de precios.
     """
 
     password = forms.CharField(
         label="Confirmar contraseña",
         widget=forms.PasswordInput,
-        error_messages={"required": "Ingrese su contraseña para confirmar."},
+        error_messages={"required": "La contraseña es obligatoria."},
     )
 
     def __init__(self, *args, usuario=None, **kwargs):
         """
-        Recibe el usuario en sesión para poder verificar su contraseña.
-
-        Se pasa por parámetro y no se toma de request dentro del formulario,
-        para que el formulario no dependa del ciclo de petición y pueda
-        probarse de forma aislada.
+        Guarda qué usuario está haciendo la operación, para poder
+        comprobar después que la contraseña que escribió es la suya.
         """
+
         self.usuario = usuario
         super().__init__(*args, **kwargs)
 
     def clean_password(self):
         """
-        Verifica la contraseña contra el hash almacenado del usuario.
+        Comprueba que la contraseña ingresada sea realmente la del usuario.
 
-        check_password() compara el valor ingresado con el hash guardado; nunca
-        se descifra la contraseña original (RNF-11).
+        Para eso se usa check_password(), que compara lo escrito contra el
+        hash guardado en la base; la contraseña original nunca se
+        desencripta ni queda expuesta en ningún momento.
         """
         password = self.cleaned_data["password"]
 
         if self.usuario is None or not self.usuario.check_password(password):
-            raise forms.ValidationError("La contraseña ingresada es incorrecta.")
+            raise forms.ValidationError("La contraseña es incorrecta.")
 
         return password
 
 
-class CategoriaForm(forms.ModelForm):
+class ClasificacionForm(forms.ModelForm):
     """
-    Alta de una categoría de producto.
+    Formulario base para dar de alta una clasificación de producto.
 
-    Valida que el nombre contenga solo letras, números y espacios: los símbolos
-    no aportan nada a un nombre de categoría y complican después las búsquedas
-    y los filtros del inventario.
+    Las cuatro clasificaciones —categoría, marca, modelo y tamaño—
+    funcionan todas igual, así que en vez de repetir la misma lógica cuatro
+    veces, cada una hereda de este formulario.
+
+    El formulario solo recibe y convierte los datos. Las reglas del nombre
+    (no vacío, hasta 30 caracteres, sin repetir entre las activas) las valida
+    el modelo, para que estén escritas en un solo lugar.
     """
 
     class Meta:
-        model = CategoriaProducto
         fields = ["nombre"]
+
+
+class CategoriaForm(ClasificacionForm):
+    """
+    Formulario para dar de alta una categoría de producto.
+
+    Además del nombre, permite elegir una categoría padre: si se elige, la
+    nueva queda como su subcategoría; si no, es una categoría raíz.
+    """
+
+    class Meta(ClasificacionForm.Meta):
+        model = Categoria
+        fields = ["nombre", "padre"]
+        labels = {"padre": "Categoría padre"}
         error_messages = {
             "nombre": {
                 "required": "Ingrese el nombre de la categoría.",
-                "unique": "Ya existe una categoría con ese nombre.",
-                "max_length": "El nombre no puede superar los 60 caracteres.",
+                "max_length": "El nombre no puede superar los 30 caracteres.",
+            },
+            "padre": {"invalid_choice": "La categoría seleccionada no existe."},
+        }
+
+    def __init__(self, *args, **kwargs):
+        """
+        Solo se ofrecen como padre las categorías activas.
+
+        Si de todos modos llega una que no está entre las opciones (por
+        ejemplo, porque otro usuario la dio de baja mientras se completaba el
+        formulario), Django la rechaza con el mensaje de "no existe".
+        """
+        super().__init__(*args, **kwargs)
+        self.fields["padre"].queryset = Categoria.objects.filter(baja=False)
+        # Sin padre, la nueva es una categoría raíz.
+        self.fields["padre"].empty_label = "Ninguna (categoría raíz)"
+
+
+class MarcaForm(ClasificacionForm):
+    """Formulario para dar de alta una marca de producto."""
+
+    class Meta(ClasificacionForm.Meta):
+        model = Marca
+        error_messages = {
+            "nombre": {
+                "required": "Ingrese el nombre de la marca.",
+                "max_length": "El nombre no puede superar los 30 caracteres.",
             }
         }
 
-    def clean_nombre(self):
-        """
-        Normaliza y valida el nombre.
 
-        Se recortan los espacios de los extremos y se colapsan los internos
-        repetidos, de modo que "Pinturas  " y "Pinturas" no puedan coexistir
-        como categorías distintas. La comprobación de unicidad del modelo se
-        aplica sobre el valor ya normalizado.
-        """
-        nombre = self.cleaned_data["nombre"].strip()
+class ModeloForm(ClasificacionForm):
+    """Formulario para dar de alta un modelo de producto."""
 
-        # Colapsa dos o más espacios seguidos en uno solo.
-        nombre = re.sub(r"\s+", " ", nombre)
+    class Meta(ClasificacionForm.Meta):
+        model = Modelo
+        error_messages = {
+            "nombre": {
+                "required": "Ingrese el nombre del modelo.",
+                "max_length": "El nombre no puede superar los 30 caracteres.",
+            }
+        }
 
-        if not nombre:
-            raise forms.ValidationError("Ingrese el nombre de la categoría.")
 
-        if not PATRON_CATEGORIA.match(nombre):
-            raise forms.ValidationError("El nombre solo puede contener letras, números y espacios.")
+class TamanoForm(ClasificacionForm):
+    """Formulario para dar de alta un tamaño de producto."""
 
-        # La unicidad se verifica sin distinguir mayúsculas: "Pinturas" y
-        # "pinturas" son la misma categoría para quien usa el sistema, aunque
-        # para la base de datos sean cadenas distintas.
-        if CategoriaProducto.objects.filter(nombre__iexact=nombre).exists():
-            raise forms.ValidationError("Ya existe una categoría con ese nombre.")
-
-        return nombre
+    class Meta(ClasificacionForm.Meta):
+        model = Tamano
+        error_messages = {
+            "nombre": {
+                "required": "Ingrese la denominación del tamaño.",
+                "max_length": "La denominación no puede superar los 30 caracteres.",
+            }
+        }
 
 
 class UmbralForm(forms.Form):
     """
-    Modificación del umbral mínimo de un producto (RF-03).
+    Formulario para modificar el umbral mínimo de un producto empaquetado (el
+    fraccionado no tiene umbral).
 
-    Es un Form y no un ModelForm porque debe servir para los dos modelos: el
-    umbral es un entero en el empaquetado y un decimal en el fraccionado, ya
-    que este último puede venderse por peso y quedar en 5,5 kg.
-
-    Se acepta un decimal en ambos casos y la vista lo adapta al guardar: el
-    campo del empaquetado descarta la parte fraccionaria por ser entero.
+    Trae el umbral vigente y valida que esté completo y sea un número entero
+    mayor o igual a 0; al confirmar, el modelo lo vuelve a controlar al guardar.
     """
 
     umbral_minimo = forms.IntegerField(
-        label="Umbral mínimo",
         min_value=0,
         error_messages={
-            "required": "Ingrese el umbral mínimo.",
-            "invalid": "El umbral debe ser un número entero.",
-            "min_value": "El umbral no puede ser negativo.",
+            "required": "El umbral mínimo es obligatorio.",
+            "invalid": "El umbral mínimo debe ser un número entero.",
+            "min_value": "El umbral mínimo debe ser mayor o igual a 0.",
         },
     )
 
-
-class ProductoEmpaquetadoForm(forms.ModelForm):
-    """
-    Modificación de un producto empaquetado (CU-02).
-
-    No incluye el precio de venta ni el estado de stock: los calcula el sistema
-    al guardar, a partir del precio de compra y la fórmula vigente (CU-08).
-    Ofrecerlos como campos editables invitaría a cargar valores que el propio
-    save() sobreescribiría de inmediato.
-
-    Tampoco incluye el umbral mínimo, que tiene su propio flujo desde el
-    detalle de la fila.
-    """
-
-    class Meta:
-        model = ProductoEmpaquetado
-        fields = [
-            "nombre",
-            "marca",
-            "modelo",
-            "categoria",
-            "tamano",
-            "cantidad_stock",
-            "precio_compra",
-            "es_expirable",
-        ]
-        error_messages = {
-            "nombre": {"required": "Ingrese el nombre del producto."},
-            "cantidad_stock": {
-                "required": "Ingrese la cantidad en stock.",
-                "invalid": "El stock debe ser un número entero.",
-            },
-            "precio_compra": {"invalid": "El precio debe ser un número."},
-        }
-
-    def __init__(self, *args, **kwargs):
-        """
-        Ajusta el desplegable de categorías.
-
-        empty_label define el texto de la opción vacía; sin esto, Django muestra
-        un guion suelto que no explica qué significa.
-        """
+    def __init__(self, *args, producto, **kwargs):
+        """Si no se indica otro valor, el formulario muestra el umbral vigente."""
+        kwargs.setdefault("initial", {"umbral_minimo": producto.umbral_minimo})
         super().__init__(*args, **kwargs)
-        self.fields["categoria"].queryset = CategoriaProducto.objects.all()
-        self.fields["categoria"].empty_label = "Seleccionar..."
 
 
-class ProductoFraccionadoForm(forms.ModelForm):
+class ProductoEmpaquetadoForm(forms.Form):
     """
-    Modificación de un producto fraccionado (CU-05).
+    Formulario para modificar un producto empaquetado.
 
-    Solo permite editar el nombre y el stock. El resto de los atributos —marca,
-    modelo, categoría, tamaño y medición— se heredan del paquete de origen y no
-    pueden diferir: un tornillo suelto es el mismo producto que los de la caja.
+    Trae solo los datos que se pueden modificar, completos con la información
+    actual del producto. Todos son obligatorios, y el formulario valida cada
+    regla antes de pedir la confirmación; al confirmar, el modelo las vuelve a
+    controlar al guardar.
 
-    Tampoco se edita el precio: se deriva del precio del paquete dividido por su
-    contenido (RF-02).
+    No incluye el precio de venta ni el estado de stock (los calcula el
+    sistema) ni el umbral mínimo, que se modifica aparte.
     """
 
-    class Meta:
-        model = ProductoFraccionado
-        fields = ["nombre", "cantidad_stock"]
-        error_messages = {
-            "nombre": {"required": "Ingrese el nombre del producto."},
-            "cantidad_stock": {
-                "required": "Ingrese la cantidad en stock.",
-                "invalid": "El stock debe ser un número.",
+    nombre = forms.CharField(
+        max_length=89,
+        error_messages={
+            "required": "Ingrese el nombre del producto.",
+            "max_length": "El nombre no puede superar los 89 caracteres.",
+        },
+    )
+    marca = forms.ModelChoiceField(
+        queryset=Marca.objects.filter(baja=False),
+        empty_label="Seleccionar...",
+        error_messages={
+            "required": "Seleccione la marca.",
+            "invalid_choice": "La marca seleccionada no existe.",
+        },
+    )
+    modelo = forms.ModelChoiceField(
+        queryset=Modelo.objects.filter(baja=False),
+        empty_label="Seleccionar...",
+        error_messages={
+            "required": "Seleccione el modelo.",
+            "invalid_choice": "El modelo seleccionado no existe.",
+        },
+    )
+    categoria = forms.ModelChoiceField(
+        queryset=Categoria.objects.filter(baja=False),
+        empty_label="Seleccionar...",
+        error_messages={
+            "required": "Seleccione la categoría.",
+            "invalid_choice": "La categoría seleccionada no existe.",
+        },
+    )
+    tamano = forms.ModelChoiceField(
+        queryset=Tamano.objects.filter(baja=False),
+        empty_label="Seleccionar...",
+        error_messages={
+            "required": "Seleccione el tamaño.",
+            "invalid_choice": "El tamaño seleccionado no existe.",
+        },
+    )
+    cant_stock = forms.IntegerField(
+        min_value=0,
+        error_messages={
+            "required": "Ingrese la cantidad en stock.",
+            "invalid": "El stock debe ser un número entero.",
+            "min_value": "El stock no puede ser negativo.",
+        },
+    )
+    precio_compra = forms.DecimalField(
+        decimal_places=2,
+        error_messages={
+            "required": "Ingrese el precio de compra.",
+            "invalid": "El precio de compra debe ser un número.",
+            "max_decimal_places": "El precio de compra admite hasta dos decimales.",
+        },
+    )
+    cant_reposicion = forms.IntegerField(
+        min_value=1,
+        error_messages={
+            "required": "Ingrese la cantidad de reposición.",
+            "invalid": "La cantidad de reposición debe ser un número entero.",
+            "min_value": "La cantidad de reposición debe ser mayor a cero.",
+        },
+    )
+
+    def __init__(self, *args, producto, **kwargs):
+        """Si no se indican otros valores, el formulario muestra los datos actuales."""
+        kwargs.setdefault(
+            "initial",
+            {
+                "nombre": producto.nombre,
+                "marca": producto.marca_id,
+                "modelo": producto.modelo_id,
+                "categoria": producto.categoria_id,
+                "tamano": producto.tamano_id,
+                "cant_stock": int(producto.cant_stock),
+                "precio_compra": producto.precio_compra,
+                "cant_reposicion": producto.cant_reposicion,
             },
-        }
+        )
+        super().__init__(*args, **kwargs)
 
-    def clean_cantidad_stock(self):
+    def clean_precio_compra(self):
         """
-        Exige un stock entero en los productos que se cuentan por unidad.
-
-        La columna admite decimales porque los productos vendidos por peso
-        pueden quedar en 30,5 kg tras una venta de medio kilo. Pero medio
-        tornillo no existe: en los medidos por unidad, un valor fraccionario
-        sería un error de carga y no un dato real.
-
-        La medición se toma de la instancia y no del formulario porque no es un
-        campo editable: se hereda del paquete de origen.
+        Al modificar, el precio de compra puede ser 0 (y entonces el de venta
+        también lo es), pero no negativo. El precio de venta que resulta de la
+        fórmula vigente no puede superar el máximo que admite el sistema.
         """
-        stock = self.cleaned_data["cantidad_stock"]
-
-        es_por_peso = self.instance.medicion == ProductoFraccionado.Medicion.PESO
-
-        # El resto de la división por uno es la parte decimal: si no es cero,
-        # el valor tiene fracción.
-        if not es_por_peso and stock % 1 != 0:
+        precio = self.cleaned_data["precio_compra"]
+        if precio < 0:
+            raise forms.ValidationError("El precio de compra no puede ser negativo.")
+        if precio and FormulaCalculo.obtener_formula().aplicar(precio) > PRECIO_VENTA_MAXIMO:
             raise forms.ValidationError(
-                "Este producto se mide por unidades: el stock debe ser un " "número entero."
+                "Con ese precio de compra, el precio de venta supera el máximo permitido."
             )
+        return precio
 
+
+class ProductoFraccionadoForm(forms.Form):
+    """
+    Formulario para modificar un producto fraccionado: solo el nombre y el
+    stock, completos con su información actual. El resto de sus datos los
+    hereda de su paquete de origen.
+
+    El stock es entero si el producto se mide por unidades, y admite hasta dos
+    decimales (en kilos) si se mide por peso.
+    """
+
+    nombre = forms.CharField(
+        max_length=100,
+        error_messages={
+            "required": "Ingrese el nombre del producto.",
+            "max_length": "El nombre no puede superar los 100 caracteres.",
+        },
+    )
+    cant_stock = forms.DecimalField(
+        decimal_places=2,
+        error_messages={
+            "required": "Ingrese la cantidad en stock.",
+            "invalid": "El stock debe ser un número.",
+            "max_decimal_places": "El stock admite hasta dos decimales.",
+        },
+    )
+
+    def __init__(self, *args, producto, **kwargs):
+        """Si no se indican otros valores, el formulario muestra los datos actuales."""
+        self.producto = producto
+        kwargs.setdefault("initial", {"nombre": producto.nombre, "cant_stock": producto.cant_stock})
+        super().__init__(*args, **kwargs)
+
+    def clean_cant_stock(self):
+        stock = self.cleaned_data["cant_stock"]
+        if stock < 0:
+            raise forms.ValidationError("El stock no puede ser negativo.")
+        if not self.producto.admite_stock_decimal() and stock != stock.to_integral_value():
+            raise forms.ValidationError(
+                "Este producto se mide por unidades: el stock debe ser un número entero."
+            )
         return stock
 
 
-def _codigo_en_uso(codigo, excluir_pk=None):
+class ProductoEmpaquetadoAltaForm(forms.Form):
     """
-    Indica si un código ya pertenece a algún producto del sistema.
+    Formulario de alta de un producto empaquetado y, si es fraccionable, de su
+    fraccionado.
 
-    Se consulta contra ambos modelos: los códigos identifican productos en el
-    sistema entero, y un empaquetado no puede compartir código con un
-    fraccionado. Al escanear un código de barras, el sistema debe encontrar un
-    único producto.
-    """
-    empaquetados = ProductoEmpaquetado.objects.filter(codigo__iexact=codigo)
-    fraccionados = ProductoFraccionado.objects.filter(codigo__iexact=codigo)
+    Valida cada dato al presionar "Agregar", para que el usuario vea todos los
+    errores antes de la confirmación: datos obligatorios, tipo y rango de cada
+    uno, formato y unicidad de los códigos y el código del fraccionado. Al
+    confirmar, el modelo vuelve a controlar las mismas reglas al registrar.
 
-    if excluir_pk is not None:
-        empaquetados = empaquetados.exclude(pk=excluir_pk)
-
-    return empaquetados.exists() or fraccionados.exists()
-
-
-class ProductoEmpaquetadoAltaForm(forms.ModelForm):
-    """
-    Alta de un producto empaquetado y, si corresponde, de su fraccionado
-    derivado (CU-01, CU-04).
-
-    A diferencia del formulario de edición, incluye los campos que definen la
-    naturaleza del producto y no deberían cambiar después: el código, la forma
-    de medición, el contenido del paquete y si es fraccionable.
-
-    No incluye el precio de venta ni el estado de stock: los calcula el sistema
-    al guardar, a partir del precio de compra y la fórmula vigente (CU-08).
+    Los nombres de los campos son los de ProductoEmpaquetado.crear(), así que
+    los datos limpios se le pasan tal cual.
     """
 
-    # Campo que no pertenece al modelo: es el código del producto fraccionado
-    # que se creará junto con este paquete.
-    #
-    # Se pide acá y no en una pantalla aparte porque los dos productos nacen
-    # juntos: separarlos obligaría al usuario a completar dos formularios para
-    # dar de alta lo que conceptualmente es una sola mercadería.
-    codigo_fraccionado = forms.CharField(
-        label="Código fraccionado",
-        max_length=30,
+    nombre = forms.CharField(
+        max_length=89,
+        error_messages={
+            "required": "Ingrese el nombre del producto.",
+            "max_length": "El nombre no puede superar los 89 caracteres.",
+        },
+    )
+    cod_producto = forms.CharField(
+        max_length=20,
+        error_messages={
+            "required": "Ingrese el código del producto.",
+            "max_length": "El código no puede superar los 20 caracteres.",
+        },
+    )
+    marca = forms.ModelChoiceField(
+        queryset=Marca.objects.filter(baja=False),
+        empty_label="Seleccionar...",
+        error_messages={
+            "required": "Seleccione la marca.",
+            "invalid_choice": "La marca seleccionada no existe.",
+        },
+    )
+    modelo = forms.ModelChoiceField(
+        queryset=Modelo.objects.filter(baja=False),
+        empty_label="Seleccionar...",
+        error_messages={
+            "required": "Seleccione el modelo.",
+            "invalid_choice": "El modelo seleccionado no existe.",
+        },
+    )
+    categoria = forms.ModelChoiceField(
+        queryset=Categoria.objects.filter(baja=False),
+        empty_label="Seleccionar...",
+        error_messages={
+            "required": "Seleccione la categoría.",
+            "invalid_choice": "La categoría seleccionada no existe.",
+        },
+    )
+    tamano = forms.ModelChoiceField(
+        queryset=Tamano.objects.filter(baja=False),
+        empty_label="Seleccionar...",
+        error_messages={
+            "required": "Seleccione el tamaño.",
+            "invalid_choice": "El tamaño seleccionado no existe.",
+        },
+    )
+    tipo_medicion = forms.ChoiceField(
+        choices=ProductoEmpaquetado.TipoMedicion.choices,
+        error_messages={
+            "required": "Seleccione el tipo de medición.",
+            "invalid_choice": "El tipo de medición no es válido.",
+        },
+    )
+    # Contenido por paquete: mayor a cero, con hasta dos decimales si se mide
+    # por peso (que sea entero si se mide por unidades se revisa en clean()).
+    cant_paquete = forms.DecimalField(
+        decimal_places=2,
+        error_messages={
+            "required": "Ingrese el contenido por paquete.",
+            "invalid": "El contenido por paquete debe ser un número.",
+            "max_decimal_places": "El contenido por paquete admite hasta dos decimales.",
+        },
+    )
+    es_fraccionable = forms.BooleanField(required=False)
+    es_expirable = forms.BooleanField(required=False)
+
+    # Datos opcionales: si quedan vacíos, el modelo les da su valor por defecto.
+    precio_compra = forms.DecimalField(
         required=False,
-        error_messages={"max_length": "El código no puede superar los 30 caracteres."},
+        decimal_places=2,
+        error_messages={
+            "invalid": "El precio de compra debe ser un número.",
+            "max_decimal_places": "El precio de compra admite hasta dos decimales.",
+        },
+    )
+    cant_stock = forms.IntegerField(
+        required=False,
+        min_value=0,
+        error_messages={
+            "invalid": "El stock debe ser un número entero.",
+            "min_value": "El stock no puede ser negativo.",
+        },
+    )
+    umbral_minimo = forms.IntegerField(
+        required=False,
+        min_value=0,
+        error_messages={
+            "invalid": "El umbral mínimo debe ser un número entero.",
+            "min_value": "El umbral mínimo no puede ser negativo.",
+        },
+    )
+    cant_reposicion = forms.IntegerField(
+        required=False,
+        min_value=1,
+        error_messages={
+            "invalid": "La cantidad de reposición debe ser un número entero.",
+            "min_value": "La cantidad de reposición debe ser mayor a cero.",
+        },
     )
 
-    # Campos que el modelo permite vacíos pero que en el alta son obligatorios.
-    #
-    # La diferencia es deliberada: el modelo los deja opcionales porque un
-    # producto cargado desde un catálogo de proveedor (CU-11) puede llegar
-    # incompleto, pero una carga manual debe estar completa desde el inicio.
-    OBLIGATORIOS = (
-        "marca",
-        "modelo",
-        "categoria",
-        "tamano",
-        "precio_compra",
-        "medicion",
+    # Código del producto fraccionado que se crea junto con el paquete. Solo
+    # corresponde si el paquete es fraccionable.
+    cod_fraccionable = forms.CharField(
+        required=False,
+        max_length=20,
+        error_messages={"max_length": "El código no puede superar los 20 caracteres."},
     )
 
-    class Meta:
-        model = ProductoEmpaquetado
-        fields = [
-            "nombre",
-            "codigo",
-            "marca",
-            "modelo",
-            "categoria",
-            "tamano",
-            "cantidad_stock",
-            "precio_compra",
-            "medicion",
-            "cantidad_por_paquete",
-            "es_fraccionable",
-            "es_expirable",
-            "umbral_minimo",
-        ]
-        error_messages = {
-            "nombre": {"required": "Ingrese el nombre del producto."},
-            "codigo": {
-                "required": "Ingrese el código del producto.",
-                "unique": "Ya existe un producto con ese código.",
-            },
-            "cantidad_stock": {
-                "required": "Ingrese la cantidad en stock.",
-                "invalid": "El stock debe ser un número entero.",
-            },
-            "cantidad_por_paquete": {
-                "required": "Ingrese el contenido del paquete.",
-                "invalid": "El contenido debe ser un número.",
-            },
-            "umbral_minimo": {
-                "required": "Ingrese el umbral mínimo.",
-                "invalid": "El umbral debe ser un número entero.",
-            },
-        }
+    def clean_cod_producto(self):
+        """
+        El usuario puede escribir el código en minúsculas: se guarda en
+        mayúsculas. Solo admite letras y números, y no puede tenerlo otro
+        producto (empaquetado o fraccionado): en ese caso el error nombra a ese
+        producto y su modelo, para que el usuario sepa con cuál choca.
+        """
+        codigo = self.cleaned_data["cod_producto"].strip().upper()
+        if not re.fullmatch(r"[A-Z0-9]+", codigo):
+            raise forms.ValidationError(
+                "El código solo puede tener letras y números, sin espacios."
+            )
+        existente = Producto.objects.select_related("modelo").filter(cod_producto=codigo).first()
+        if existente:
+            raise forms.ValidationError(
+                f'El código ya lo tiene el producto "{existente.nombre}" '
+                f"(modelo {existente.modelo})."
+            )
+        return codigo
 
-    def __init__(self, *args, **kwargs):
-        """Ajusta el desplegable de categorías y marca los campos obligatorios."""
-        super().__init__(*args, **kwargs)
-
-        self.fields["categoria"].queryset = CategoriaProducto.objects.all()
-        self.fields["categoria"].empty_label = "Seleccionar..."
-
-        for campo in self.OBLIGATORIOS:
-            self.fields[campo].required = True
-
-    def clean_codigo(self):
-        """Normaliza el código del paquete y verifica que no esté en uso."""
-        codigo = self.cleaned_data["codigo"].strip().upper()
-
-        if _codigo_en_uso(codigo):
+    def clean_cod_fraccionable(self):
+        """
+        Ídem para el código del fraccionado: mayúsculas, solo letras y números,
+        y que no lo tenga otro producto. Vacío equivale a no cargarlo.
+        """
+        codigo = self.cleaned_data["cod_fraccionable"].strip().upper()
+        if not codigo:
+            return None
+        if not re.fullmatch(r"[A-Z0-9]+", codigo):
+            raise forms.ValidationError(
+                "El código solo puede tener letras y números, sin espacios."
+            )
+        if Producto.objects.filter(cod_producto=codigo).exists():
             raise forms.ValidationError("Ya existe un producto con ese código.")
-
         return codigo
 
-    def clean_codigo_fraccionado(self):
-        """Normaliza el código del fraccionado, si se cargó."""
-        codigo = self.cleaned_data.get("codigo_fraccionado", "").strip().upper()
-        return codigo
+    def clean_cant_paquete(self):
+        contenido = self.cleaned_data["cant_paquete"]
+        if contenido <= 0:
+            raise forms.ValidationError("El contenido por paquete debe ser mayor a cero.")
+        return contenido
+
+    def clean_precio_compra(self):
+        """Es opcional, pero si se carga tiene que ser mayor a cero."""
+        precio = self.cleaned_data["precio_compra"]
+        if precio is not None and precio <= 0:
+            raise forms.ValidationError("El precio de compra debe ser mayor a cero.")
+        return precio
 
     def clean(self):
         """
-        Valida las reglas que dependen de más de un campo.
+        Reglas que dependen de más de un dato:
 
-        Son tres:
-
-          1. Un paquete fraccionable debe contener más de una unidad. Con
-             contenido uno, abrirlo daría una sola unidad —el paquete mismo— y
-             el precio unitario coincidiría con el del paquete entero.
-
-          2. Si es fraccionable, el código del fraccionado es obligatorio: es el
-             que se va a escanear al vender unidades sueltas.
-
-          3. Ese código no puede repetir el del paquete ni el de ningún otro
-             producto. Se comprueba acá y no en clean_codigo_fraccionado porque
-             necesita comparar contra el código del paquete, que se limpia en
-             otro método.
+          - si se mide por unidades, el contenido por paquete es un número
+            entero;
+          - si el producto es fraccionable, el código del fraccionado es
+            obligatorio y distinto del código del paquete; si no lo es, no
+            corresponde cargarlo;
+          - el precio de venta que resulta de la fórmula vigente no puede
+            superar el máximo que admite el sistema.
         """
         datos = super().clean()
 
-        es_fraccionable = datos.get("es_fraccionable")
-        contenido = datos.get("cantidad_por_paquete")
-        codigo_paquete = datos.get("codigo")
-        codigo_frac = datos.get("codigo_fraccionado")
-
-        if es_fraccionable and contenido is not None and contenido <= 1:
+        contenido = datos.get("cant_paquete")
+        if (
+            datos.get("tipo_medicion") == ProductoEmpaquetado.TipoMedicion.UNIDADES
+            and contenido is not None
+            and contenido != contenido.to_integral_value()
+        ):
             self.add_error(
-                "cantidad_por_paquete",
-                "Un paquete fraccionable debe contener más de una unidad.",
+                "cant_paquete", "Si se mide por unidades, el contenido debe ser un número entero."
             )
 
-        if es_fraccionable:
-            if not codigo_frac:
+        codigo_fraccionado = datos.get("cod_fraccionable")
+        if datos.get("es_fraccionable"):
+            if "cod_fraccionable" in datos and not codigo_fraccionado:
+                self.add_error("cod_fraccionable", "Ingrese el código del producto fraccionado.")
+            elif codigo_fraccionado and codigo_fraccionado == datos.get("cod_producto"):
                 self.add_error(
-                    "codigo_fraccionado",
-                    "Ingrese el código del producto fraccionado.",
+                    "cod_fraccionable",
+                    "El código del fraccionado debe ser distinto del código del producto.",
                 )
-            elif codigo_frac == codigo_paquete:
-                self.add_error(
-                    "codigo_fraccionado",
-                    "El código del fraccionado debe ser distinto al del paquete.",
-                )
-            elif _codigo_en_uso(codigo_frac):
-                self.add_error(
-                    "codigo_fraccionado",
-                    "Ya existe un producto con ese código.",
-                )
+        elif codigo_fraccionado:
+            self.add_error(
+                "cod_fraccionable",
+                "Solo se carga un código de fraccionado si el producto es fraccionable.",
+            )
 
+        precio = datos.get("precio_compra")
+        if precio and FormulaCalculo.obtener_formula().aplicar(precio) > PRECIO_VENTA_MAXIMO:
+            self.add_error(
+                "precio_compra",
+                "Con ese precio de compra, el precio de venta supera el máximo permitido.",
+            )
         return datos
 
-    @transaction.atomic
-    def save(self, commit=True):
+    def agregar_errores(self, error):
         """
-        Guarda el paquete y, si es fraccionable, su producto derivado.
-
-        La transacción atómica es lo que garantiza que no quede un paquete
-        marcado como fraccionable sin su fraccionado correspondiente: si la
-        creación del segundo fallara, tampoco se guarda el primero.
-
-        Devuelve una tupla (paquete, fraccionado). El segundo es None cuando el
-        paquete no es fraccionable.
+        Pasa al formulario los errores que informó el modelo al registrar, cada
+        uno en su campo (los generales, arriba del formulario). Hace falta
+        aunque el formulario ya validó todo: entre la validación y el registro,
+        otro usuario pudo registrar el mismo código.
         """
-        paquete = super().save(commit=commit)
-
-        fraccionado = None
-
-        if commit and paquete.es_fraccionable:
-            fraccionado = ProductoFraccionado.crear_desde_paquete(
-                paquete,
-                self.cleaned_data["codigo_fraccionado"],
-            )
-
-        return paquete, fraccionado
+        for campo, mensajes in error.message_dict.items():
+            for mensaje in mensajes:
+                self.add_error(campo if campo in self.fields else None, mensaje)
 
 
 class FraccionarForm(forms.Form):
     """
-    Cantidad de paquetes a abrir para generar unidades sueltas (CU-10).
+    Formulario para fraccionar paquetes de un producto empaquetado.
 
-    Se expresa en paquetes y no en unidades porque es lo que el usuario tiene
-    delante: abre tres cajas, no "setenta y cinco tornillos". El sistema hace la
-    conversión multiplicando por el contenido del paquete.
+    Pide la cantidad de paquetes a fraccionar y valida que sea un número entero
+    de al menos 1 y que no supere los paquetes disponibles; al fraccionar, el
+    modelo lo vuelve a controlar.
     """
 
-    cantidad = forms.IntegerField(
-        label="Cantidad",
+    cantidad_a_fraccionar = forms.IntegerField(
         min_value=1,
         error_messages={
-            "required": "Ingrese la cantidad de paquetes a fraccionar.",
-            "invalid": "La cantidad debe ser un número entero.",
-            "min_value": "Debe fraccionar al menos un paquete.",
+            "required": "La cantidad a fraccionar es obligatoria.",
+            "invalid": "Debe fraccionar una cantidad entera de al menos un paquete.",
+            "min_value": "Debe fraccionar una cantidad entera de al menos un paquete.",
         },
     )
 
-    def __init__(self, *args, paquete=None, **kwargs):
-        """
-        Recibe el paquete de origen para poder validar contra su stock.
-
-        Se pasa por parámetro y no se toma de la petición dentro del formulario,
-        para que el formulario no dependa del ciclo de request y pueda probarse
-        de forma aislada.
-        """
+    def __init__(self, *args, paquete, **kwargs):
+        """Guarda el paquete de origen, para comparar la cantidad con su stock."""
         self.paquete = paquete
         super().__init__(*args, **kwargs)
 
-    def clean_cantidad(self):
-        """
-        Verifica que haya paquetes suficientes para fraccionar.
-
-        Sin esta comprobación, el stock del empaquetado quedaría en negativo:
-        el sistema mostraría menos cero cajas en el almacén, un dato que no
-        corresponde a ninguna realidad física y que además rompería el cálculo
-        del estado de stock.
-
-        La verificación se hace acá y no solo en el navegador porque el máximo
-        del campo puede alterarse antes de enviar, y porque entre que se abre el
-        modal y se confirma, otro usuario pudo haber vendido parte del stock.
-        """
-        cantidad = self.cleaned_data["cantidad"]
-
-        if self.paquete is None:
-            return cantidad
-
-        disponible = self.paquete.cantidad_stock
-
-        if cantidad > disponible:
-            raise forms.ValidationError(
-                f"Solo hay {disponible} paquete{'s' if disponible != 1 else ''} "
-                f"en stock. No es posible fraccionar {cantidad}."
+    def clean_cantidad_a_fraccionar(self):
+        """La cantidad no puede superar los paquetes disponibles; el error los informa."""
+        cantidad = self.cleaned_data["cantidad_a_fraccionar"]
+        disponibles = int(self.paquete.cant_stock)
+        if cantidad > disponibles:
+            paqt_disp = (
+                "Hay 1 paquete disponible"
+                if disponibles == 1
+                else f"Hay {disponibles} paquetes disponibles"
             )
-
+            raise forms.ValidationError(
+                f"La cantidad a fraccionar supera el stock disponible. ({paqt_disp})."
+            )
         return cantidad
-
-    @property
-    def unidades_resultantes(self):
-        """
-        Unidades sueltas que se obtendrán al fraccionar.
-
-        Es la cantidad de paquetes multiplicada por el contenido de cada uno:
-        tres cajas de veinticinco tornillos dan setenta y cinco unidades.
-
-        Solo tiene sentido llamarla después de validar, cuando cleaned_data ya
-        existe.
-        """
-        return self.cleaned_data["cantidad"] * self.paquete.cantidad_por_paquete
-
-    @property
-    def stock_restante(self):
-        """Paquetes cerrados que quedarán tras el fraccionamiento."""
-        return self.paquete.cantidad_stock - self.cleaned_data["cantidad"]

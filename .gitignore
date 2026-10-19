@@ -9,3 +9,7 @@ media/
 htmlcov/
 .coverage
 coverage.xml
+.docker/
+
+# Documentación del trabajo final (no se sube al repositorio)
+docs/

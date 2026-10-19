@@ -1,0 +1,157 @@
+{% comment %}
+  CONFIRMACION DE VENTA - Gestion Gama (CU-36)
+  ----------------------------------------------------------------------------
+  Muestra el comprobante completo antes de registrarlo, con los importes ya
+  recalculados por el servidor.
+
+  Es deliberado que los numeros vuelvan a mostrarse: los que el cajero vio
+  mientras cargaba los calculo el navegador, y esta es la ultima oportunidad de
+  advertir una diferencia -por ejemplo, si otro usuario modifico un precio
+  mientras tanto- antes de cobrarle al cliente.
+
+  LA CASILLA DE COBRO
+
+  El boton de aceptar permanece bloqueado hasta que el cajero marque que
+  efectivamente recibio el dinero. No es un tramite: registrar la venta
+  descuenta el stock, y hacerlo antes de cobrar deja mercaderia salida del
+  sistema sin contrapartida en la caja.
+{% endcomment %}
+
+<div class="modal-fondo">
+    <div class="modal-caja modal-caja-descuento" role="alertdialog" aria-modal="true"
+         aria-labelledby="titulo-confirmar-venta">
+
+        <div class="modal-contenido">
+
+            <div class="modal-encabezado">
+                <h2 class="modal-titulo" id="titulo-confirmar-venta">
+                    Confirmar venta
+                </h2>
+            </div>
+
+            <p class="modal-advertencia">
+                Esta seguro que desea registrar esta venta?
+            </p>
+
+            {# ---- Comprobante ---- #}
+            <div class="confirmar-items">
+                <table class="tabla tabla-venta-items">
+                    <thead>
+                        <tr>
+                            <th>Nombre</th>
+                            <th class="num">Cant.</th>
+                            <th class="num">Precio</th>
+                            <th class="num">Desc.</th>
+                            <th class="num">Total</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for renglon in renglones %}
+                        <tr>
+                            <td class="col-nombre">{{ renglon.producto.nombre }}</td>
+                            <td class="num">{{ renglon.cantidad }}</td>
+                            <td class="num">$ {{ renglon.precio|floatformat:"2g" }}</td>
+                            <td class="num">
+                                {% if renglon.porcentaje %}
+                                    <span class="valor-descuento">{{ renglon.porcentaje }}%</span>
+                                {% else %}
+                                    <span class="vacio">&mdash;</span>
+                                {% endif %}
+                            </td>
+                            <td class="num precio-rebajado">
+                                $ {{ renglon.total|floatformat:"2g" }}
+                            </td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+
+            {# ---- Totales ---- #}
+            <div class="venta-registro-totales">
+                <div class="total-linea">
+                    <span>Subtotal</span>
+                    <span class="numero">$ {{ subtotal|floatformat:"2g" }}</span>
+                </div>
+
+                {% if descuento_total %}
+                <div class="total-linea">
+                    <span>Descuentos</span>
+                    <span class="numero valor-descuento">
+                        &minus; $ {{ descuento_total|floatformat:"2g" }}
+                    </span>
+                </div>
+                {% endif %}
+
+                <div class="total-linea">
+                    <span>Metodo de pago</span>
+                    <span>{{ metodo_display }}</span>
+                </div>
+
+                <div class="total-linea total-final">
+                    <span>Precio total</span>
+                    <span class="numero">$ {{ total|floatformat:"2g" }}</span>
+                </div>
+            </div>
+
+            <form hx-post="{{ url_aplicar }}"
+                  hx-target="#modal-contenedor"
+                  hx-swap="innerHTML"
+                  data-mensaje-carga="Registrando venta">
+                {% csrf_token %}
+
+                {% for nombre, valor in datos %}
+                <input type="hidden" name="{{ nombre }}" value="{{ valor }}">
+                {% endfor %}
+
+                {% comment %}
+                  El boton de aceptar permanece bloqueado hasta que se marque
+                  esta casilla. Registrar la venta descuenta el stock, y hacerlo
+                  antes de cobrar deja mercaderia salida del sistema sin
+                  contrapartida en la caja.
+                {% endcomment %}
+                <div class="confirmar-cobro">
+                    <input type="checkbox" id="cobro-confirmado"
+                           class="modal-checkbox">
+                    <label for="cobro-confirmado">Se cobro en efectivo</label>
+                </div>
+
+                <div class="modal-acciones">
+                    <button type="submit" class="btn btn-primario"
+                            id="btn-registrar-venta" disabled>Aceptar</button>
+
+                    {% comment %}
+                      Cancelar regresa a la pantalla de carga con los productos
+                      cargados, no al listado: perder quince renglones por
+                      corregir un metodo de pago seria exasperante.
+                    {% endcomment %}
+                    <button type="submit" class="btn btn-secundario"
+                            hx-post="{{ url_volver }}"
+                            hx-target="#modal-contenedor"
+                            hx-swap="innerHTML"
+                            data-sin-carga>Cancelar</button>
+                </div>
+            </form>
+
+        </div>
+    </div>
+</div>
+
+<script>
+    (function () {
+        "use strict";
+
+        const casilla = document.getElementById("cobro-confirmado");
+        const boton = document.getElementById("btn-registrar-venta");
+
+        /*
+         * El boton sigue el estado de la casilla.
+         *
+         * Se usa disabled y no una validacion al enviar porque asi el cajero ve
+         * de antemano que falta un paso, en lugar de descubrirlo al pulsar.
+         */
+        casilla.addEventListener("change", function () {
+            boton.disabled = !casilla.checked;
+        });
+    })();
+</script>

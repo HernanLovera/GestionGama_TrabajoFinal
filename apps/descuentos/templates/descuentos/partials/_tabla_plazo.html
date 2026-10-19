@@ -49,7 +49,7 @@
                 <tr>
                     <td class="col-nombre-desc">{{ descuento.nombre }}</td>
 
-                    <td class="num porcentaje">{{ descuento.porcentaje }}%</td>
+                    <td class="num porcentaje">{{ descuento.porcentaje_desc }}%</td>
 
                     {% comment %}
                       DURACION E INDICADOR DE VIGENCIA
@@ -79,9 +79,9 @@
                             {% endif %}
 
                             <span class="duracion-fechas">
-                                {{ descuento.desde_texto }}
+                                {{ descuento.inicio_texto }}
                                 <span class="separador">&ndash;</span>
-                                {{ descuento.hasta_texto }}
+                                {{ descuento.fin_texto }}
                             </span>
                         </span>
                     </td>

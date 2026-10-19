@@ -1,11 +1,21 @@
-from datetime import date, datetime
+import json
+from datetime import date
 from decimal import Decimal
 
+from django.contrib import messages
 from django.contrib.auth import get_user_model
 from django.contrib.auth.decorators import login_required
 from django.core.paginator import Paginator
-from django.http import Http404
-from django.shortcuts import render
+from django.db import transaction
+from django.http import HttpResponse, JsonResponse
+from django.shortcuts import get_object_or_404, render
+from django.urls import reverse
+from django.views.decorators.http import require_POST
+
+from apps.descuentos.servicios import descontar_de_lotes, mejor_descuento
+from apps.inventario.models import Producto
+
+from .models import ItemVenta, Venta
 
 Usuario = get_user_model()
 
@@ -17,196 +27,52 @@ VENTAS_POR_PAGINA = 15
 PLANTILLA_COMPLETA = "ventas/ventas.html"
 PLANTILLA_FRAGMENTO = "ventas/partials/_tabla_ventas.html"
 PLANTILLA_DETALLE = "ventas/partials/_modal_detalle_venta.html"
+PLANTILLA_REGISTRAR = "ventas/partials/_modal_registrar_venta.html"
+PLANTILLA_CANCELAR = "ventas/partials/_modal_cancelar_venta.html"
+PLANTILLA_CONFIRMAR = "ventas/partials/_modal_confirmar_venta.html"
 
-# Estados posibles de una venta (RF-12). Se declaran acá de forma provisional;
-# al crear el modelo Venta pasarán a ser un TextChoices dentro de él.
-ESTADOS = [
-    ("exitosa", "Exitosa"),
-    ("anulada", "Anulada"),
-]
-
-# Métodos de pago aceptados (RF-11, RNF-14).
-METODOS_PAGO = [
-    ("efectivo", "Efectivo"),
-    ("mercadopago", "Mercado Pago"),
-]
+CIEN = Decimal("100")
+CENTAVOS = Decimal("0.01")
 
 
-# ----------------------------------------------------------------------------
-# DATOS DE EJEMPLO
-#
-# Se reemplazarán por consultas al modelo Venta. La estructura es la definitiva:
-# cada venta tiene sus totales, su estado, su método de pago, sus notas y la
-# lista de ítems que la componen.
-# ----------------------------------------------------------------------------
-VENTAS_EJEMPLO = [
-    {
-        "pk": 1,
-        "codigo": "VTA-0231",
-        "fecha": datetime(2026, 8, 24, 11, 42),
-        "cajero": "Gama Admin",
-        "total": Decimal("47850.00"),
-        "estado": "exitosa",
-        "estado_display": "Exitosa",
-        "ganancias": Decimal("26400.00"),
-        "perdidas": Decimal("0.00"),
-        "metodo_pago": "mercadopago",
-        "metodo_pago_display": "Mercado Pago",
-        "notas_venta": "Cliente solicitó factura A.",
-        "notas_anulacion": "",
-        "cliente": "Roberto Giménez",
-        "dni_cliente": "28.455.109",
-        "items": [
-            {
-                "nombre": "Martillo carpintero 500 g",
-                "codigo": "HRM-0001",
-                "cantidad": 1,
-                "precio": Decimal("18400.00"),
-                "descuento": Decimal("0.00"),
-                "total": Decimal("18400.00"),
-            },
-            {
-                "nombre": "Caja de tornillos 6x40 mm",
-                "codigo": "FIJ-0014",
-                "cantidad": 2,
-                "precio": Decimal("7250.00"),
-                "descuento": Decimal("0.00"),
-                "total": Decimal("14500.00"),
-            },
-            {
-                "nombre": "Latex interior 4 L",
-                "codigo": "PIN-0031",
-                "cantidad": 1,
-                "precio": Decimal("32900.00"),
-                "descuento": Decimal("17950.00"),
-                "total": Decimal("14950.00"),
-            },
-        ],
-    },
-    {
-        "pk": 2,
-        "codigo": "VTA-0230",
-        "fecha": datetime(2026, 8, 24, 10, 15),
-        "cajero": "Gama Admin",
-        "total": Decimal("3800.00"),
-        "estado": "exitosa",
-        "estado_display": "Exitosa",
-        "ganancias": Decimal("2090.00"),
-        "perdidas": Decimal("0.00"),
-        "metodo_pago": "efectivo",
-        "metodo_pago_display": "Efectivo",
-        "notas_venta": "",
-        "notas_anulacion": "",
-        "cliente": "",
-        "dni_cliente": "",
-        "items": [
-            {
-                "nombre": "Tornillo 6x40 mm - a granel",
-                "codigo": "FIJ-0014-F",
-                "cantidad": 40,
-                "precio": Decimal("95.00"),
-                "descuento": Decimal("0.00"),
-                "total": Decimal("3800.00"),
-            },
-        ],
-    },
-    {
-        "pk": 3,
-        "codigo": "VTA-0229",
-        "fecha": datetime(2026, 8, 23, 17, 3),
-        "cajero": "Gama Admin",
-        "total": Decimal("65043.00"),
-        "estado": "anulada",
-        "estado_display": "Anulada",
-        "ganancias": Decimal("0.00"),
-        "perdidas": Decimal("35700.00"),
-        "metodo_pago": "mercadopago",
-        "metodo_pago_display": "Mercado Pago",
-        "notas_venta": "Venta mostrador.",
-        "notas_anulacion": "Reembolso: el cliente devolvió el producto por falla de fábrica.",
-        "cliente": "Silvina Ayala",
-        "dni_cliente": "35.702.884",
-        "items": [
-            {
-                "nombre": "Alicate de corte 7 pulgadas",
-                "codigo": "HRM-0008",
-                "cantidad": 3,
-                "precio": Decimal("21681.00"),
-                "descuento": Decimal("0.00"),
-                "total": Decimal("65043.00"),
-            },
-        ],
-    },
-    {
-        "pk": 4,
-        "codigo": "VTA-0228",
-        "fecha": datetime(2026, 8, 23, 9, 27),
-        "cajero": "Gama Admin",
-        "total": Decimal("12480.00"),
-        "estado": "exitosa",
-        "estado_display": "Exitosa",
-        "ganancias": Decimal("6860.00"),
-        "perdidas": Decimal("0.00"),
-        "metodo_pago": "efectivo",
-        "metodo_pago_display": "Efectivo",
-        "notas_venta": "",
-        "notas_anulacion": "",
-        "cliente": "",
-        "dni_cliente": "",
-        "items": [
-            {
-                "nombre": "Cinta aisladora 20 m",
-                "codigo": "ELE-0027",
-                "cantidad": 4,
-                "precio": Decimal("3120.00"),
-                "descuento": Decimal("0.00"),
-                "total": Decimal("12480.00"),
-            },
-        ],
-    },
-]
-
-
-def _aplicar_filtros(ventas, filtros):
+def _aplicar_filtros(consulta, filtros):
     """
-    Aplica los filtros al listado de ventas.
+    Aplica los filtros al listado de ventas (RF-14).
 
-    Trabaja sobre una lista de Python porque los datos son de ejemplo. Al
-    implementar el modelo Venta, cada bloque pasará a ser un .filter() sobre el
-    queryset, con la misma lógica: son las mismas condiciones expresadas de otra
-    forma.
+    Ahora trabaja sobre un queryset y no sobre una lista: cada condición se
+    traduce a SQL y la base resuelve el filtrado.
+
+    La diferencia importa cuando el historial crece. Filtrar en Python obligaba
+    a traer todas las ventas a memoria para descartar la mayoría; con un
+    queryset, la base devuelve solo las que corresponden.
     """
-    resultado = list(ventas)
+    if filtros["estado"] in Venta.Estado.values:
+        consulta = consulta.filter(estado=filtros["estado"])
 
-    # Estado de la venta: exitosa o anulada (RF-12).
-    if filtros["estado"] in ("exitosa", "anulada"):
-        resultado = [v for v in resultado if v["estado"] == filtros["estado"]]
+    if filtros["cajero"].isdigit():
+        consulta = consulta.filter(cajero_id=filtros["cajero"])
 
-    if filtros["cajero"]:
-        resultado = [v for v in resultado if v["cajero"] == filtros["cajero"]]
+    if filtros["metodo_pago"] in Venta.MetodoPago.values:
+        consulta = consulta.filter(metodo_pago=filtros["metodo_pago"])
 
-    if filtros["metodo_pago"]:
-        resultado = [v for v in resultado if v["metodo_pago"] == filtros["metodo_pago"]]
-
-    # La fecha llega como texto en formato ISO desde un campo de tipo date. Se
-    # compara solo el día, ignorando la hora: quien filtra por una fecha quiere
-    # todas las ventas de esa jornada.
+    # La fecha llega como texto ISO desde un campo de tipo date. Se compara solo
+    # el día, ignorando la hora: quien filtra por una fecha quiere todas las
+    # ventas de esa jornada.
     if filtros["fecha"]:
         try:
             dia = date.fromisoformat(filtros["fecha"])
-            resultado = [v for v in resultado if v["fecha"].date() == dia]
+            consulta = consulta.filter(fecha__date=dia)
         except ValueError:
             # Fecha mal formada: se ignora el filtro en lugar de fallar. Puede
             # llegar así solo si alguien manipula la URL a mano.
             pass
 
-    # La búsqueda por texto cubre únicamente el código de venta: es el dato que
-    # figura en el comprobante que el cliente trae al mostrador.
+    # La búsqueda cubre únicamente el código de venta: es el dato que figura en
+    # el comprobante que el cliente trae al mostrador.
     if filtros["q"]:
-        termino = filtros["q"].lower()
-        resultado = [v for v in resultado if termino in v["codigo"].lower()]
+        consulta = consulta.filter(codigo__icontains=filtros["q"])
 
-    return resultado
+    return consulta
 
 
 def _querystring_sin_pagina(request):
@@ -226,9 +92,6 @@ def ventas(request):
     """
     Pantalla principal de ventas (CU-38: Consultar ventas).
 
-    Recupera las ventas aplicando los filtros que llegan por GET, las pagina y
-    las entrega al template.
-
     Filtros soportados (RF-14):
         estado       - todas / exitosa / anulada
         cajero       - usuario que registró la venta
@@ -236,11 +99,10 @@ def ventas(request):
         metodo_pago  - efectivo / mercadopago
         q            - código de venta
 
-    Igual que en inventario, la vista atiende dos casos con el mismo código: una
-    carga normal devuelve la pantalla completa, y una petición de HTMX devuelve
-    solo el fragmento de la tabla.
+    Igual que en inventario, la vista atiende dos casos con el mismo código:
+    una carga normal devuelve la pantalla completa, y una petición de HTMX
+    devuelve solo el fragmento de la tabla.
     """
-
     filtros = {
         "estado": request.GET.get("estado", "todas"),
         "cajero": request.GET.get("cajero", "").strip(),
@@ -249,15 +111,13 @@ def ventas(request):
         "q": request.GET.get("q", "").strip(),
     }
 
-    lista = _aplicar_filtros(VENTAS_EJEMPLO, filtros)
+    # select_related trae el cajero en la misma consulta: sin él, mostrar su
+    # nombre costaría una consulta por fila del listado.
+    consulta = _aplicar_filtros(Venta.objects.select_related("cajero"), filtros)
 
-    # Orden descendente por fecha: lo primero que interesa es lo más reciente.
-    # Al implementar el modelo, será un order_by("-fecha") en la consulta.
-    lista.sort(key=lambda v: v["fecha"], reverse=True)
+    total_resultados = consulta.count()
 
-    total_resultados = len(lista)
-
-    paginador = Paginator(lista, VENTAS_POR_PAGINA)
+    paginador = Paginator(consulta, VENTAS_POR_PAGINA)
     pagina = paginador.get_page(request.GET.get("page"))
 
     # El rango de páginas se calcula acá y no en el template porque los
@@ -279,11 +139,14 @@ def ventas(request):
 
     contexto.update(
         {
-            # Los cajeros salen de los usuarios activos del sistema: son quienes
-            # pueden registrar una venta.
-            "cajeros": Usuario.objects.filter(is_active=True).order_by("first_name"),
-            "estados": ESTADOS,
-            "metodos_pago": METODOS_PAGO,
+            # Los cajeros son los usuarios que efectivamente registraron alguna
+            # venta, no todos los del sistema: ofrecer en el filtro a alguien
+            # que nunca vendió daría siempre cero resultados.
+            "cajeros": Usuario.objects.filter(ventas__isnull=False)
+            .distinct()
+            .order_by("first_name"),
+            "estados": Venta.Estado.choices,
+            "metodos_pago": Venta.MetodoPago.choices,
         }
     )
 
@@ -295,30 +158,427 @@ def detalle_venta(request, pk):
     """
     Muestra el detalle de una venta con su lista de productos (CU-38).
 
-    Devuelve solo el fragmento del modal: HTMX lo inserta sobre la pantalla sin
-    recargarla.
-
-    Al implementar el modelo, la búsqueda pasará a ser un get_object_or_404
-    sobre Venta y los ítems se traerán con prefetch_related para evitar una
-    consulta por producto.
+    prefetch_related trae los ítems en una segunda consulta en lugar de una por
+    renglón: una venta de quince productos pasaría de dieciséis consultas a
+    dos.
     """
-    venta = next((v for v in VENTAS_EJEMPLO if v["pk"] == pk), None)
+    venta = get_object_or_404(
+        Venta.objects.select_related("cajero").prefetch_related("items"),
+        pk=pk,
+    )
 
-    if venta is None:
-        raise Http404("La venta solicitada no existe.")
+    return render(request, PLANTILLA_DETALLE, {"venta": venta})
 
-    # El subtotal es la suma de los precios sin descuento; el descuento total,
-    # la suma de las rebajas aplicadas. Se calculan acá y no en el template
-    # porque los templates de Django no pueden hacer aritmética.
-    subtotal = sum(item["precio"] * item["cantidad"] for item in venta["items"])
-    descuento_total = sum(item["descuento"] for item in venta["items"])
+
+def _buscar_por_codigo(codigo):
+    """
+    Encuentra un producto activo por su código.
+
+    Con Producto como tabla real, basta una consulta: antes había que probar en
+    los dos modelos por separado y devolver además cuál había respondido.
+
+    Los códigos son únicos en todo el sistema, así que al escanear uno el
+    sistema encuentra exactamente un producto.
+    """
+    return Producto.objects.filter(codigo__iexact=codigo.strip().upper(), activo=True).first()
+
+
+@login_required
+def buscar_por_codigo(request):
+    """
+    Devuelve los datos de un producto para agregarlo a la venta.
+
+    Responde JSON y no HTML porque el navegador necesita los números para
+    calcular los totales de la tabla, no un fragmento para insertar. Devolver
+    marcado obligaría a extraer los valores del propio HTML, que es frágil.
+
+    El descuento se resuelve acá y no en el navegador: la regla de cuál aplicar
+    combina tres modelos con condiciones de fecha y de stock, y duplicarla en
+    JavaScript garantizaría que las dos versiones se separaran con el tiempo.
+    """
+    codigo = request.GET.get("codigo", "")
+
+    if not codigo.strip():
+        return JsonResponse({"encontrado": False, "error": "Ingrese un código."})
+
+    producto = _buscar_por_codigo(codigo)
+
+    if producto is None:
+        return JsonResponse(
+            {
+                "encontrado": False,
+                "error": (
+                    f"No se encontró ningún producto con el código " f"{codigo.strip().upper()}."
+                ),
+            }
+        )
+
+    if producto.precio_venta is None:
+        return JsonResponse(
+            {
+                "encontrado": False,
+                "error": f"{producto.nombre} no tiene precio de venta cargado.",
+            }
+        )
+
+    return JsonResponse(
+        {
+            "encontrado": True,
+            "codigo": producto.codigo,
+            "nombre": producto.nombre,
+            "tipo": producto.tipo,
+            "tipo_display": producto.tipo_display,
+            # Los importes viajan como texto para no perder precisión: JSON usa
+            # números de punto flotante, y 2240.15 puede convertirse en
+            # 2240.1499999 al deserializarse.
+            "precio": str(producto.precio_venta),
+            "descuento": mejor_descuento(producto),
+            "stock": int(producto.cantidad_stock),
+        }
+    )
+
+
+@login_required
+def registrar_venta(request):
+    """
+    Muestra la pantalla de registro de venta (CU-36).
+
+    La venta no existe como registro hasta que se confirma. Todo lo que el
+    cajero carga vive en el navegador: crear el registro al abrir la pantalla
+    dejaría ventas a medio llenar cada vez que alguien se arrepiente.
+    """
+    return render(
+        request,
+        PLANTILLA_REGISTRAR,
+        {"metodos_pago": Venta.MetodoPago.choices},
+    )
+
+
+def _leer_items(crudo):
+    """
+    Convierte el JSON de la tabla en una lista de renglones validados.
+
+    Cada entrada debe resolver a un producto existente con stock suficiente.
+    Los precios y descuentos se vuelven a consultar en lugar de confiar en los
+    que envió el navegador: son la base del monto que se va a cobrar, y llegan
+    en un campo que puede alterarse antes de enviarse.
+
+    Returns:
+        tuple: (renglones, error). Si hay error, renglones viene vacía.
+    """
+    if not crudo:
+        return [], "Agregue al menos un producto a la venta."
+
+    try:
+        datos = json.loads(crudo)
+    except json.JSONDecodeError:
+        return [], "Los productos cargados no tienen un formato válido."
+
+    if not isinstance(datos, list) or not datos:
+        return [], "Agregue al menos un producto a la venta."
+
+    renglones = []
+
+    for entrada in datos:
+        if not isinstance(entrada, dict):
+            return [], "Uno de los productos no tiene un formato válido."
+
+        producto = _buscar_por_codigo(entrada.get("codigo", ""))
+
+        if producto is None:
+            return [], (f"El producto {entrada.get('codigo', '')} ya no está disponible.")
+
+        try:
+            cantidad = int(entrada.get("cantidad", 0))
+        except (ValueError, TypeError):
+            return [], f"La cantidad de {producto.nombre} no es válida."
+
+        if cantidad < 1:
+            return [], f"La cantidad de {producto.nombre} debe ser al menos 1."
+
+        # El stock se verifica acá y no solo al descontar: es preferible
+        # rechazar la venta entera antes de tocar nada, a descubrir a mitad del
+        # proceso que faltan unidades y tener que revertir.
+        if cantidad > producto.cantidad_stock:
+            return [], (
+                f"No hay stock suficiente de {producto.nombre}: "
+                f"quedan {int(producto.cantidad_stock)} unidades."
+            )
+
+        precio = producto.precio_venta
+        porcentaje = mejor_descuento(producto)
+
+        subtotal = (precio * cantidad).quantize(CENTAVOS)
+        factor = (CIEN - porcentaje) / CIEN
+        total = (precio * factor * cantidad).quantize(CENTAVOS)
+
+        renglones.append(
+            {
+                "producto": producto,
+                "cantidad": cantidad,
+                "precio": precio,
+                "porcentaje": porcentaje,
+                "subtotal": subtotal,
+                "descuento_monto": subtotal - total,
+                "total": total,
+            }
+        )
+
+    return renglones, None
+
+
+@login_required
+@require_POST
+def confirmar_venta(request):
+    """
+    Valida la venta y pide confirmación (CU-36, paso 2).
+
+    Todo se revalida contra la base: los precios, los descuentos y el stock. Es
+    el momento en que se detecta si otro cajero vendió las últimas unidades
+    mientras este armaba su comprobante.
+
+    Si algo falla, se devuelve la pantalla de carga con el aviso en lugar de un
+    error genérico: el cajero tiene al cliente delante y necesita saber qué
+    corregir, no que algo salió mal.
+    """
+    crudo = request.POST.get("items", "")
+    metodo = request.POST.get("metodo_pago", "")
+    comentarios = request.POST.get("comentarios", "")
+
+    renglones, error = _leer_items(crudo)
+
+    if error is None and metodo not in Venta.MetodoPago.values:
+        error = "Seleccione el método de pago."
+
+    # Por ahora solo el efectivo está implementado. Mercado Pago requiere el
+    # circuito de pago externo, que se incorpora más adelante.
+    if error is None and metodo != Venta.MetodoPago.EFECTIVO:
+        error = "Por el momento solo se puede registrar el cobro en efectivo."
+
+    if error is not None:
+        return render(
+            request,
+            PLANTILLA_REGISTRAR,
+            {
+                "metodos_pago": Venta.MetodoPago.choices,
+                "items": crudo,
+                "metodo_pago": metodo,
+                "comentarios": comentarios,
+                "error": error,
+            },
+        )
+
+    subtotal = sum(r["subtotal"] for r in renglones)
+    descuento_total = sum(r["descuento_monto"] for r in renglones)
+    total = sum(r["total"] for r in renglones)
 
     return render(
         request,
-        PLANTILLA_DETALLE,
+        PLANTILLA_CONFIRMAR,
         {
-            "venta": venta,
+            "renglones": renglones,
             "subtotal": subtotal,
             "descuento_total": descuento_total,
+            "total": total,
+            "metodo_display": dict(Venta.MetodoPago.choices)[metodo],
+            "datos": {
+                "items": crudo,
+                "metodo_pago": metodo,
+                "comentarios": comentarios,
+            }.items(),
+            "url_aplicar": reverse("ventas:aplicar_venta"),
+            "url_volver": reverse("ventas:volver_registrar_venta"),
         },
     )
+
+
+@login_required
+@require_POST
+def aplicar_venta(request):
+    """
+    Registra la venta y descuenta el stock (CU-36, paso 3).
+
+    TODO OCURRE DENTRO DE UNA TRANSACCIÓN
+
+    La venta, sus ítems y el descuento de stock forman una sola operación: o se
+    aplican todos o ninguno. Sin eso, una falla a mitad de camino podría dejar
+    stock descontado sin venta registrada, o una venta sin su mercadería
+    reservada.
+
+    Los datos se revalidan una vez más. Entre la confirmación y este envío pudo
+    haber pasado un tiempo, y en ese lapso otro cajero pudo haber vendido las
+    últimas unidades.
+    """
+    crudo = request.POST.get("items", "")
+    metodo = request.POST.get("metodo_pago", "")
+    comentarios = request.POST.get("comentarios", "").strip()
+
+    renglones, error = _leer_items(crudo)
+
+    if error is not None:
+        return render(
+            request,
+            PLANTILLA_REGISTRAR,
+            {
+                "metodos_pago": Venta.MetodoPago.choices,
+                "items": crudo,
+                "metodo_pago": metodo,
+                "comentarios": comentarios,
+                "error": error,
+            },
+        )
+
+    with transaction.atomic():
+        venta = Venta.objects.create(
+            cajero=request.user,
+            metodo_pago=metodo,
+            comentarios=comentarios,
+            subtotal=sum(r["subtotal"] for r in renglones),
+            descuento_total=sum(r["descuento_monto"] for r in renglones),
+            total=sum(r["total"] for r in renglones),
+        )
+
+        ganancia_total = Decimal("0")
+
+        for renglon in renglones:
+            producto = renglon["producto"]
+
+            # El costo unitario se copia acá: permite calcular la ganancia real
+            # de esta venta aunque el precio de compra cambie después.
+            costo = _costo_unitario(producto)
+
+            ItemVenta.objects.create(
+                venta=venta,
+                producto=producto,
+                nombre=producto.nombre,
+                codigo=producto.codigo,
+                tipo=producto.tipo,
+                cantidad=renglon["cantidad"],
+                precio_unitario=renglon["precio"],
+                porcentaje_descuento=renglon["porcentaje"],
+                costo_unitario=costo,
+                subtotal=renglon["subtotal"],
+                descuento_monto=renglon["descuento_monto"],
+                total=renglon["total"],
+            )
+
+            if costo is not None:
+                ganancia_total += renglon["total"] - (costo * renglon["cantidad"])
+
+            # ---- Descuento de stock ----
+            #
+            # Se opera sobre la instancia concreta: el save() del empaquetado
+            # propaga el precio al fraccionado, y el del padre no lo haría.
+            concreto = producto.concreto
+            concreto.cantidad_stock -= renglon["cantidad"]
+            concreto.save()
+
+            descontar_de_lotes(producto, renglon["cantidad"])
+
+        if ganancia_total >= 0:
+            venta.ganancias = ganancia_total.quantize(CENTAVOS)
+            venta.perdidas = Decimal("0")
+        else:
+            venta.ganancias = Decimal("0")
+            # abs() porque las pérdidas se expresan como monto positivo: es lo
+            # que el negocio dejó de percibir, no una cantidad bajo cero.
+            venta.perdidas = abs(ganancia_total).quantize(CENTAVOS)
+
+        venta.save(update_fields=["ganancias", "perdidas"])
+
+    messages.success(
+        request,
+        f"Se registró la venta {venta.codigo} por $ {venta.total}.",
+    )
+
+    respuesta = HttpResponse(status=204)
+    respuesta["HX-Redirect"] = reverse("ventas:ventas")
+    return respuesta
+
+
+def _costo_unitario(producto):
+    """
+    Costo de reponer una unidad del producto.
+
+    Se opera sobre la instancia concreta porque el cálculo difiere: el
+    empaquetado tiene precio de compra propio, y el fraccionado lo deriva de su
+    paquete dividiendo por el contenido.
+
+    Devuelve None si el producto no tiene precio de compra cargado, caso en el
+    que la ganancia de ese renglón no puede calcularse.
+    """
+    concreto = producto.concreto
+
+    if hasattr(concreto, "precio_compra"):
+        return concreto.precio_compra
+
+    if hasattr(concreto, "calcular_precio_compra"):
+        return concreto.calcular_precio_compra()
+
+    return None
+
+
+# ##############################################################################
+# CANCELACIÓN
+# ##############################################################################
+
+
+@login_required
+@require_POST
+def confirmar_cancelar_venta(request):
+    """
+    Pide confirmación antes de descartar una venta en curso.
+
+    Es la única cancelación del sistema que pregunta. El cajero pudo haber
+    cargado quince productos con el cliente esperando, y perder eso por un clic
+    mal dado significa rehacer el trabajo delante de alguien que espera.
+    """
+    datos = {
+        "items": request.POST.get("items", ""),
+        "metodo_pago": request.POST.get("metodo_pago", ""),
+        "comentarios": request.POST.get("comentarios", ""),
+    }
+
+    return render(
+        request,
+        PLANTILLA_CANCELAR,
+        {
+            "datos": datos.items(),
+            "url_volver": reverse("ventas:volver_registrar_venta"),
+        },
+    )
+
+
+@login_required
+@require_POST
+def volver_registrar_venta(request):
+    """
+    Regresa a la pantalla de registro conservando lo cargado.
+
+    Lo usan tanto el botón de negarse a cancelar como el de volver desde la
+    confirmación de la venta.
+    """
+    return render(
+        request,
+        PLANTILLA_REGISTRAR,
+        {
+            "metodos_pago": Venta.MetodoPago.choices,
+            "items": request.POST.get("items", ""),
+            "metodo_pago": request.POST.get("metodo_pago", ""),
+            "comentarios": request.POST.get("comentarios", ""),
+        },
+    )
+
+
+@login_required
+@require_POST
+def descartar_venta(request):
+    """
+    Descarta la venta en curso y cierra la pantalla.
+
+    No hay nada que borrar de la base: la venta nunca llegó a existir como
+    registro.
+    """
+    respuesta = HttpResponse(status=204)
+    respuesta["HX-Redirect"] = reverse("ventas:ventas")
+    return respuesta

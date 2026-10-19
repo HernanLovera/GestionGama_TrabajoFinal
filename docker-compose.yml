@@ -1,0 +1,48 @@
+# ============================================================================
+# SERVICIOS DE DESARROLLO — Gestión Gama
+# ----------------------------------------------------------------------------
+# Levanta la infraestructura que el proyecto necesita fuera de Django.
+#
+# Por ahora es solo Redis, que actúa como intermediario entre Django y Celery:
+# Django deposita ahí las tareas y el worker las retira para ejecutarlas.
+#
+# Uso:
+#     docker compose up -d      levantar en segundo plano
+#     docker compose down       detener
+#     docker compose logs -f    ver la salida
+# ============================================================================
+
+services:
+  redis:
+    # La variante alpine pesa unos 40 MB contra los 130 de la imagen completa.
+    # La diferencia es el sistema base: alpine trae lo mínimo para correr Redis.
+    image: redis:7-alpine
+    container_name: gama-redis
+
+    ports:
+      # El puerto queda expuesto en localhost para que Django y Celery, que
+      # corren fuera de Docker, puedan conectarse.
+      - "6379:6379"
+
+    # restart: unless-stopped hace que el contenedor vuelva a levantarse solo al
+    # reiniciar la computadora, salvo que se lo haya detenido a propósito. Sin
+    # esto habría que acordarse de levantarlo en cada sesión de trabajo.
+    restart: unless-stopped
+
+    volumes:
+      # Persiste los datos entre reinicios. Para las tareas de Celery no es
+      # imprescindible —una cola vacía al arrancar es aceptable— pero evita
+      # perder tareas programadas que todavía no se ejecutaron.
+      - redis-datos:/data
+
+    # Verificación de salud. Docker consulta periódicamente si Redis responde,
+    # lo que permite distinguir un contenedor que arrancó de uno que arrancó y
+    # además funciona.
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+
+volumes:
+  redis-datos:
