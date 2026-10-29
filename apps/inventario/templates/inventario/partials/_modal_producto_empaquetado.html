@@ -114,13 +114,6 @@
                 </div>
 
                 <div class="modal-campo modal-campo-ancho">
-                    <label for="id_cant_stock">Stock:</label>
-                    <input type="number" name="cant_stock" id="id_cant_stock"
-                           value="{{ form.cant_stock.value|default_if_none:''|unlocalize }}"
-                           min="0" step="1" placeholder="0" autocomplete="off">
-                </div>
-
-                <div class="modal-campo modal-campo-ancho">
                     <label for="id_precio_compra">P. compra:</label>
                     <input type="number" name="precio_compra" id="id_precio_compra"
                            value="{{ form.precio_compra.value|default_if_none:''|unlocalize }}"

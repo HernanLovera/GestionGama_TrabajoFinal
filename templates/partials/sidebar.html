@@ -86,8 +86,10 @@
             <span class="etiqueta">Inventario</span>
         </a>
         {% endif %}
-        {% comment %}
-        <a href="{% url 'ventas:ventas' %}" class="sidebar-item {% if request.resolver_match.app_name == 'ventas' %}activo{% endif %}" data-etiqueta="Ventas" data-sin-carga>
+        {% if user|tiene_permiso:"ventas.ver_ventas" %}
+        <a href="{% url 'ventas:ventas' %}" data-sin-carga
+           class="sidebar-item {% if request.resolver_match.app_name == 'ventas' %}activo{% endif %}"
+           data-etiqueta="Ventas">
             <span class="icono-caja">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
                      stroke-width="1.5" aria-hidden="true">
@@ -98,7 +100,7 @@
             </span>
             <span class="etiqueta">Ventas</span>
         </a>
-        {% endcomment %}
+        {% endif %}
 
         <a href="#" class="sidebar-item" data-etiqueta="Pedidos">
             <span class="icono-caja">
@@ -125,6 +127,7 @@
         </a>
 
         
+        {% if user|tiene_permiso:"descuentos.ver_descuentos" %}
         <a href="{% url 'descuentos:descuentos' %}" class="sidebar-item {% if request.resolver_match.app_name == 'descuentos' %}activo{% endif %}" data-etiqueta="Descuentos" data-sin-carga>
             <span class="icono-caja">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
@@ -136,6 +139,7 @@
             </span>
             <span class="etiqueta">Descuentos</span>
         </a>
+        {% endif %}
         
 
         {% comment %}

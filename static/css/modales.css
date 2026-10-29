@@ -1720,96 +1720,6 @@
 }
 
 /* ---------------------------------------------------------------------------
-   FILA DE CARGA
-
-   Los dos campos van en línea porque forman una unidad: no se puede agregar un
-   lote sin fecha ni sin cantidad, así que presentarlos juntos deja claro que
-   ambos hacen falta antes de pulsar el botón.
-   --------------------------------------------------------------------------- */
-.lote-carga {
-    display: flex;
-    align-items: center;
-    gap: 9px;
-    flex-wrap: wrap;
-    margin-bottom: 10px;
-}
-
-.lote-carga label {
-    font-size: 0.7rem;
-    color: var(--input-texto);
-    flex-shrink: 0;
-}
-
-.lote-carga input {
-    padding: 7px 10px;
-    background: var(--input-bg);
-    border: 1px solid var(--input-border);
-    color: var(--input-texto);
-    font-size: 0.74rem;
-    font-family: inherit;
-    transition: border-color 0.2s ease;
-    box-sizing: border-box;
-    min-width: 0;
-}
-
-.lote-carga input:hover {
-    border-color: var(--input-border-hover);
-}
-
-.lote-carga input:focus {
-    outline: none;
-    border-color: var(--acento);
-}
-
-/* La fecha ocupa más porque el control nativo incluye el ícono del calendario;
-   la cantidad es un número corto y no necesita tanto. */
-.lote-carga input[type="date"] {
-    flex: 1 1 140px;
-}
-
-.lote-carga input[type="number"] {
-    flex: 0 1 90px;
-    text-align: right;
-}
-
-.lote-carga input::placeholder {
-    color: var(--input-placeholder);
-}
-
-/* El selector de fecha nativo dibuja su ícono en negro sobre fondo oscuro, lo
-   que lo vuelve invisible. El filtro lo invierte para que se distinga. */
-[data-tema="oscuro"] .lote-carga input[type="date"]::-webkit-calendar-picker-indicator {
-    filter: invert(0.8);
-    cursor: pointer;
-}
-
-/* ---------------------------------------------------------------------------
-   BOTÓN DE AGREGAR LOTE
-
-   Va debajo de los campos y no al lado: en la fila ya hay dos etiquetas y dos
-   controles, y sumarle un tercer elemento los estrecharía tanto que la fecha
-   dejaría de leerse.
-   --------------------------------------------------------------------------- */
-#btn-agregar-lote {
-    margin-left: 0;
-    margin-bottom: 10px;
-}
-
-/* Margen disponible para cargar lotes. Ver cuántas unidades quedan sin asignar
-   evita que el usuario cargue una cantidad y descubra recién al pulsar el
-   botón que no entra. */
-.lote-disponible {
-    font-size: 0.65rem;
-    color: var(--texto-secundario);
-    margin: 0 0 10px;
-    min-height: 1em;
-}
-
-.lote-disponible:empty {
-    margin-bottom: 0;
-}
-
-/* ---------------------------------------------------------------------------
    ETIQUETA DE TIPO DE PRODUCTO
 
    Distingue el paquete cerrado de las unidades sueltas en los resultados de
@@ -2264,4 +2174,86 @@
     color: var(--acento);
     text-align: center;
     margin: -10px 0 18px;
+}
+
+/* ---------------------------------------------------------------------------
+   VENTANAS DE LOS LOTES DE UN DESCUENTO
+
+   Van acá y no en descuentos.css porque estas ventanas también se abren sobre
+   otras pantallas (la del inventario, al crear un descuento o al fraccionar),
+   que no cargan esa hoja.
+   --------------------------------------------------------------------------- */
+
+/* Botones de texto para acciones que no entran en un icono: "Ver lotes" o
+   "Desactivar" no tienen un símbolo evidente, y uno inventado obligaría al
+   usuario a pasar el mouse para descubrir qué hace.
+   Los usan también las tablas de la pantalla de descuentos. */
+.btn-tabla {
+    padding: 4px 10px;
+    background: transparent;
+    border: 1px solid var(--input-border);
+    color: var(--texto-secundario);
+    font-family: inherit;
+    font-size: 0.55rem;
+    letter-spacing: 0.8px;
+    text-transform: uppercase;
+    cursor: pointer;
+    transition: all 0.2s ease;
+    white-space: nowrap;
+}
+
+.btn-tabla:hover:not(:disabled) {
+    border-color: var(--acento);
+    color: var(--acento);
+}
+
+/* Un descuento ya activo no puede volver a activarse. Se muestra atenuado en
+   lugar de ocultarlo, para que la columna no cambie de alto entre filas. */
+.btn-tabla:disabled {
+    opacity: 0.25;
+    cursor: not-allowed;
+}
+
+/* El calendario de la fecha del lote necesita más ancho que los demás campos
+   de la ventana para mostrar la fecha completa y su ícono. */
+.lote-nuevo input[type="date"] {
+    width: 140px;
+}
+
+/* En el tema oscuro, el calendario se dibuja con colores oscuros; si no, su
+   ícono queda negro sobre el fondo oscuro. */
+[data-tema="oscuro"] .lote-nuevo input[type="date"] {
+    color-scheme: dark;
+}
+
+/* ---------------------------------------------------------------------------
+   HISTORIAL DE CAMBIOS DE UN PRODUCTO
+
+   La tabla tiene doce columnas: la ventana es más ancha que las demás y, si
+   igual no entra, la tabla se desplaza a lo ancho dentro de la ventana.
+   --------------------------------------------------------------------------- */
+.modal-caja-historial {
+    max-width: 1100px;
+}
+
+.tabla-historial-envoltorio {
+    overflow-x: auto;
+    margin-bottom: 12px;
+}
+
+.tabla-historial th,
+.tabla-historial td {
+    white-space: nowrap;
+}
+
+.paginacion-historial {
+    justify-content: center;
+    align-items: center;
+    margin-bottom: 12px;
+}
+
+.paginacion-historial .pagina-actual {
+    font-size: 0.7rem;
+    color: var(--texto-secundario);
+    padding: 0 8px;
 }

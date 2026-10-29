@@ -1,18 +1,14 @@
 {% comment %}
-  DETALLE DE VENTA - Gestion Gama (CU-38)
+  PRODUCTOS DE UNA VENTA - Gestion Gama
   ----------------------------------------------------------------------------
-  Muestra los datos de la venta junto a la lista de productos que la componen.
-
-  Los dos paneles van unidos y no separados: forman una sola unidad de lectura,
-  donde la columna izquierda da el contexto -quien, cuando, como pago- y la
-  derecha el desglose de que se llevo.
+  Los datos de la venta y la lista de productos que la componen, en dos
+  columnas que se leen juntas: a la izquierda quien, cuando y como se
+  pago; a la derecha que se llevo.
 
   LOS DATOS SON LOS DEL MOMENTO DE LA VENTA
-
-  Cada renglon guarda el nombre, el codigo, el precio y el descuento tal como
-  estaban al vender. Por eso este modal no consulta los productos: si alguno
-  cambio de precio o se dio de baja, el comprobante debe seguir mostrando lo que
-  el cliente efectivamente pago.
+  Cada item guarda el nombre, el codigo, el precio y el descuento tal como
+  estaban al vender, y los totales salen de la venta: si despues cambio algun
+  producto, la ventana sigue mostrando lo que se cobro.
 {% endcomment %}
 
 <div class="modal-fondo">
@@ -35,72 +31,61 @@
                 <h2 class="modal-titulo" id="titulo-detalle-venta">Datos de la venta</h2>
 
                 <div class="venta-campo">
-                    <span class="etiqueta">Codigo</span>
-                    <span class="valor numero">{{ venta.codigo }}</span>
+                    <span class="etiqueta">Código</span>
+                    <span class="valor numero">{{ venta.cod_venta }}</span>
                 </div>
-
                 <div class="venta-campo">
                     <span class="etiqueta">Fecha y hora</span>
-                    <span class="valor">{{ venta.fecha|date:"d/m/Y H:i" }}</span>
+                    <span class="valor">{{ venta.fecha_hora|date:"d/m/Y H:i" }}</span>
                 </div>
-
                 <div class="venta-campo">
                     <span class="etiqueta">Cajero</span>
-                    <span class="valor">
-                        {{ venta.cajero.get_full_name|default:venta.cajero.email }}
-                    </span>
+                    <span class="valor">{{ venta.usuario.get_full_name }}</span>
                 </div>
-
                 <div class="venta-campo">
-                    <span class="etiqueta">Metodo de pago</span>
-                    <span class="valor">{{ venta.get_metodo_pago_display }}</span>
+                    <span class="etiqueta">Método de pago</span>
+                    <span class="valor">{{ venta.get_metodo_de_pago_display }}</span>
                 </div>
-
                 <div class="venta-campo">
                     <span class="etiqueta">Estado</span>
                     <span class="valor">
-                        {% if venta.esta_anulada %}
+                        {% if venta.estado == "Anulada" %}
                             <span class="tag tag-anulada">Anulada</span>
                         {% else %}
                             <span class="tag tag-exitosa">Exitosa</span>
                         {% endif %}
                     </span>
                 </div>
-
                 <div class="venta-campo">
-                    <span class="etiqueta">Ganancias</span>
-                    <span class="valor numero valor-ganancia">
-                        $ {{ venta.ganancias|floatformat:"2g" }}
-                    </span>
+                    <span class="etiqueta">Ganancia</span>
+                    <span class="valor numero valor-ganancia">$ {{ venta.ganancia|floatformat:"2g" }}</span>
                 </div>
-
                 <div class="venta-campo">
-                    <span class="etiqueta">Perdidas</span>
-                    <span class="valor numero valor-perdida">
-                        $ {{ venta.perdidas|floatformat:"2g" }}
-                    </span>
+                    <span class="etiqueta">Pérdida</span>
+                    <span class="valor numero valor-perdida">$ {{ venta.perdida|floatformat:"2g" }}</span>
                 </div>
-
+                {% if venta.cliente %}
                 <div class="venta-campo">
-                    <span class="etiqueta">Notas de venta</span>
+                    <span class="etiqueta">Cliente</span>
+                    <span class="valor">{{ venta.cliente.nombre_cliente }} {{ venta.cliente.apellido_cliente }}</span>
+                </div>
+                {% endif %}
+                <div class="venta-campo">
+                    <span class="etiqueta">Comentario</span>
                     <span class="valor">
-                        {% if venta.comentarios %}
-                            {{ venta.comentarios }}
-                        {% else %}
-                            <span class="vacio">Sin notas</span>
-                        {% endif %}
+                        {% if venta.comentario %}{{ venta.comentario }}{% else %}<span class="vacio">Sin comentario</span>{% endif %}
                     </span>
                 </div>
-
-                {% if venta.esta_anulada %}
+                {# Solo en una venta anulada. #}
+                {% if venta.estado == "Anulada" %}
                 <div class="venta-campo">
-                    <span class="etiqueta">Notas de anulacion</span>
+                    <span class="etiqueta">Razón de la anulación</span>
+                    <span class="valor">{{ venta.get_razon_anulacion_display }}</span>
+                </div>
+                <div class="venta-campo">
+                    <span class="etiqueta">Notas de la anulación</span>
                     <span class="valor">
-                        {% if venta.notas_anulacion %}
-                            {{ venta.notas_anulacion }}
-                        {% else %}
-                            <span class="vacio">Sin notas</span>
-                        {% endif %}
+                        {% if venta.notas_anulacion %}{{ venta.notas_anulacion }}{% else %}<span class="vacio">Sin notas</span>{% endif %}
                     </span>
                 </div>
                 {% endif %}
@@ -115,7 +100,7 @@
                         <thead>
                             <tr>
                                 <th>Nombre</th>
-                                <th>Codigo</th>
+                                <th>Código</th>
                                 <th class="num">Cant.</th>
                                 <th class="num">Precio</th>
                                 <th class="num">Descuento</th>
@@ -123,52 +108,40 @@
                             </tr>
                         </thead>
                         <tbody>
-                            {% for item in venta.items.all %}
+                            {% for item in items %}
                             <tr>
-                                <td class="col-nombre">{{ item.nombre }}</td>
-                                <td class="col-codigo">{{ item.codigo }}</td>
-                                <td class="num">{{ item.cantidad }}</td>
-                                <td class="num">$ {{ item.precio_unitario|floatformat:"2g" }}</td>
+                                <td class="col-nombre">{{ item.nombre_producto }}</td>
+                                <td class="col-codigo">{{ item.cod_producto }}</td>
+                                <td class="num">{{ item.cantidad_texto }}</td>
+                                <td class="num">$ {{ item.precio_unit|floatformat:"2g" }}</td>
                                 <td class="num">
-                                    {% if item.porcentaje_descuento %}
-                                        <span class="valor-descuento">
-                                            {{ item.porcentaje_descuento }}%
-                                        </span>
+                                    {% if item.porcentaje_desc %}
+                                        <span class="valor-descuento">{{ item.porcentaje_desc }} %</span>
                                     {% else %}
                                         <span class="vacio">&mdash;</span>
                                     {% endif %}
                                 </td>
-                                <td class="num">$ {{ item.total|floatformat:"2g" }}</td>
+                                <td class="num">$ {{ item.precio_total|floatformat:"2g" }}</td>
                             </tr>
                             {% endfor %}
                         </tbody>
                     </table>
                 </div>
 
-                {% comment %}
-                  Los totales salen de la venta y no se recalculan sumando los
-                  renglones: son los importes con los que efectivamente se cobro,
-                  y deben coincidir con la caja aunque los precios hayan cambiado
-                  desde entonces.
-                {% endcomment %}
                 <div class="venta-totales">
                     <div class="total-linea">
                         <span>Subtotal</span>
                         <span class="numero">$ {{ venta.subtotal|floatformat:"2g" }}</span>
                     </div>
-
                     {% if venta.descuento_total %}
                     <div class="total-linea">
                         <span>Descuentos</span>
-                        <span class="numero valor-descuento">
-                            &minus; $ {{ venta.descuento_total|floatformat:"2g" }}
-                        </span>
+                        <span class="numero valor-descuento">&minus; $ {{ venta.descuento_total|floatformat:"2g" }}</span>
                     </div>
                     {% endif %}
-
                     <div class="total-linea total-final">
                         <span>Precio total</span>
-                        <span class="numero">$ {{ venta.total|floatformat:"2g" }}</span>
+                        <span class="numero">$ {{ venta.precio_total|floatformat:"2g" }}</span>
                     </div>
                 </div>
             </div>

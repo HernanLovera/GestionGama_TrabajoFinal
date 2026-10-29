@@ -1,0 +1,60 @@
+{% comment %}
+  PROPUESTA DE LOTES AL FRACCIONAR - Gestion Gama
+  ----------------------------------------------------------------------------
+  Se abre despues de fraccionar un paquete cuyo fraccionado tiene descuento
+  por expiracion: los lotes propuestos salen de los lotes del paquete de donde
+  se descontaron los paquetes fraccionados. Muestra solo la propuesta.
+
+  "Aceptar" la suma a los lotes que ya tiene el fraccionado; "Cargar a mano"
+  abre la carga sin la propuesta. No se puede cerrar: la carga es obligatoria.
+{% endcomment %}
+
+<div class="modal-fondo">
+    <div class="modal-caja modal-caja-angosta" role="dialog" aria-modal="true"
+         aria-labelledby="titulo-propuesta-lotes">
+
+        <div class="modal-contenido">
+
+            <div class="modal-encabezado">
+                <h2 class="modal-titulo" id="titulo-propuesta-lotes">Lotes propuestos para {{ descuento.nombre_desc }}</h2>
+            </div>
+
+            <div class="modal-nota">
+                <strong>{{ producto.nombre }}</strong> ({{ producto.cod_producto }})<br>
+                Se generaron a partir de los lotes del paquete fraccionado.<br>
+                La propuesta carga {{ unidades_propuestas|floatformat:"-2" }} de las {{ por_cargar|floatformat:"-2" }} unidades por cargar.
+            </div>
+
+            <table class="tabla tabla-lotes">
+                <thead>
+                    <tr>
+                        <th>Vence</th>
+                        <th class="num">Cantidad</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for lote in propuesta %}
+                    <tr>
+                        <td>{{ lote.fecha|date:"d/m/Y" }}</td>
+                        <td class="num">{{ lote.cantidad|floatformat:"-2" }}</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+
+            <div class="modal-acciones">
+                <button type="button" class="btn btn-primario"
+                        hx-post="{% url 'descuentos:aceptar_propuesta' descuento.pk %}"
+                        hx-target="#modal-contenedor"
+                        hx-swap="innerHTML"
+                        data-sin-carga>Aceptar</button>
+                <button type="button" class="btn btn-secundario"
+                        hx-get="{% url 'descuentos:cargar_lotes' descuento.pk %}"
+                        hx-target="#modal-contenedor"
+                        hx-swap="innerHTML"
+                        data-sin-carga>Cargar a mano</button>
+            </div>
+
+        </div>
+    </div>
+</div>

@@ -37,19 +37,9 @@ def config_segun_tipo(producto):
 def contexto_producto(producto, form):
     """
     Arma el contexto que necesita el modal de edición de un producto.
-
-    Incluye si el campo de stock debe admitir decimales, algo que solo
-    pasa en los fraccionados que se venden por peso: medio tornillo no
-    existe, pero medio kilo de clavos sí.
     """
     return {
         "producto": producto,
         "tipo": producto.tipo_producto,
         "form": form,
-        # Determina si el campo de stock admite decimales. Solo los productos
-        # fraccionados vendidos por peso pueden tener stock fraccionario: medio
-        # tornillo no existe, pero medio kilo de clavos sí.
-        "stock_decimal": (
-            producto.es_fraccionado and producto.tipo_medicion == Producto.TipoMedicion.PESO
-        ),
     }

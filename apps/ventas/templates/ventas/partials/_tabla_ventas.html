@@ -1,14 +1,15 @@
 {% comment %}
-  TABLA DE VENTAS - Gestion Gama (CU-38)
+  LISTA DE VENTAS - Gestion Gama
   ----------------------------------------------------------------------------
-  Fragmento reutilizable con el listado y su paginacion.
+  Fragmento con la tabla y su paginacion. Se separo en un partial propio para
+  que HTMX pueda reemplazarlo sin recargar la pagina: al filtrar, la vista
+  devuelve solo este fragmento y el contador.
 
-  Se separo en un partial propio para que HTMX pueda reemplazarlo sin recargar
-  la pagina: cuando la peticion llega desde el formulario de filtros, la vista
-  devuelve unicamente este archivo.
+  El id "tabla-ventas" es el destino de los intercambios (hx-target) y esta en
+  el elemento raiz, porque el reemplazo se hace con hx-swap="outerHTML".
 
-  El id "tabla-ventas" es el destino de los intercambios y debe venir en la
-  respuesta, porque el reemplazo se hace con hx-swap="outerHTML".
+  Cada venta tiene dos filas: la visible, con los datos principales, y
+  la del detalle, que se despliega al hacer clic en la venta.
 {% endcomment %}
 
 <div class="panel" id="tabla-ventas">
@@ -16,19 +17,17 @@
         <table class="tabla">
             <thead>
                 <tr>
-                    <th>Codigo de venta</th>
+                    <th>Código de venta</th>
                     <th>Fecha y hora</th>
                     <th>Cajero</th>
-                    <th class="num">Cobro total</th>
+                    <th class="num">Total cobrado</th>
                     <th>Estado</th>
-                    <th class="centro">Lista de productos</th>
-                    <th class="acciones">Acciones</th>
+                    <th class="centro">Productos</th>
                 </tr>
             </thead>
             <tbody>
 
                 {% for venta in ventas %}
-
                 <tr class="fila-venta" data-venta="{{ venta.pk }}">
                     <td class="col-codigo-venta">
                         <span class="nombre-contenido">
@@ -38,132 +37,85 @@
                                     <path d="M9 18l6-6-6-6"></path>
                                 </svg>
                             </span>
-                            {{ venta.codigo }}
+                            {{ venta.cod_venta }}
                         </span>
                     </td>
-
-                    {# El formato corto evita que la columna se ensanche de mas #}
-                    <td>{{ venta.fecha|date:"d/m/Y H:i" }}</td>
-
-                    <td>{{ venta.cajero.get_full_name|default:venta.cajero.email }}</td>
-
-                    <td class="num">$ {{ venta.total|floatformat:"2g" }}</td>
-
-                    {% comment %}
-                      El estado se muestra con la misma etiqueta de color que el
-                      tipo de producto en inventario, para que las dos pantallas
-                      se lean con el mismo vocabulario visual.
-                    {% endcomment %}
+                    <td>{{ venta.fecha_hora|date:"d/m/Y H:i" }}</td>
+                    <td>{{ venta.usuario.get_full_name }}</td>
+                    <td class="num">$ {{ venta.precio_total|floatformat:"2g" }}</td>
                     <td>
-                        {% if venta.esta_anulada %}
+                        {% if venta.estado == "Anulada" %}
                             <span class="tag tag-anulada">Anulada</span>
                         {% else %}
                             <span class="tag tag-exitosa">Exitosa</span>
                         {% endif %}
                     </td>
-
-                    {% comment %}
-                      Abre el detalle completo con la lista de productos. Va en
-                      su propia columna y no entre las acciones porque no
-                      modifica nada: solo muestra informacion.
-                    {% endcomment %}
                     <td class="centro">
                         <button type="button" class="btn-lista-productos"
-                                aria-label="Ver los productos de la venta {{ venta.codigo }}"
-                                hx-get="{% url 'ventas:detalle_venta' venta.pk %}"
-                                hx-target="#modal-contenedor"
-                                hx-swap="innerHTML"
-                                data-sin-carga>
-                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                                 stroke-width="1.5" aria-hidden="true">
-                                <line x1="8" y1="6" x2="21" y2="6"></line>
-                                <line x1="8" y1="12" x2="21" y2="12"></line>
-                                <line x1="8" y1="18" x2="21" y2="18"></line>
-                                <line x1="3" y1="6" x2="3.01" y2="6"></line>
-                                <line x1="3" y1="12" x2="3.01" y2="12"></line>
-                                <line x1="3" y1="18" x2="3.01" y2="18"></line>
-                            </svg>
-                            <span>Ver ({{ venta.cantidad_items }})</span>
-                        </button>
-                    </td>
-
-                    {% comment %}
-                      Anulacion de la venta (CU-37, RF-12).
-
-                      Por ahora solo visual. Se deshabilita en las ya anuladas:
-                      una venta no puede anularse dos veces, y mostrar el boton
-                      activo invitaria a intentarlo.
-                    {% endcomment %}
-                    <td class="acciones">
-                        <button type="button" class="btn-icono anular"
-                                {% if venta.esta_anulada %}disabled{% endif %}
-                                aria-label="Anular la venta {{ venta.codigo }}">
-                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                                 stroke-width="2.2" aria-hidden="true">
-                                <line x1="5" y1="12" x2="19" y2="12"></line>
-                            </svg>
+                                aria-label="Ver los productos de la venta {{ venta.cod_venta }}"
+                                hx-get="{% url 'ventas:productos_venta' venta.pk %}"
+                                hx-target="#modal-contenedor" hx-swap="innerHTML"
+                                hx-push-url="false" data-sin-carga>
+                            <span>Ver productos ({{ venta.cantidad_items }})</span>
                         </button>
                     </td>
                 </tr>
 
                 <tr class="fila-detalle" data-detalle-venta="{{ venta.pk }}">
-                    <td colspan="7">
+                    <td colspan="6">
                         <div class="detalle-cuerpo">
 
-                            {% comment %}
-                              Las ganancias y las perdidas se muestran juntas y
-                              con colores opuestos: son las dos caras del mismo
-                              dato, y verlas contrastadas permite evaluar la
-                              venta de un vistazo.
-                            {% endcomment %}
                             <div class="detalle-campo">
-                                <span class="etiqueta">Ganancias</span>
-                                <span class="valor numero valor-ganancia">
-                                    $ {{ venta.ganancias|floatformat:"2g" }}
-                                </span>
+                                <span class="etiqueta">Método de pago</span>
+                                <span class="valor">{{ venta.get_metodo_de_pago_display }}</span>
                             </div>
 
                             <div class="detalle-campo">
-                                <span class="etiqueta">Perdidas</span>
-                                <span class="valor numero valor-perdida">
-                                    $ {{ venta.perdidas|floatformat:"2g" }}
-                                </span>
+                                <span class="etiqueta">Ganancia</span>
+                                <span class="valor numero valor-ganancia">$ {{ venta.ganancia|floatformat:"2g" }}</span>
                             </div>
 
                             <div class="detalle-campo">
-                                <span class="etiqueta">Metodo de pago</span>
-                                <span class="valor">{{ venta.get_metodo_pago_display }}</span>
+                                <span class="etiqueta">Pérdida</span>
+                                <span class="valor numero valor-perdida">$ {{ venta.perdida|floatformat:"2g" }}</span>
                             </div>
+
+                            {% if venta.cliente %}
+                            <div class="detalle-campo">
+                                <span class="etiqueta">Cliente</span>
+                                <span class="valor">{{ venta.cliente.nombre_cliente }} {{ venta.cliente.apellido_cliente }}</span>
+                            </div>
+                            {% endif %}
 
                             <div class="detalle-campo detalle-notas">
-                                <span class="etiqueta">Notas de venta</span>
+                                <span class="etiqueta">Comentario</span>
                                 <span class="valor">
-                                    {% if venta.comentarios %}
-                                        {{ venta.comentarios }}
-                                    {% else %}
-                                        <span class="vacio">Sin notas</span>
-                                    {% endif %}
+                                    {% if venta.comentario %}{{ venta.comentario }}{% else %}<span class="vacio">Sin comentario</span>{% endif %}
                                 </span>
                             </div>
 
+                            {# Solo en una venta anulada. #}
+                            {% if venta.estado == "Anulada" %}
+                            <div class="detalle-campo">
+                                <span class="etiqueta">Razón de la anulación</span>
+                                <span class="valor">{{ venta.get_razon_anulacion_display }}</span>
+                            </div>
                             <div class="detalle-campo detalle-notas">
-                                <span class="etiqueta">Notas de anulacion</span>
+                                <span class="etiqueta">Notas de la anulación</span>
                                 <span class="valor">
-                                    {% if venta.notas_anulacion %}
-                                        {{ venta.notas_anulacion }}
-                                    {% else %}
-                                        <span class="vacio">Sin notas</span>
-                                    {% endif %}
+                                    {% if venta.notas_anulacion %}{{ venta.notas_anulacion }}{% else %}<span class="vacio">Sin notas</span>{% endif %}
                                 </span>
                             </div>
+                            {% endif %}
 
                         </div>
                     </td>
                 </tr>
 
                 {% empty %}
+                {# Ninguna venta coincide con los filtros aplicados #}
                 <tr>
-                    <td colspan="7">
+                    <td colspan="6">
                         <div class="estado-vacio">
                             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
                                  stroke-width="1.5" aria-hidden="true">
@@ -171,7 +123,7 @@
                                 <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
                             </svg>
                             <p>No se encontraron ventas.</p>
-                            <p class="sugerencia">Proba ajustando o limpiando los filtros aplicados.</p>
+                            <p class="sugerencia">Pruebe ajustando o limpiando los filtros aplicados.</p>
                         </div>
                     </td>
                 </tr>
@@ -181,37 +133,36 @@
         </table>
     </div>
 
+    {% comment %}
+      Pie con resumen y paginacion. Los enlaces usan hx-get para cambiar de
+      pagina sin recargar, conservan el href como respaldo y arrastran los
+      filtros activos.
+    {% endcomment %}
     {% if pagina.paginator.count %}
     <div class="tabla-pie">
         <span class="info">
             Mostrando {{ pagina.start_index }} a {{ pagina.end_index }}
-            de {{ pagina.paginator.count }} ventas
+            de {{ pagina.paginator.count }} venta{% if pagina.paginator.count != 1 %}s{% endif %}
         </span>
 
         {% if pagina.paginator.num_pages > 1 %}
         <div class="paginacion">
-
             {% if pagina.has_previous %}
-                <a class="pagina" aria-label="Pagina anterior"
+                <a class="pagina" aria-label="Página anterior"
                    href="?page={{ pagina.previous_page_number }}{% if querystring %}&amp;{{ querystring }}{% endif %}"
                    hx-get="?page={{ pagina.previous_page_number }}{% if querystring %}&amp;{{ querystring }}{% endif %}"
                    hx-target="#tabla-ventas" hx-swap="outerHTML"
                    hx-push-url="true" data-sin-carga>&lsaquo;</a>
             {% else %}
-                <button type="button" class="pagina" disabled aria-label="Pagina anterior">&lsaquo;</button>
+                <button type="button" class="pagina" disabled aria-label="Página anterior">&lsaquo;</button>
             {% endif %}
 
             {% for numero in rango_paginas %}
                 {% if numero == elipsis %}
                     <button type="button" class="pagina" disabled>{{ numero }}</button>
-                {% elif numero == pagina.number %}
-                    <a class="pagina activa" aria-current="page"
-                       href="?page={{ numero }}{% if querystring %}&amp;{{ querystring }}{% endif %}"
-                       hx-get="?page={{ numero }}{% if querystring %}&amp;{{ querystring }}{% endif %}"
-                       hx-target="#tabla-ventas" hx-swap="outerHTML"
-                       hx-push-url="true" data-sin-carga>{{ numero }}</a>
                 {% else %}
-                    <a class="pagina"
+                    <a class="pagina {% if numero == pagina.number %}activa{% endif %}"
+                       {% if numero == pagina.number %}aria-current="page"{% endif %}
                        href="?page={{ numero }}{% if querystring %}&amp;{{ querystring }}{% endif %}"
                        hx-get="?page={{ numero }}{% if querystring %}&amp;{{ querystring }}{% endif %}"
                        hx-target="#tabla-ventas" hx-swap="outerHTML"
@@ -220,15 +171,14 @@
             {% endfor %}
 
             {% if pagina.has_next %}
-                <a class="pagina" aria-label="Pagina siguiente"
+                <a class="pagina" aria-label="Página siguiente"
                    href="?page={{ pagina.next_page_number }}{% if querystring %}&amp;{{ querystring }}{% endif %}"
                    hx-get="?page={{ pagina.next_page_number }}{% if querystring %}&amp;{{ querystring }}{% endif %}"
                    hx-target="#tabla-ventas" hx-swap="outerHTML"
                    hx-push-url="true" data-sin-carga>&rsaquo;</a>
             {% else %}
-                <button type="button" class="pagina" disabled aria-label="Pagina siguiente">&rsaquo;</button>
+                <button type="button" class="pagina" disabled aria-label="Página siguiente">&rsaquo;</button>
             {% endif %}
-
         </div>
         {% endif %}
     </div>

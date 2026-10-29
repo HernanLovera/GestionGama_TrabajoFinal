@@ -22,6 +22,7 @@ from decimal import Decimal
 from django.core.management.base import BaseCommand
 from django.db import transaction
 
+from apps.descuentos.models import Descuento
 from apps.inventario.models import (
     Categoria,
     Marca,
@@ -44,10 +45,9 @@ PESO = Producto.TipoMedicion.PESO
 # La ruta va de la categoría raíz a la subcategoría más profunda (hasta tres
 # niveles), para que el filtro en cascada de la pantalla tenga con qué probarse.
 #
-# Por ahora ningún producto vence: el alta de un producto expirable pide su
-# descuento por expiración, y cambiar su stock pide la carga de lotes, y el
-# módulo de descuentos todavía no lo implementa. Al adaptarlo, se marcan como
-# expirables las pinturas, los solventes y los aglomerantes.
+# Vencen los productos para los que tiene sentido: las pinturas, el diluyente
+# y los aglomerantes (cemento y cal). Sus descuentos por expiración los carga el
+# comando poblar_descuentos.
 # ----------------------------------------------------------------------------
 MANUALES = ("Herramientas", "Manuales")
 CATALOGO = [
@@ -138,7 +138,7 @@ CATALOGO = [
         ["1 L", "4 L", "10 L", "20 L"],
         False,
         UNIDADES,
-        False,
+        True,
     ),
     (
         "Esmalte sintetico",
@@ -147,7 +147,7 @@ CATALOGO = [
         ["0.5 L", "1 L", "4 L"],
         False,
         UNIDADES,
-        False,
+        True,
     ),
     (
         "Barniz marino",
@@ -156,9 +156,9 @@ CATALOGO = [
         ["1 L", "4 L"],
         False,
         UNIDADES,
-        False,
+        True,
     ),
-    ("Diluyente", ("Pinturas",), "PIN", ["1 L", "5 L"], False, UNIDADES, False),
+    ("Diluyente", ("Pinturas",), "PIN", ["1 L", "5 L"], False, UNIDADES, True),
     (
         "Rodillo de pintura",
         ("Pinturas", "Accesorios"),
@@ -195,8 +195,8 @@ CATALOGO = [
     ("Canilla de bronce", ("Plomeria",), "PLO", ['1/2"', '3/4"'], False, UNIDADES, False),
     ("Teflon en cinta", ("Plomeria",), "PLO", ["10 m", "20 m"], True, UNIDADES, False),
     ("Sifon flexible", ("Plomeria",), "PLO", ["Estandar"], False, UNIDADES, False),
-    ("Bolsa de cemento", ("Construccion",), "CON", ["25 kg", "50 kg"], False, PESO, False),
-    ("Bolsa de cal", ("Construccion",), "CON", ["25 kg"], False, PESO, False),
+    ("Bolsa de cemento", ("Construccion",), "CON", ["25 kg", "50 kg"], False, PESO, True),
+    ("Bolsa de cal", ("Construccion",), "CON", ["25 kg"], False, PESO, True),
     ("Malla de alambre", ("Construccion",), "CON", ["1 m", "2 m"], False, UNIDADES, False),
     ("Ladrillo hueco", ("Construccion",), "CON", ["8 cm", "12 cm", "18 cm"], True, UNIDADES, False),
 ]
@@ -242,6 +242,7 @@ class Command(BaseCommand):
         self.stdout.write(f"Marcas disponibles: {len(marcas)}")
 
         creados_e, creados_f = self._crear_productos(categorias, marcas, cantidad)
+        self._dar_de_baja_algunos()
 
         self._mostrar_resumen(creados_e, creados_f)
 
@@ -257,6 +258,10 @@ class Command(BaseCommand):
         empaquetado con la misma protección. Las categorías se borran de la
         más profunda a la raíz, porque cada subcategoría protege a su padre.
         """
+        # Los descuentos dependen de los productos (el por expiración los
+        # protege): se borran antes, con sus lotes.
+        borrados_d = Descuento.objects.count()
+        Descuento.objects.all().delete()
         borrados_f, _ = ProductoFraccionado.objects.all().delete()
         borrados_e, _ = ProductoEmpaquetado.objects.all().delete()
         borradas_c = 0
@@ -269,7 +274,8 @@ class Command(BaseCommand):
 
         self.stdout.write(
             self.style.WARNING(
-                f"Eliminados {borrados_e} empaquetados, {borrados_f} fraccionados, "
+                f"Eliminados {borrados_d} descuentos, {borrados_e} empaquetados, "
+                f"{borrados_f} fraccionados, "
                 f"{borradas_c} categorías, {borradas_m} marcas, {borrados_mo} modelos "
                 f"y {borrados_t} tamaños."
             )
@@ -398,6 +404,25 @@ class Command(BaseCommand):
                 creados_f += 1
 
         return creados_e, creados_f
+
+    def _dar_de_baja_algunos(self):
+        """
+        Deja tres productos dados de baja, para revisar cómo se muestran (por
+        ejemplo, tachados en la consulta de un descuento por plazo). Se marcan
+        directamente en la base: la baja del sistema todavía no funciona, porque
+        consulta a módulos que no existen (pedidos, proveedores, reservas). Se
+        eligen no fraccionables ni expirables, que no arrastran a otro producto
+        ni a un descuento.
+        """
+        candidatos = list(
+            ProductoEmpaquetado.objects.filter(
+                es_fraccionable=False, es_expirable=False, baja=False
+            ).order_by("pk")
+        )
+        if Producto.objects.filter(baja=True).exists() or len(candidatos) < 3:
+            return
+        elegidos = random.sample(candidatos, 3)  # nosec B311
+        Producto.objects.filter(pk__in=[p.pk for p in elegidos]).update(baja=True)
 
     def _mostrar_resumen(self, creados_e, creados_f):
         self.stdout.write(

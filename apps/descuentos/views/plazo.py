@@ -1,212 +1,92 @@
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
-from django.shortcuts import get_object_or_404, render
+from django.core.exceptions import ValidationError
+from django.db.models import Count, Q
+from django.http import HttpResponse
+from django.shortcuts import render
 from django.urls import reverse
+from django.utils import timezone
 from django.views.decorators.http import require_POST
 
+from apps.comun.operaciones import ejecutar_operacion
 from apps.inventario.models import Producto
+from apps.usuarios.servicios import tiene_permiso
 
-from ..forms import DescuentoPlazoEditarForm, DescuentoPlazoForm, buscar_productos
-from ..models import DescuentoPlazo
-from .comunes import _redirigir_al_listado, _volver_al_listado
+from ..forms import DescPorPlazoForm, DescPorPlazoModificarForm, buscar_productos
+from ..models import DescPorPlazo
 
 PLANTILLA_PRODUCTOS_PLAZO = "descuentos/partials/_modal_productos_plazo.html"
 PLANTILLA_ALTA_PLAZO = "descuentos/partials/_modal_agregar_plazo.html"
+PLANTILLA_LISTA_PRODUCTOS = "descuentos/partials/_lista_productos_plazo.html"
 PLANTILLA_CONFIRMAR_ACCION = "descuentos/partials/_modal_confirmar_accion.html"
 PLANTILLA_SUGERENCIAS_PLZ = "descuentos/partials/_sugerencias_productos.html"
 PLANTILLA_EDITAR_PLAZO = "descuentos/partials/_modal_editar_plazo.html"
+# Ventana común del sistema: informa por qué no se puede seguir y solo ofrece cerrarla.
+PLANTILLA_AVISO = "partials/_modal_aviso.html"
 
 
 def _productos_elegidos(identificadores):
     """
-    Recupera los datos de los productos que ya se agregaron a la lista.
-
-    Sirve para volver a dibujar la tabla del formulario cuando este se
-    reconstruye: al fallar una validación, o al volver desde la
-    confirmación, la selección tiene que seguir ahí.
-
-    Los identificadores son claves primarias. Con Producto como tabla
-    real ya no hace falta el compuesto "tipo-pk" que antes distinguía de
-    qué modelo venía cada uno.
-
-    Se resuelve con una sola consulta y después se reordena en Python:
-    pedir los productos uno por uno costaría una consulta por cada
-    elemento de la lista.
+    Los productos de la lista del alta (sus ids, como los envía la pantalla),
+    en el orden en que el usuario los agregó y sin repetir. Los ids que no
+    corresponden a ningún producto se descartan.
     """
-    if not identificadores:
-        return []
-
-    claves = [c.strip() for c in identificadores.split(",") if c.strip().isdigit()]
-
-    if not claves:
-        return []
-
-    encontrados = {str(p.pk): p for p in Producto.objects.filter(pk__in=claves, activo=True)}
-
-    # Se respeta el orden en que el usuario los agregó, no el de la consulta.
-    return [
-        {
-            "identificador": clave,
-            "nombre": encontrados[clave].nombre,
-            "codigo": encontrados[clave].codigo,
-        }
-        for clave in claves
-        if clave in encontrados
-    ]
+    claves = [int(clave) for clave in identificadores if str(clave).isdigit()]
+    encontrados = Producto.objects.in_bulk(claves)
+    return [encontrados[clave] for clave in dict.fromkeys(claves) if clave in encontrados]
 
 
-def _contexto_plazo(form):
-    """
-    Arma el contexto del modal de alta de plazo.
-
-    Se saca a su propia función porque los tres pasos del flujo pueden
-    necesitar devolver este mismo formulario: el primero para mostrarlo, y
-    los otros dos si la validación falla.
-    """
-    # Los productos se leen del valor crudo del campo y no de cleaned_data:
-    # cuando el formulario trae errores, cleaned_data puede no incluirlo, y la
-    # lista igual debe seguir visible.
-    identificadores = form.data.get("productos_afectados", "") if form.is_bound else ""
-
-    return {
-        "form": form,
-        "elegidos": _productos_elegidos(identificadores),
-    }
-
-
-def _obtener_plazo(pk):
-    """Busca un descuento por plazo por su clave primaria."""
-    return get_object_or_404(DescuentoPlazo, pk=pk)
+def _contexto_plazo(request, form):
+    """El formulario de alta, con la lista de productos que el usuario había cargado."""
+    return {"form": form, "elegidos": _productos_elegidos(request.POST.getlist("productos"))}
 
 
 @login_required
-def productos_plazo(request, pk):
+def ver_productos_plazo(request, pk):
     """
-    Muestra los productos alcanzados por un descuento por plazo.
+    La consulta de un descuento por plazo (botón "Ver (N)"): su nombre, su
+    porcentaje, su plazo y sus productos, ordenados por nombre, con el precio de
+    venta y el precio con el porcentaje del descuento. Los productos dados de
+    baja siguen en la lista: la plantilla los muestra tachados.
 
-    Es de solo lectura: nada de lo que aparece acá se edita. Para
-    modificar el descuento o su lista de productos hay que usar el botón
-    de edición de la fila, que es donde el usuario espera encontrar esa
-    acción.
+    No tiene un permiso propio: alcanza con el de ver la pantalla de
+    descuentos, que se controla igual por si se escribe la dirección.
     """
-    descuento = get_object_or_404(
-        DescuentoPlazo.objects.prefetch_related("productos_afectados"), pk=pk
-    )
+    if not tiene_permiso(request.user, "descuentos.ver_descuentos"):
+        return render(
+            request, PLANTILLA_AVISO, {"aviso": "No tiene acceso para ver los descuentos."}
+        )
+    descuento = DescPorPlazo.objects.filter(pk=pk, baja=False).first()
+    if descuento is None:
+        return render(request, PLANTILLA_AVISO, {"aviso": "El descuento no existe."})
 
-    # El precio rebajado se calcula acá y no en el template porque los templates
-    # de Django no pueden llamar métodos con argumentos.
-    productos = [
-        {
-            "nombre": producto.nombre,
-            "codigo": producto.codigo,
-            "precio_venta": producto.precio_venta,
-            "precio_rebajado": descuento.precio_rebajado(producto),
-        }
-        for producto in descuento.productos_afectados.all()
-    ]
+    # La plantilla no puede pasarle el producto a precio_rebajado().
+    productos = list(descuento.productos.order_by("nombre"))
+    for producto in productos:
+        producto.precio_con_descuento = descuento.precio_rebajado(producto)
 
     return render(
-        request,
-        PLANTILLA_PRODUCTOS_PLAZO,
-        {"descuento": descuento, "productos": productos},
+        request, PLANTILLA_PRODUCTOS_PLAZO, {"descuento": descuento, "productos": productos}
     )
 
 
 @login_required
 def agregar_plazo(request):
-    """Muestra el formulario vacío de alta por plazo."""
-    return render(request, PLANTILLA_ALTA_PLAZO, _contexto_plazo(DescuentoPlazoForm()))
-
-
-@login_required
-@require_POST
-def confirmar_plazo(request):
-    """
-    Valida los datos y pide confirmación antes de crear el plazo.
-
-    Si la validación falla, se vuelve a mostrar el formulario con los
-    errores, conservando tanto los campos como los productos ya
-    agregados.
-    """
-    form = DescuentoPlazoForm(request.POST)
-
-    if not form.is_valid():
-        return render(request, PLANTILLA_ALTA_PLAZO, _contexto_plazo(form))
-
-    datos = {campo: request.POST.get(campo, "") for campo in form.fields}
-    elegidos = _productos_elegidos(datos["productos_afectados"])
-
-    # clean_fecha_inicio y clean_fecha_fin ya devolvieron cada fecha como una
-    # tupla (día, mes): no hace falta volver a parsear el texto acá.
-    dia_i, mes_i = form.cleaned_data["fecha_inicio"]
-    dia_f, mes_f = form.cleaned_data["fecha_fin"]
-
-    detalle = (
-        f"El descuento del {form.cleaned_data['porcentaje_desc']}% regirá "
-        f"del {dia_i:02d}/{mes_i:02d} al {dia_f:02d}/{mes_f:02d} "
-        f"de cada año, sobre {len(elegidos)} "
-        f"producto{'s' if len(elegidos) != 1 else ''}."
-    )
-
-    return render(
-        request,
-        PLANTILLA_CONFIRMAR_ACCION,
-        {
-            "mensaje": "¿Está seguro de que desea crear este plazo de descuento?",
-            "detalle": detalle,
-            "datos": datos.items(),
-            "url_aplicar": reverse("descuentos:aplicar_plazo"),
-            "url_volver": reverse("descuentos:volver_plazo"),
-        },
-    )
-
-
-@login_required
-@require_POST
-def volver_plazo(request):
-    """
-    Vuelve al formulario de alta sin perder lo que el usuario había
-    cargado.
-
-    Es lo que dispara el botón Cancelar de la confirmación. Volver
-    directamente al listado obligaría a rearmar la lista de productos
-    entera solo para corregir, por ejemplo, una fecha mal escrita.
-    """
-    return render(request, PLANTILLA_ALTA_PLAZO, _contexto_plazo(DescuentoPlazoForm(request.POST)))
-
-
-@login_required
-@require_POST
-def aplicar_plazo(request):
-    """
-    Da de alta el plazo de descuento.
-
-    Se revalidan los datos porque llegan como campos ocultos del paso
-    anterior, y nada impide que alguien los altere antes de enviarlos. Esa
-    revalidación detecta además si alguno de los productos elegidos fue
-    dado de baja mientras tanto.
-    """
-    form = DescuentoPlazoForm(request.POST)
-
-    if not form.is_valid():
-        return render(request, PLANTILLA_ALTA_PLAZO, _contexto_plazo(form))
-
-    descuento = form.save()
-
-    messages.success(
-        request,
-        f"Se creó el plazo {descuento.nombre} sobre " f"{descuento.cantidad_productos} productos.",
-    )
-    return _redirigir_al_listado("plazo")
+    """Muestra el formulario vacío para dar de alta un descuento por plazo."""
+    if not tiene_permiso(request.user, "descuentos.alta_descuento_plazo"):
+        return render(request, PLANTILLA_ALTA_PLAZO, {"sin_acceso": True})
+    return render(request, PLANTILLA_ALTA_PLAZO, {"form": DescPorPlazoForm(), "elegidos": []})
 
 
 @login_required
 def buscar_producto_plazo(request):
     """
-    Busca productos para llenar el selector múltiple del alta por plazo.
+    Sugerencias para la lista de productos del alta, a medida que el usuario
+    escribe: hasta 8 productos activos cuyo nombre o código contiene el texto.
     """
+    if not tiene_permiso(request.user, "descuentos.alta_descuento_plazo"):
+        return render(request, PLANTILLA_SUGERENCIAS_PLZ, {"sin_acceso": True})
     termino = request.GET.get("busqueda", "").strip()
-
     return render(
         request,
         PLANTILLA_SUGERENCIAS_PLZ,
@@ -215,47 +95,220 @@ def buscar_producto_plazo(request):
 
 
 @login_required
-def editar_plazo(request, pk):
-    """Muestra el formulario de edición con los valores actuales del plazo."""
-    descuento = _obtener_plazo(pk)
+@require_POST
+def seleccionar_producto_plazo(request):
+    """
+    Agrega a la lista del alta el producto elegido en las sugerencias, por su
+    código. Si no existe (o está dado de baja) o ya está en la lista, lo
+    informa y la lista queda como estaba. No registra nada: la lista viaja en
+    el formulario hasta que se confirma el alta.
+    """
+    if not tiene_permiso(request.user, "descuentos.alta_descuento_plazo"):
+        return render(request, PLANTILLA_LISTA_PRODUCTOS, {"sin_acceso": True})
 
+    elegidos = _productos_elegidos(request.POST.getlist("productos"))
+    producto = Producto.objects.filter(
+        cod_producto=request.POST.get("cod_producto", ""), baja=False
+    ).first()
+    error = None
+    if producto is None:
+        error = "El producto no existe."
+    elif producto in elegidos:
+        error = "El producto ya está en la lista."
+    else:
+        elegidos.append(producto)
+    return render(request, PLANTILLA_LISTA_PRODUCTOS, {"elegidos": elegidos, "error": error})
+
+
+@login_required
+@require_POST
+def confirmar_plazo(request):
+    """
+    Botón "Guardar": valida los datos y, si están bien, pregunta si está
+    seguro de crear el descuento. Todavía no registra nada.
+
+    Si algo no es válido, vuelve a mostrar el formulario con cada error en su
+    campo, sin que el usuario pierda lo que ya había cargado.
+    """
+    if not tiene_permiso(request.user, "descuentos.alta_descuento_plazo"):
+        return render(request, PLANTILLA_ALTA_PLAZO, {"sin_acceso": True})
+
+    form = DescPorPlazoForm(request.POST)
+    if not form.is_valid():
+        return render(request, PLANTILLA_ALTA_PLAZO, _contexto_plazo(request, form))
+
+    datos = form.cleaned_data
+    (dia_i, mes_i), (dia_f, mes_f) = datos["fecha_inicio"], datos["fecha_finalizacion"]
+    cantidad = len(datos["productos"])
     return render(
         request,
-        PLANTILLA_EDITAR_PLAZO,
-        {"descuento": descuento, "form": DescuentoPlazoEditarForm(instance=descuento)},
+        PLANTILLA_CONFIRMAR_ACCION,
+        {
+            "mensaje": (
+                f"¿Está seguro de que quiere crear el descuento \"{datos['nombre_desc']}\"?"
+            ),
+            "detalle": (
+                f"El {datos['porcentaje_desc']}% se aplicará del {dia_i:02d}/{mes_i:02d} al "
+                f"{dia_f:02d}/{mes_f:02d} de cada año, sobre {cantidad} "
+                f"producto{'s' if cantidad != 1 else ''}."
+            ),
+            "url_aplicar": reverse("descuentos:aplicar_plazo"),
+            "url_volver": reverse("descuentos:volver_plazo"),
+            # Los datos viajan como campos ocultos hasta la confirmación; los
+            # productos, uno por cada producto de la lista.
+            "datos": [
+                (campo, valor)
+                for campo, valores in request.POST.lists()
+                if campo in form.fields
+                for valor in valores
+            ],
+        },
     )
+
+
+@login_required
+@require_POST
+def volver_plazo(request):
+    """
+    Botón "Cancelar" de la confirmación: vuelve al formulario de alta con los
+    datos y los productos que el usuario había cargado, para que pueda
+    corregir algo antes de crear el descuento.
+
+    Se usan como valores iniciales y no como datos enviados, para no volver a
+    validarlos: ya se validaron al presionar "Guardar".
+    """
+    if not tiene_permiso(request.user, "descuentos.alta_descuento_plazo"):
+        return render(request, PLANTILLA_ALTA_PLAZO, {"sin_acceso": True})
+    form = DescPorPlazoForm(initial=request.POST.dict())
+    return render(request, PLANTILLA_ALTA_PLAZO, _contexto_plazo(request, form))
+
+
+@login_required
+@require_POST
+def aplicar_plazo(request):
+    """
+    Botón "Confirmar": registra el descuento, activo, con sus productos, y
+    anuncia la operación. Después recarga la pantalla de descuentos, que
+    muestra el mensaje arriba de la lista: de éxito o, si hubo una falla
+    inesperada, que no se pudo.
+
+    Si los datos ya no son válidos (por ejemplo, otro usuario dio de baja uno
+    de los productos mientras tanto), vuelve al formulario con el error, sin
+    recargar.
+    """
+    if not tiene_permiso(request.user, "descuentos.alta_descuento_plazo"):
+        return render(request, PLANTILLA_ALTA_PLAZO, {"sin_acceso": True})
+
+    # Los datos se vuelven a validar: viajaron como campos ocultos y pudieron
+    # cambiar o volverse inválidos.
+    form = DescPorPlazoForm(request.POST)
+    if not form.is_valid():
+        return render(request, PLANTILLA_ALTA_PLAZO, _contexto_plazo(request, form))
+
+    datos = form.cleaned_data
+    nombre = datos["nombre_desc"]
+    try:
+        ejecutar_operacion(
+            request.user,
+            "Alta de descuento por plazo",
+            nombre,
+            DescPorPlazo.crear,
+            productos=datos["productos"],
+            nombre_desc=nombre,
+            porcentaje_desc=datos["porcentaje_desc"],
+            dia_inicio=datos["fecha_inicio"][0],
+            mes_inicio=datos["fecha_inicio"][1],
+            dia_finalizacion=datos["fecha_finalizacion"][0],
+            mes_finalizacion=datos["fecha_finalizacion"][1],
+        )
+    except ValidationError as error:
+        form.agregar_errores(error)
+        return render(request, PLANTILLA_ALTA_PLAZO, _contexto_plazo(request, form))
+    except Exception:
+        messages.error(request, "No se pudo crear el descuento. Intente nuevamente.")
+    else:
+        messages.success(request, f'Descuento "{nombre}" creado con éxito.')
+
+    # HX-Refresh le pide a HTMX que recargue la página actual: la pantalla de
+    # descuentos se vuelve a armar con los filtros que tenía y muestra el mensaje.
+    respuesta = HttpResponse()
+    respuesta["HX-Refresh"] = "true"
+    return respuesta
+
+
+def plazo_a_modificar(request, pk):
+    """
+    Controla lo que comparten los cuatro pedidos de la modificación: que el
+    usuario tenga el permiso de modificar descuentos por plazo y que el
+    descuento exista, sea por plazo y no esté dado de baja.
+
+    Devuelve el descuento (con la cantidad de sus productos) y None, o None y la
+    respuesta que informa por qué no se puede seguir (el modal con el aviso).
+    """
+    if not tiene_permiso(request.user, "descuentos.modificar_descuento_plazo"):
+        aviso = "No tiene acceso para modificar descuentos por plazo."
+    else:
+        descuento = (
+            DescPorPlazo.objects.filter(pk=pk, baja=False)
+            .annotate(cantidad_productos=Count("productos"))
+            .first()
+        )
+        if descuento is not None:
+            return descuento, None
+        aviso = "El descuento no existe."
+    return None, render(request, PLANTILLA_EDITAR_PLAZO, {"aviso": aviso})
+
+
+@login_required
+def editar_plazo(request, pk):
+    """
+    Muestra el formulario de modificación con el nombre y el porcentaje
+    actuales del descuento; las fechas y los productos, como información.
+    """
+    descuento, aviso = plazo_a_modificar(request, pk)
+    if aviso:
+        return aviso
+    form = DescPorPlazoModificarForm(
+        initial={"nombre_desc": descuento.nombre_desc, "porcentaje_desc": descuento.porcentaje_desc}
+    )
+    return render(request, PLANTILLA_EDITAR_PLAZO, {"descuento": descuento, "form": form})
 
 
 @login_required
 @require_POST
 def confirmar_editar_plazo(request, pk):
     """
-    Valida los datos editados y pide confirmación.
+    Botón "Guardar": valida los datos y, si están bien, pregunta si está
+    seguro de modificar el descuento. Todavía no modifica nada.
+
+    Si algo no es válido, vuelve a mostrar el formulario con cada error en su
+    campo, sin que el usuario pierda lo que ya había cambiado.
     """
-    descuento = _obtener_plazo(pk)
-    form = DescuentoPlazoEditarForm(request.POST, instance=descuento)
+    descuento, aviso = plazo_a_modificar(request, pk)
+    if aviso:
+        return aviso
 
+    form = DescPorPlazoModificarForm(request.POST)
     if not form.is_valid():
-        return render(
-            request,
-            PLANTILLA_EDITAR_PLAZO,
-            {"descuento": descuento, "form": form},
-        )
-
-    datos = {campo: request.POST.get(campo, "") for campo in form.fields}
+        return render(request, PLANTILLA_EDITAR_PLAZO, {"descuento": descuento, "form": form})
 
     return render(
         request,
         PLANTILLA_CONFIRMAR_ACCION,
         {
-            "mensaje": "¿Está seguro que desea modificar este plazo de descuento?",
-            "detalle": (
-                f"El nombre del descuento será {form.cleaned_data['nombre']}, "
-                f"y el porcentaje del descuento será {form.cleaned_data['porcentaje_desc']}%."
+            "mensaje": (
+                f'¿Está seguro de que quiere modificar el descuento "{descuento.nombre_desc}"?'
             ),
-            "datos": datos.items(),
+            "detalle": (
+                f"Quedará como \"{form.cleaned_data['nombre_desc']}\", "
+                f"con el {form.cleaned_data['porcentaje_desc']}%."
+            ),
             "url_aplicar": reverse("descuentos:aplicar_editar_plazo", args=[pk]),
             "url_volver": reverse("descuentos:volver_editar_plazo", args=[pk]),
+            # Los datos viajan como campos ocultos hasta la confirmación.
+            "datos": [
+                (campo, request.POST[campo]) for campo in form.fields if campo in request.POST
+            ],
         },
     )
 
@@ -264,112 +317,192 @@ def confirmar_editar_plazo(request, pk):
 @require_POST
 def volver_editar_plazo(request, pk):
     """
-    Vuelve al formulario de edición sin perder lo que el usuario había
-    cargado.
+    Botón "Cancelar" de la confirmación: vuelve al formulario con lo que el
+    usuario había cambiado, para que pueda corregirlo.
 
-    Es lo que dispara el botón Cancelar de la confirmación.
+    Se usan como valores iniciales y no como datos enviados, para no volver a
+    validarlos: ya se validaron al presionar "Guardar".
     """
-    descuento = _obtener_plazo(pk)
-
-    form = DescuentoPlazoEditarForm(request.POST, instance=descuento)
-
-    return render(
-        request,
-        PLANTILLA_EDITAR_PLAZO,
-        {"descuento": descuento, "form": form},
-    )
+    descuento, aviso = plazo_a_modificar(request, pk)
+    if aviso:
+        return aviso
+    form = DescPorPlazoModificarForm(initial=request.POST.dict())
+    return render(request, PLANTILLA_EDITAR_PLAZO, {"descuento": descuento, "form": form})
 
 
 @login_required
 @require_POST
 def aplicar_editar_plazo(request, pk):
     """
-    Guarda los cambios del plazo.
+    Botón "Confirmar": guarda el nombre y el porcentaje y anuncia la operación,
+    con el nombre nuevo. Después recarga la pantalla de descuentos, que muestra
+    el mensaje arriba de la lista: de éxito o, si hubo una falla inesperada, que
+    no se pudo.
 
-    Se revalidan los datos porque llegan como campos ocultos del paso
-    anterior, y nada impide que alguien los altere antes de enviarlos.
+    Si los datos ya no son válidos, vuelve al formulario con el error, sin
+    recargar.
     """
-    descuento = _obtener_plazo(pk)
-    form = DescuentoPlazoEditarForm(request.POST, instance=descuento)
+    descuento, aviso = plazo_a_modificar(request, pk)
+    if aviso:
+        return aviso
 
+    # Los datos se vuelven a validar: viajaron como campos ocultos y pudieron
+    # cambiar.
+    form = DescPorPlazoModificarForm(request.POST)
     if not form.is_valid():
-        return render(
-            request,
-            PLANTILLA_EDITAR_PLAZO,
-            {"descuento": descuento, "form": form},
+        return render(request, PLANTILLA_EDITAR_PLAZO, {"descuento": descuento, "form": form})
+
+    nombre = form.cleaned_data["nombre_desc"]
+    try:
+        ejecutar_operacion(
+            request.user,
+            "Modificación de descuento por plazo",
+            nombre,
+            descuento.modificar,
+            **form.cleaned_data,
         )
+    except ValidationError as error:
+        form.agregar_errores(error)
+        return render(request, PLANTILLA_EDITAR_PLAZO, {"descuento": descuento, "form": form})
+    except Exception:
+        messages.error(request, "No se pudo modificar el descuento. Intente nuevamente.")
+    else:
+        messages.success(request, f'Descuento "{nombre}" modificado con éxito.')
 
-    form.save()
+    # Recarga la pantalla de descuentos con los filtros que tenía.
+    respuesta = HttpResponse()
+    respuesta["HX-Refresh"] = "true"
+    return respuesta
 
-    messages.success(request, f"Se actualizó el plazo {descuento.nombre}.")
-    return _volver_al_listado(request)
+
+def plazo_a_dar_de_baja(request, pk):
+    """
+    Controla lo que comparten los dos pedidos de la baja: que el usuario tenga
+    el permiso de dar de baja descuentos por plazo y que el descuento exista,
+    sea por plazo y no esté dado de baja.
+
+    Devuelve el descuento (con la cantidad de sus productos) y None, o None y la
+    respuesta que informa por qué no se puede seguir (la ventana con el aviso).
+    """
+    if not tiene_permiso(request.user, "descuentos.baja_descuento_plazo"):
+        aviso = "No tiene acceso para dar de baja descuentos por plazo."
+    else:
+        # A los productos dados de baja ya no se les aplica: no se cuentan.
+        descuento = (
+            DescPorPlazo.objects.filter(pk=pk, baja=False)
+            .annotate(cantidad_productos=Count("productos", filter=Q(productos__baja=False)))
+            .first()
+        )
+        if descuento is not None:
+            return descuento, None
+        aviso = "El descuento no existe."
+    return None, render(request, PLANTILLA_AVISO, {"aviso": aviso})
 
 
 @login_required
-def eliminar_plazo(request, pk):
+def baja_plazo(request, pk):
     """
-    Pide confirmación antes de eliminar un plazo de descuento.
+    El botón de baja de la fila: pregunta si está seguro de dar de baja el
+    descuento y avisa a cuántos productos (no dados de baja) dejará de
+    aplicarse. Todavía no da de baja nada.
+    """
+    descuento, aviso = plazo_a_dar_de_baja(request, pk)
+    if aviso:
+        return aviso
 
-    No hay paso de formulario: no hay nada que completar, solo que
-    confirmar. El detalle avisa a cuántos productos deja de aplicárseles
-    el descuento, que es el efecto menos evidente de la operación.
-    """
-    descuento = _obtener_plazo(pk)
     cantidad = descuento.cantidad_productos
-
     return render(
         request,
         PLANTILLA_CONFIRMAR_ACCION,
         {
-            "mensaje": "¿Está seguro que desea eliminar este plazo de descuento?",
-            "detalle": (
-                f"{descuento.nombre} dejará de aplicarse a {cantidad} "
-                f"producto{'s' if cantidad != 1 else ''}. "
-                f"Esta acción no se puede deshacer."
+            "mensaje": (
+                f'¿Está seguro de que quiere dar de baja el descuento "{descuento.nombre_desc}"?'
             ),
-            "datos": {}.items(),
-            "url_aplicar": reverse("descuentos:aplicar_eliminar_plazo", args=[pk]),
+            "detalle": (
+                f"Dejará de aplicarse a {cantidad} producto{'s' if cantidad != 1 else ''}."
+            ),
+            "datos": [],
+            "url_aplicar": reverse("descuentos:aplicar_baja_plazo", args=[pk]),
         },
     )
 
 
 @login_required
 @require_POST
-def aplicar_eliminar_plazo(request, pk):
-    """Elimina el plazo de descuento de forma definitiva."""
-    descuento = _obtener_plazo(pk)
-    nombre = descuento.nombre
+def aplicar_baja_plazo(request, pk):
+    """
+    Botón "Confirmar": da de baja el descuento (baja lógica: se conserva con sus
+    productos) y anuncia la operación. Después recarga la pantalla de
+    descuentos, que muestra el mensaje arriba de la lista: de éxito o, si hubo
+    una falla inesperada, que no se pudo.
+    """
+    descuento, aviso = plazo_a_dar_de_baja(request, pk)
+    if aviso:
+        return aviso
 
-    descuento.delete()
+    nombre = descuento.nombre_desc
+    try:
+        ejecutar_operacion(request.user, "Baja de descuento por plazo", nombre, descuento.dar_baja)
+    except Exception:
+        messages.error(request, "No se pudo dar de baja el descuento. Intente nuevamente.")
+    else:
+        messages.success(request, f'Descuento "{nombre}" dado de baja con éxito.')
 
-    messages.success(request, f"Se eliminó el plazo {nombre}.")
-    return _volver_al_listado(request)
+    # Recarga la pantalla de descuentos con los filtros que tenía.
+    respuesta = HttpResponse()
+    respuesta["HX-Refresh"] = "true"
+    return respuesta
 
 
 @login_required
 @require_POST
 def cambiar_estado_plazo(request, pk, activar):
     """
-    Activa o desactiva un plazo de descuento.
+    Activa o desactiva un descuento por plazo (botones "Activar" y
+    "Desactivar" de la fila), sin confirmación: la URL indica cuál de las dos.
 
-    Una sola vista atiende las dos acciones: en el fondo son la misma
-    operación, y solo cambia el valor booleano que se asigna según lo que
-    indique la URL. Separarlas en dos vistas duplicaría la búsqueda del
-    registro y el manejo de la respuesta.
-
-    Un plazo desactivado deja de aplicar su descuento aunque la fecha caiga
-    dentro del rango. Eso se nota en dos lugares: el indicador de la
-    columna de duración pasa a gris y deja de pulsar, y al registrar una
-    venta el descuento ya no se tiene en cuenta.
+    Siempre termina recargando la pantalla de descuentos, que muestra el
+    mensaje arriba de la lista: de éxito (al activar, también desde cuándo se
+    aplica) o por qué no se pudo (sin el permiso, el descuento no existe, ya
+    tenía ese estado, o una falla inesperada).
     """
-    descuento = _obtener_plazo(pk)
+    accion = "activar" if activar else "desactivar"
+    if not tiene_permiso(request.user, "descuentos.act_desac_descuento"):
+        messages.error(request, "No tiene acceso para activar o desactivar descuentos por plazo.")
+    else:
+        descuento = DescPorPlazo.objects.filter(pk=pk, baja=False).first()
+        if descuento is None:
+            messages.error(request, "El descuento no existe.")
+        else:
+            try:
+                ejecutar_operacion(
+                    request.user,
+                    (
+                        "Activación de descuento por plazo"
+                        if activar
+                        else "Desactivación de descuento por plazo"
+                    ),
+                    descuento.nombre_desc,
+                    descuento.activar if activar else descuento.desactivar,
+                )
+            except ValidationError as error:
+                # Por ejemplo, ya estaba activo (desde una pantalla desactualizada).
+                messages.error(request, error.messages[0])
+            except Exception:
+                messages.error(request, f"No se pudo {accion} el descuento. Intente nuevamente.")
+            else:
+                realizada = "activado" if activar else "desactivado"
+                mensaje = f'Descuento "{descuento.nombre_desc}" {realizada} con éxito.'
+                if activar and descuento.aplica_en(timezone.localdate()):
+                    mensaje += " Comenzará a aplicarse inmediatamente."
+                elif activar:
+                    mensaje += (
+                        f" Comenzará a aplicarse el "
+                        f"{descuento.dia_inicio:02d}/{descuento.mes_inicio:02d}."
+                    )
+                messages.success(request, mensaje)
 
-    # Se guarda solo esta columna: el resto del registro no cambia, y limitar
-    # la escritura evita pisar una edición hecha en paralelo.
-    descuento.estado_descuento = activar
-    descuento.save(update_fields=["estado_descuento"])
-
-    accion = "activó" if activar else "desactivó"
-    messages.success(request, f"Se {accion} el plazo {descuento.nombre}.")
-
-    return _volver_al_listado(request)
+    # Recarga la pantalla de descuentos con los filtros que tenía.
+    respuesta = HttpResponse()
+    respuesta["HX-Refresh"] = "true"
+    return respuesta

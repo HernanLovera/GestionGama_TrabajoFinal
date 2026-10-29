@@ -8,7 +8,8 @@ pruebas de Django, como lo haría el navegador, y verifica lo que recibe el usua
 
 Fuentes: CU-01, CU-04, el DSS de CU-01, los contratos CO-01 y CO-02, sus DSD,
 RF-01, RF-02, RF-06, RF-20, RF-21, RNF-10 y las decisiones del autor D-58, D-104
-y D-105 a D-109.
+y D-105 a D-109. El pedido del descuento por expiración al dar de alta un producto
+expirable (sección 11.1): CU-90, CU-119, DEP-07a y D-216 a D-218.
 
 Del código existente se toman solo los nombres de las URL (agregar_producto,
 confirmar_agregar, volver_agregar, aplicar_agregar) y el dato "form" que la
@@ -20,12 +21,16 @@ Los mensajes se reconocen por una frase clave, no por su texto completo (D-83):
   "éxito"            el alta se realizó (CU-01 paso 8)
   "no tiene acceso"  falta el permiso de alta (D-105)
   "no se pudo"       falla inesperada (D-107)
+  "no se pudo solicitar el descuento"
+                     falla del módulo de descuentos después del alta (D-217)
 El nombre del producto aparece entre comillas en esos mensajes (en el HTML, &quot;).
 
 Puntos de contacto simulados (D-43: solo en las fronteras):
   - permisos (DEP-08): para un usuario sin el permiso de alta se quita ese permiso
     de la respuesta provisoria de permisos;
   - notificaciones: un oyente de prueba anotado en la señal operacion_realizada;
+  - descuentos (DEP-07a, D-216): solicitar_descuento_expiracion, en la pantalla;
+    devuelve la dirección de la ventana del alta del descuento, o None;
   - base de datos: para simular una falla inesperada, el guardado lanza DatabaseError.
 """
 
@@ -53,6 +58,8 @@ URL_AGREGAR = "inventario:confirmar_agregar"  # "Agregar": pide la confirmación
 URL_CANCELAR = "inventario:volver_agregar"  # "Cancelar" en la confirmación
 URL_CONFIRMAR = "inventario:aplicar_agregar"  # "Confirmar": registra
 URL_INVENTARIO = "inventario:inventario"
+DESCUENTO_EXPIRACION = "apps.inventario.views.productos.solicitar_descuento_expiracion"  # DEP-07a
+VENTANA_DEL_DESCUENTO = "/descuentos/simulada/"  # la dirección que devuelve el simulador
 
 
 # ---------------------------------------------------------------------------- ayudas
@@ -424,3 +431,122 @@ class TestAltaProducto:
         contenido = pagina(cliente.get(reverse(URL_INVENTARIO)))
         assert "no se pudo" in contenido
         assert contenido.index("no se pudo") < contenido.index('id="tabla-productos"')
+
+
+# ############################################################################
+# 11.1 DESCUENTO POR EXPIRACIÓN EN EL ALTA — CU-90, CU-119; DEP-07a; D-216 a D-218
+# ############################################################################
+
+
+class TestDescuentoPorExpiracionEnElAlta:
+    @pytest.mark.parametrize("fraccionable", [False, True], ids=["empaquetado", "fraccionable"])
+    def test_confirmar_un_expirable_abre_la_ventana_del_descuento(
+        self, cliente, usuario, datos_paquete, anuncios, fraccionable
+    ):
+        """[CP-100]"""
+        fraccion = {"es_fraccionable": True, "cod_fraccionable": "TOR001F"} if fraccionable else {}
+        datos = formulario(datos_paquete, es_expirable=True, **fraccion)
+
+        with patch(DESCUENTO_EXPIRACION, return_value=VENTANA_DEL_DESCUENTO) as solicitar:
+            respuesta = enviar(cliente, URL_CONFIRMAR, datos)
+
+        # El producto queda registrado antes de pedir el descuento.
+        paquete = ProductoEmpaquetado.objects.get(cod_producto="TOR001")
+        assert paquete.es_expirable is True
+        if fraccionable:
+            assert ProductoFraccionado.objects.get(cod_producto="TOR001F").es_expirable is True
+        assert [anuncio["exito"] for anuncio in anuncios] == [True]
+        # Se pide el descuento una sola vez, por el paquete: el del fraccionado lo
+        # pide descuentos a continuación.
+        solicitar.assert_called_once_with(usuario, paquete)
+        # La respuesta lleva a la ventana del alta del descuento, sin recargar.
+        assert respuesta.status_code == 302
+        assert respuesta.url == VENTANA_DEL_DESCUENTO
+        assert "HX-Refresh" not in respuesta.headers
+        # El mensaje del alta aparece cuando, al final, se recarga el inventario.
+        assert "registrado" in pagina(cliente.get(reverse(URL_INVENTARIO)))
+
+    @pytest.mark.parametrize("situacion", ["no_expirable", "sin_permiso", "alta_fallida"])
+    def test_cuando_no_se_pide_el_descuento(self, cliente, datos_paquete, situacion):
+        """[CP-101]"""
+        datos = formulario(datos_paquete, es_expirable=situacion != "no_expirable")
+        respuesta_de_descuentos = None if situacion == "sin_permiso" else VENTANA_DEL_DESCUENTO
+
+        with patch(DESCUENTO_EXPIRACION, return_value=respuesta_de_descuentos) as solicitar:
+            if situacion == "alta_fallida":
+                with patch.object(
+                    ProductoEmpaquetado, "save", side_effect=DatabaseError("conexión perdida")
+                ):
+                    respuesta = enviar(cliente, URL_CONFIRMAR, datos)
+            else:
+                respuesta = enviar(cliente, URL_CONFIRMAR, datos)
+
+        # La pantalla del inventario se recarga, como en cualquier alta.
+        assert respuesta.headers.get("HX-Refresh") == "true"
+        contenido = pagina(cliente.get(reverse(URL_INVENTARIO)))
+        if situacion == "no_expirable":
+            solicitar.assert_not_called()
+        elif situacion == "sin_permiso":
+            # Descuentos responde que no hay ventana para este usuario.
+            solicitar.assert_called_once()
+        else:
+            # Si el producto no quedó registrado, no se pide su descuento.
+            solicitar.assert_not_called()
+        if situacion == "alta_fallida":
+            assert not Producto.objects.exists()
+            assert "no se pudo" in contenido
+        else:
+            assert ProductoEmpaquetado.objects.filter(cod_producto="TOR001").exists()
+            assert "registrado con éxito" in contenido
+            assert "no se pudo" not in contenido
+
+    def test_falla_del_modulo_de_descuentos_despues_del_alta(
+        self, cliente, usuario, datos_paquete, anuncios
+    ):
+        """[CP-102]"""
+        datos = formulario(
+            datos_paquete, es_expirable=True, es_fraccionable=True, cod_fraccionable="TOR001F"
+        )
+
+        with patch(DESCUENTO_EXPIRACION, side_effect=RuntimeError("Falla del módulo")):
+            respuesta = enviar(cliente, URL_CONFIRMAR, datos)
+
+        # El alta no se deshace: se admite un expirable sin descuento (D-217).
+        assert ProductoEmpaquetado.objects.filter(cod_producto="TOR001").exists()
+        assert ProductoFraccionado.objects.filter(cod_producto="TOR001F").exists()
+        assert anuncios == [
+            {
+                "usuario": usuario,
+                "operacion": "Alta de producto",
+                "detalle": "Caja de tornillos 6x40 y Caja de tornillos 6x40 - a granel",
+                "exito": True,
+                "error": None,
+            }
+        ]
+        assert respuesta.headers.get("HX-Refresh") == "true"
+        contenido = pagina(cliente.get(reverse(URL_INVENTARIO)))
+        assert "registrados con éxito" in contenido
+        assert (
+            "no se pudo solicitar el descuento por expiración de "
+            "&quot;caja de tornillos 6x40&quot;"
+        ) in contenido
+        assert "puede crearlo desde la pantalla de descuentos" in contenido
+
+    def test_alta_de_un_expirable_con_el_modulo_real(self, cliente, datos_paquete):
+        """[CP-111]"""
+        respuesta = cliente.post(
+            reverse(URL_CONFIRMAR),
+            formulario(datos_paquete, es_expirable=True),
+            HTTP_HX_REQUEST="true",
+            follow=True,
+        )
+
+        paquete = ProductoEmpaquetado.objects.get(cod_producto="TOR001")
+        ventana = reverse("descuentos:alta_automatica_expiracion", args=[paquete.pk])
+        assert respuesta.redirect_chain == [(ventana, 302)]
+        # La ventana pide el nombre, el porcentaje y los días de anticipación (CU-90 paso 2).
+        assert set(respuesta.context["form"].fields) == {
+            "nombre_desc",
+            "porcentaje_desc",
+            "dias_anticipacion",
+        }

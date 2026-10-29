@@ -16,6 +16,7 @@ from django.core.exceptions import ValidationError
 from .models import (
     Categoria,
     FormulaCalculo,
+    HistorialProducto,
     Marca,
     Modelo,
     ProductoEmpaquetado,
@@ -132,6 +133,25 @@ class ProductoEmpaquetadoAdmin(BajaLogicaAdmin):
     #   - tipo_producto: lo asigna save() según la subclase
     readonly_fields = ("precio_venta", "estado_stock", "tipo_producto")
 
+    def get_readonly_fields(self, request, obj=None):
+        """
+        Al modificar un producto existente, solo se editan los datos que permite
+        la pantalla de modificación: el código, la medición, el contenido del
+        paquete, si es fraccionable o expirable y el stock se cargan únicamente
+        en el alta (el stock lo cambian después los procesos del sistema).
+        """
+        if obj is None:
+            return self.readonly_fields
+        return (
+            *self.readonly_fields,
+            "cod_producto",
+            "es_fraccionable",
+            "tipo_medicion",
+            "cant_paquete",
+            "es_expirable",
+            "cant_stock",
+        )
+
     fieldsets = (
         (
             "Identificación",
@@ -209,7 +229,8 @@ class ProductoFraccionadoAdmin(admin.ModelAdmin):
     # La baja tampoco se edita: el fraccionado se da de baja junto con su
     # paquete.
     #
-    # Solo el nombre, el código y el stock son propios y editables.
+    # Solo el nombre y el código son propios y editables. El stock lo cambian
+    # los procesos del sistema (fraccionamiento, ventas, pedidos).
     readonly_fields = (
         "marca",
         "modelo",
@@ -220,7 +241,18 @@ class ProductoFraccionadoAdmin(admin.ModelAdmin):
         "precio_venta",
         "tipo_producto",
         "baja",
+        "cant_stock",
     )
+
+    def get_readonly_fields(self, request, obj=None):
+        """
+        Al modificar un fraccionado existente, solo se edita el nombre, como en
+        la pantalla de modificación: el código y el paquete de origen se cargan
+        únicamente en el alta.
+        """
+        if obj is None:
+            return self.readonly_fields
+        return (*self.readonly_fields, "cod_producto", "producto_origen")
 
     # El paquete de origen se muestra como cuadro de búsqueda en vez de un
     # desplegable: con cientos de productos en el inventario, una lista con
@@ -304,3 +336,35 @@ class FormulaCalculoAdmin(admin.ModelAdmin):
             self.message_user(
                 request, "Se recalcularon los precios de venta de todos los productos."
             )
+
+
+@admin.register(HistorialProducto)
+class HistorialProductoAdmin(admin.ModelAdmin):
+    """
+    El historial de cambios de los productos, solo para consultar: lo registra
+    el sistema al dar de alta o modificar un producto, y no se edita a mano.
+    """
+
+    list_display = (
+        "fecha_hora",
+        "cod_producto",
+        "nombre",
+        "tipo_producto",
+        "precio_venta",
+        "precio_compra",
+        "umbral_minimo",
+        "cant_reposicion",
+    )
+    list_filter = ("tipo_producto",)
+    search_fields = ("cod_producto", "nombre")
+    date_hierarchy = "fecha_hora"
+    ordering = ("-fecha_hora", "-pk")
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False

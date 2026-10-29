@@ -1,0 +1,88 @@
+{% comment %}
+  HISTORIAL DE DESCUENTOS - Gestion Gama
+  ----------------------------------------------------------------------------
+  Una fila por cada item de una venta al que se le aplico un descuento, desde
+  la mas reciente, de a 10 por pagina, con los datos tal como estaban al
+  vender. Muestra todas las entradas, tambien las de ventas anuladas.
+
+  Es de solo lectura y se cierra con la X de la esquina. Los botones de la
+  paginacion cambian la pagina sin cerrar la ventana.
+{% endcomment %}
+
+<div class="modal-fondo">
+    <div class="modal-caja modal-caja-historial" role="dialog" aria-modal="true"
+         aria-labelledby="titulo-historial-descuentos">
+
+        <div class="modal-contenido">
+
+            <div class="modal-encabezado">
+                <h2 class="modal-titulo" id="titulo-historial-descuentos">Historial de descuentos</h2>
+                <button type="button" class="modal-cerrar" onclick="cerrarModal()" aria-label="Cerrar">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                         stroke-width="2" aria-hidden="true">
+                        <line x1="18" y1="6" x2="6" y2="18"></line>
+                        <line x1="6" y1="6" x2="18" y2="18"></line>
+                    </svg>
+                </button>
+            </div>
+
+            {% if entradas.paginator.count %}
+            <div class="tabla-historial-envoltorio">
+                <table class="tabla tabla-historial">
+                    <thead>
+                        <tr>
+                            <th>Fecha y hora</th>
+                            <th>Venta</th>
+                            <th>Descuento</th>
+                            <th>Tipo</th>
+                            <th class="num">Porcentaje</th>
+                            <th>Código</th>
+                            <th>Producto</th>
+                            <th class="num">Cantidad</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for entrada in entradas %}
+                        <tr>
+                            <td>{{ entrada.fecha_hora_registro|date:"d/m/Y H:i" }}</td>
+                            <td>{{ entrada.venta.cod_venta }}</td>
+                            <td>{{ entrada.nombre_descuento }}</td>
+                            <td>{{ entrada.get_tipo_descuento_display }}</td>
+                            <td class="num">{{ entrada.porcentaje_desc }} %</td>
+                            <td>{{ entrada.cod_producto }}</td>
+                            <td>{{ entrada.nombre_producto }}</td>
+                            <td class="num">{{ entrada.cantidad_texto }}</td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+            {% else %}
+            <div class="estado-vacio">
+                <p>Todavía no se aplicó ningún descuento en una venta.</p>
+            </div>
+            {% endif %}
+
+            {% if entradas.paginator.num_pages > 1 %}
+            <div class="paginacion paginacion-historial">
+                {% if entradas.has_previous %}
+                <button type="button" class="pagina" aria-label="Página anterior"
+                        hx-get="{% url 'ventas:historial_descuentos' %}?page={{ entradas.previous_page_number }}"
+                        hx-target="#modal-contenedor" hx-swap="innerHTML" data-sin-carga>&lsaquo;</button>
+                {% else %}
+                <button type="button" class="pagina" disabled aria-label="Página anterior">&lsaquo;</button>
+                {% endif %}
+                <span class="pagina-actual">Página {{ entradas.number }} de {{ entradas.paginator.num_pages }}</span>
+                {% if entradas.has_next %}
+                <button type="button" class="pagina" aria-label="Página siguiente"
+                        hx-get="{% url 'ventas:historial_descuentos' %}?page={{ entradas.next_page_number }}"
+                        hx-target="#modal-contenedor" hx-swap="innerHTML" data-sin-carga>&rsaquo;</button>
+                {% else %}
+                <button type="button" class="pagina" disabled aria-label="Página siguiente">&rsaquo;</button>
+                {% endif %}
+            </div>
+            {% endif %}
+
+        </div>
+    </div>
+</div>

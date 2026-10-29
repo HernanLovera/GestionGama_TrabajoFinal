@@ -31,6 +31,27 @@ PERMISOS_PROVISORIOS = {
     "inventario.fraccionar_producto": {"gerente", "empleado"},
     # Dar de baja productos empaquetados (y su fraccionado): gerente y empleado.
     "inventario.baja_producto": {"gerente", "empleado"},
+    # Ver la pantalla de descuentos (su lista, filtro por estado y búsqueda): gerente y empleado.
+    "descuentos.ver_descuentos": {"gerente", "empleado"},
+    # Dar de alta descuentos por plazo: gerente y empleado.
+    "descuentos.alta_descuento_plazo": {"gerente", "empleado"},
+    # Modificar descuentos por plazo (nombre y porcentaje): gerente y empleado.
+    "descuentos.modificar_descuento_plazo": {"gerente", "empleado"},
+    "descuentos.modificar_descuento_expiracion": {"gerente", "empleado"},
+    # Activar y desactivar descuentos por plazo: gerente y empleado.
+    "descuentos.act_desac_descuento": {"gerente", "empleado"},
+    # Dar de baja descuentos por plazo: gerente y empleado.
+    "descuentos.baja_descuento_plazo": {"gerente", "empleado"},
+    "descuentos.baja_descuento_expiracion": {"gerente", "empleado"},
+    # Dar de alta descuentos por expiración: gerente y empleado.
+    "descuentos.alta_descuento_expiracion": {"gerente", "empleado"},
+    # Modificar los lotes de un descuento por expiración: gerente y empleado.
+    "descuentos.cargar_lotes": {"gerente", "empleado"},
+    # Ver la pantalla de ventas (su lista, filtros, búsqueda, los productos de
+    # cada venta y el historial de descuentos): gerente y empleado.
+    "ventas.ver_ventas": {"gerente", "empleado"},
+    # Registrar ventas: gerente y empleado.
+    "ventas.registrar_venta": {"gerente", "empleado"},
 }
 
 

@@ -7,8 +7,9 @@ pruebas de Django, como lo haría el navegador, y verifica lo que recibe el usua
 anuncia para las notificaciones y el aviso a proveedores para la reposición.
 
 Fuentes: CU-25, los contratos CO-28 y CO-29, el DSS de CU-25, los DSD de CO-28 y
-CO-29, RF-03, RF-04, RF-20, RNF-10 y las decisiones del autor D-69, D-70, D-72,
-D-75 y D-129 a D-138.
+CO-29, RF-03, RF-04, RF-20, RNF-05, RNF-10, los puntos de contacto DEP-07b y DEP-07c
+y las decisiones del autor D-69, D-70, D-72, D-75, D-129 a D-138, D-217, D-256 a
+D-259 y D-260.
 
 Del código existente se toman solo los nombres de las URL (fraccionar_producto,
 confirmar_fraccionar, volver_fraccionar, aplicar_fraccionar), que ahora reciben el
@@ -24,6 +25,7 @@ Los mensajes se reconocen por una frase clave, no por su texto completo (D-83):
   "es no fraccionable"             es un fraccionado o un empaquetado no fraccionable
   "no hay paquetes disponibles"    el paquete no tiene stock (D-134)
   "no se pudo"                     falla inesperada (D-135)
+  "no se pudo solicitar la carga"  falla de descuentos al pedir la carga de lotes (D-259)
 El nombre del producto aparece entre comillas en esos mensajes (en el HTML, &quot;).
 
 Puntos de contacto simulados (D-43: solo en las fronteras):
@@ -31,6 +33,9 @@ Puntos de contacto simulados (D-43: solo en las fronteras):
     permiso de la respuesta provisoria de permisos;
   - proveedores (DEP-05): iniciar_reposicion_automatica, donde lo usa el modelo al
     confirmarse el fraccionamiento (D-70);
+  - descuentos (DEP-07c y DEP-07b): descontar_lotes_por_fraccionamiento, donde lo
+    usa el modelo al fraccionar un expirable, y solicitar_carga_de_lotes, en la
+    pantalla (D-259); la prueba de integración CP-268 usa el módulo real;
   - notificaciones: un oyente de prueba anotado en la señal operacion_realizada;
   - base de datos: para simular una falla inesperada, el guardado del fraccionado
     lanza DatabaseError.
@@ -38,14 +43,17 @@ Puntos de contacto simulados (D-43: solo en las fronteras):
 
 import html
 import re
+from datetime import date, timedelta
 from decimal import Decimal
 from unittest.mock import patch
 
 import pytest
 from django.db import DatabaseError
 from django.urls import reverse
+from django.utils import timezone
 
 from apps.comun.operaciones import operacion_realizada
+from apps.descuentos.models import DescPorExpiracion
 from apps.inventario.models import ProductoEmpaquetado, ProductoFraccionado
 from apps.usuarios.models import Usuario
 from apps.usuarios.servicios import PERMISOS_PROVISORIOS
@@ -57,6 +65,9 @@ URL_CONFIRMAR = "inventario:aplicar_fraccionar"  # "Confirmar": fracciona
 URL_INVENTARIO = "inventario:inventario"
 URLS_POST = [URL_GUARDAR, URL_CANCELAR, URL_CONFIRMAR]
 REPOSICION = "apps.inventario.models.iniciar_reposicion_automatica"  # DEP-05
+LOTES_AL_FRACCIONAR = "apps.inventario.models.descontar_lotes_por_fraccionamiento"  # DEP-07c
+CARGA_DE_LOTES = "apps.inventario.views.productos.solicitar_carga_de_lotes"  # DEP-07b
+VENTANA_DE_LOTES = "/descuentos/ventana-de-lotes/"  # lo que devuelve DEP-07b simulado
 CAMPO = "cantidad_a_fraccionar"
 ADVERTENCIA = "por debajo del umbral mínimo"
 
@@ -130,6 +141,14 @@ def reposicion():
     """Proveedores simulado (DEP-05): se registra cada pedido de reposición."""
     with patch(REPOSICION) as simulado:
         yield simulado
+
+
+@pytest.fixture
+def expirable(fraccionado):
+    """CLV001 y su fraccionado CLV001F, expirables (por unidades, 100 por paquete)."""
+    ProductoEmpaquetado.objects.filter(pk=fraccionado.producto_origen.pk).update(es_expirable=True)
+    ProductoFraccionado.objects.filter(pk=fraccionado.pk).update(es_expirable=True)
+    return ProductoFraccionado.objects.get(pk=fraccionado.pk)
 
 
 @pytest.fixture
@@ -532,17 +551,165 @@ class TestFraccionar:
 
 
 # ############################################################################
-# 17. INTEGRACIÓN CON DESCUENTOS (omitida hasta adaptarlo) — D-52, D-72, D-137
+# 17. LOTES AL FRACCIONAR — CU-91, DEP-07b, DEP-07c, D-52, D-72, D-137, D-256 a D-259
 # ############################################################################
 
 
-class TestIntegracionLotesAlFraccionar:
-    @pytest.mark.skip(reason="Pendiente: módulo de descuentos no adaptado (CU-91, DEP-07c).")
-    def test_la_propuesta_de_lotes_abre_la_carga_de_lotes(self, cliente, fraccionado):
+class TestLotesAlFraccionar:
+    @pytest.mark.parametrize(
+        "propuesta",
+        [[(date(2026, 12, 31), Decimal("200"))], []],
+        ids=["con_propuesta", "sin_propuesta"],
+    )
+    def test_si_el_fraccionado_tiene_descuento_se_pide_la_carga_de_lotes(
+        self, cliente, usuario, expirable, anuncios, propuesta
+    ):
+        """[CP-490]"""
+        paquete = expirable.producto_origen
+
+        with (
+            patch(LOTES_AL_FRACCIONAR, return_value=propuesta),
+            patch(CARGA_DE_LOTES, return_value=VENTANA_DE_LOTES) as solicitar,
+        ):
+            respuesta = enviar(cliente, URL_CONFIRMAR, paquete, "2")
+
+        # Se fracciona y, después, se pide la carga con el fraccionado y la propuesta.
+        assert stocks(paquete, expirable) == (Decimal("38"), Decimal("200"))
+        assert [anuncio["exito"] for anuncio in anuncios] == [True]
+        solicitar.assert_called_once()
+        pedido, producto, recibida = solicitar.call_args.args
+        assert pedido.user == usuario
+        assert producto.pk == expirable.pk
+        assert recibida == propuesta
+        # La respuesta lleva a la ventana que devolvió descuentos, sin recargar.
+        assert respuesta.status_code == 302
+        assert respuesta.url == VENTANA_DE_LOTES
+        assert "HX-Refresh" not in respuesta.headers
+        # El mensaje del fraccionamiento aparece cuando, al final, se recarga.
+        assert "con éxito" in pagina(cliente.get(reverse(URL_INVENTARIO)))
+
+    @pytest.mark.parametrize(
+        "caso", ["no_expirable", "sin_descuento", "sin_carga", "fraccionamiento_fallido"]
+    )
+    def test_cuando_no_se_abre_la_carga_de_lotes(self, request, cliente, fraccionado, caso):
+        """[CP-491]"""
+        producto = fraccionado if caso == "no_expirable" else request.getfixturevalue("expirable")
+        paquete = producto.producto_origen
+        devuelve = None if caso == "sin_descuento" else [(date(2026, 12, 31), Decimal("200"))]
+
+        with (
+            patch(LOTES_AL_FRACCIONAR, return_value=devuelve),
+            patch(CARGA_DE_LOTES, return_value=None) as solicitar,
+        ):
+            if caso == "fraccionamiento_fallido":
+                with patch.object(
+                    ProductoFraccionado, "save", side_effect=DatabaseError("conexión perdida")
+                ):
+                    respuesta = enviar(cliente, URL_CONFIRMAR, paquete, "2")
+            else:
+                respuesta = enviar(cliente, URL_CONFIRMAR, paquete, "2")
+
+        # Sin descuento en el fraccionado, o si falló el fraccionamiento, no se pide;
+        # si descuentos no abre la carga (por ejemplo, sin el permiso), se recarga.
+        if caso == "sin_carga":
+            solicitar.assert_called_once()
+        else:
+            solicitar.assert_not_called()
+        assert respuesta.headers.get("HX-Refresh") == "true"
+
+    def test_falla_de_descuentos_al_pedir_la_carga(self, cliente, expirable, anuncios):
+        """[CP-492]"""
+        paquete = expirable.producto_origen
+
+        with (
+            patch(LOTES_AL_FRACCIONAR, return_value=[(date(2026, 12, 31), Decimal("200"))]),
+            patch(CARGA_DE_LOTES, side_effect=RuntimeError("Falla del módulo")),
+        ):
+            respuesta = enviar(cliente, URL_CONFIRMAR, paquete, "2")
+
+        # El fraccionamiento no se deshace: se recarga con el éxito y un aviso.
+        assert stocks(paquete, expirable) == (Decimal("38"), Decimal("200"))
+        assert [anuncio["exito"] for anuncio in anuncios] == [True]
+        assert respuesta.headers.get("HX-Refresh") == "true"
+        contenido = pagina(cliente.get(reverse(URL_INVENTARIO)))
+        assert "con éxito" in contenido
+        assert (
+            "no se pudo solicitar la carga de lotes de "
+            "&quot;caja de clavos 2 pulgadas - a granel&quot;" in contenido
+        )
+
+    def test_la_propuesta_de_lotes_abre_la_carga_de_lotes(self, cliente, expirable):
         """[CP-268]"""
-        # Precondición: el paquete y su fraccionado son expirables y los dos tienen
-        # descuento por expiración, con lotes cargados en el paquete.
-        enviar(cliente, URL_CONFIRMAR, fraccionado.producto_origen, "2")
-        # Verificación: se abre la carga de lotes del fraccionado (CU-91) con la
-        # propuesta precargada: un lote por cada lote descontado del paquete, con su
-        # fecha y la cantidad de paquetes descontados × contenido por paquete (D-72).
+        # El paquete y su fraccionado tienen descuento por expiración, con los 40
+        # paquetes cargados en un lote que vence en 30 días.
+        paquete = ProductoEmpaquetado.objects.get(pk=expirable.producto_origen.pk)
+        vence = timezone.localdate() + timedelta(days=30)
+        DescPorExpiracion.crear("Vto clavos", 20, 5, paquete).asociar_lotes(
+            [(Decimal("40"), vence)]
+        )
+        del_fraccionado = DescPorExpiracion.crear("Vto clavos sueltos", 30, 5, expirable)
+
+        respuesta = enviar(cliente, URL_CONFIRMAR, paquete, "2")
+
+        # Se abre la propuesta del fraccionado: un lote con la fecha del lote
+        # descontado del paquete y 2 paquetes × 100 unidades (D-72).
+        assert respuesta.status_code == 302
+        assert respuesta.url == reverse("descuentos:propuesta_lotes", args=[del_fraccionado.pk])
+        ventana = pagina(cliente.get(respuesta.url, HTTP_HX_REQUEST="true"))
+        assert vence.strftime("%d/%m/%Y") in ventana
+        assert "la propuesta carga 200 de las 200 unidades por cargar" in ventana
+
+        # Al aceptarla, el fraccionado queda con su lote.
+        aceptar = reverse("descuentos:aceptar_propuesta", args=[del_fraccionado.pk])
+        assert cliente.post(aceptar, HTTP_HX_REQUEST="true").headers.get("HX-Refresh") == "true"
+        assert [
+            (lote.fecha_expiracion, lote.cant_unidades) for lote in del_fraccionado.lotes.all()
+        ] == [(vence, Decimal("200"))]
+
+    @pytest.mark.parametrize("sin_cargar", [0, 50], ids=["carga_todo", "faltan_unidades"])
+    def test_un_lote_del_paquete_que_se_descuenta_entero(self, cliente, expirable, sin_cargar):
+        """[CP-494]"""
+        # El caso que encontró el autor: el primer lote del paquete (5 paquetes) es
+        # más chico que lo que se fracciona (6), así que se descuenta entero y su
+        # cantidad viene de la base, con dos decimales.
+        paquete = ProductoEmpaquetado.objects.get(pk=expirable.producto_origen.pk)
+        hoy = timezone.localdate()
+        primero, segundo = hoy + timedelta(days=10), hoy + timedelta(days=30)
+        del_paquete = DescPorExpiracion.crear("Vto clavos", 20, 5, paquete)
+        del_paquete.asociar_lotes([(Decimal("5"), primero), (Decimal("35"), segundo)])
+        del_fraccionado = DescPorExpiracion.crear("Vto clavos sueltos", 30, 5, expirable)
+        # Con "faltan_unidades", el fraccionado ya tenía 50 unidades sin cargar.
+        ProductoFraccionado.objects.filter(pk=expirable.pk).update(cant_stock=sin_cargar)
+
+        respuesta = enviar(cliente, URL_CONFIRMAR, paquete, "6")
+
+        # El fraccionamiento descontó los lotes del paquete y abre la propuesta.
+        assert [
+            (lote.cant_unidades, lote.fecha_expiracion) for lote in del_paquete.lotes.all()
+        ] == [(Decimal("34"), segundo)]
+        assert respuesta.url == reverse("descuentos:propuesta_lotes", args=[del_fraccionado.pk])
+        cliente.get(respuesta.url, HTTP_HX_REQUEST="true")
+
+        aceptar = reverse("descuentos:aceptar_propuesta", args=[del_fraccionado.pk])
+        respuesta = cliente.post(aceptar, HTTP_HX_REQUEST="true")
+
+        esperado = [(primero, Decimal("500")), (segundo, Decimal("100"))]
+        if sin_cargar:
+            # La propuesta no carga todo: se completa en la carga y se confirma.
+            assert "cargue las 50 unidades restantes para continuar" in pagina(respuesta)
+            cliente.post(
+                reverse("descuentos:agregar_lote", args=[del_fraccionado.pk]),
+                {"cantidad": "50", "fecha": (hoy + timedelta(days=5)).isoformat()},
+                HTTP_HX_REQUEST="true",
+            )
+            respuesta = cliente.post(
+                reverse("descuentos:aplicar_lotes", args=[del_fraccionado.pk]),
+                HTTP_HX_REQUEST="true",
+            )
+            esperado = [(hoy + timedelta(days=5), Decimal("50"))] + esperado
+        # Se guarda sin errores y recarga la pantalla.
+        assert respuesta.headers.get("HX-Refresh") == "true"
+        assert [
+            (lote.fecha_expiracion, lote.cant_unidades)
+            for lote in del_fraccionado.lotes.order_by("fecha_expiracion")
+        ] == esperado

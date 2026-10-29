@@ -1,32 +1,23 @@
 {% comment %}
-  ALTA DE DESCUENTO POR EXPIRACION - Gestion Gama (RF-09)
+  ALTA MANUAL DE DESCUENTO POR EXPIRACION - Gestion Gama
   ----------------------------------------------------------------------------
-  A diferencia de los otros dos tipos, este descuento no lo dispara una decision
-  comercial sino el paso del tiempo: el sistema lo aplica cuando algun lote del
-  producto entra en la ventana de anticipacion configurada.
+  Para un producto expirable que no tiene un descuento por expiracion (por
+  ejemplo, porque se cancelo el alta automatica al registrarlo). El usuario
+  elige el producto en el desplegable, que solo ofrece los que lo admiten, y
+  completa los datos del descuento. "Confirmar" lo registra en un solo paso.
 
-  DOS SECTORES
-
-  El producto asociado se elige con un buscador como el del descuento normal,
-  pero acotado: solo aparecen productos que vencen y que no tengan ya un
-  descuento de este tipo.
-
-  Los lotes se cargan en el navegador y viajan como JSON en un campo oculto. La
-  alternativa -un formset de Django- exigiria que cada lote existiera como fila
-  del formulario desde el inicio, y aca la cantidad la decide el usuario sobre
-  la marcha.
+  "Cancelar" y la cruz cierran la ventana sin avisar al servidor: no hay nada
+  que informar.
 {% endcomment %}
 
 <div class="modal-fondo">
-    <div class="modal-caja modal-caja-descuento" role="dialog" aria-modal="true"
-         aria-labelledby="titulo-alta-exp">
+    <div class="modal-caja modal-caja-angosta" role="dialog" aria-modal="true"
+         aria-labelledby="titulo-alta-expiracion">
 
         <div class="modal-contenido">
 
             <div class="modal-encabezado">
-                <h2 class="modal-titulo" id="titulo-alta-exp">
-                    Agregar desc. por expiracion
-                </h2>
+                <h2 class="modal-titulo" id="titulo-alta-expiracion">Agregar desc. por expiración</h2>
                 <button type="button" class="modal-cerrar" onclick="cerrarModal()"
                         aria-label="Cerrar">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
@@ -37,167 +28,11 @@
                 </button>
             </div>
 
-            <form hx-post="{% url 'descuentos:confirmar_expiracion' %}"
+            <form hx-post="{% url 'descuentos:aplicar_expiracion' %}"
                   hx-target="#modal-contenedor"
                   hx-swap="innerHTML"
                   data-sin-carga>
                 {% csrf_token %}
-
-                <div class="modal-campo modal-campo-ancho">
-                    <label for="id_nombre">Nombre:</label>
-                    <input type="text" name="nombre" id="id_nombre"
-                           value="{{ form.nombre.value|default_if_none:'' }}"
-                           maxlength="100" placeholder="Texto" autocomplete="off"
-                           required autofocus>
-                </div>
-
-                <div class="modal-campo modal-campo-ancho">
-                    <label for="id_porcentaje">Desc. %:</label>
-                    <input type="number" name="porcentaje_desc" id="id_porcentaje"
-                           value="{{ form.porcentaje_desc.value|default_if_none:'' }}"
-                           min="1" max="99" step="1" placeholder="0"
-                           autocomplete="off" required>
-                </div>
-
-                <div class="modal-campo modal-campo-ancho">
-                    <label for="id_dias_anticipacion">
-                        Dias de anticip.
-                        <span class="ayuda" tabindex="0"
-                              data-tooltip="Cuantos dias antes de que expire un lote se activa el descuento. Por ejemplo, 30 significa que el mes previo al vencimiento el producto se vende rebajado."
-                              aria-label="Que significan los dias de anticipacion">?</span>
-                    </label>
-                    <input type="number" name="dias_anticipacion" id="id_dias_anticipacion"
-                           value="{{ form.dias_anticipacion.value|default_if_none:'' }}"
-                           min="1" max="365" step="1" placeholder="0"
-                           autocomplete="off" required>
-                </div>
-
-                {# ---- Producto asociado ---- #}
-                <div class="selector-producto">
-
-                    <div class="modal-campo modal-campo-ancho">
-                        <label for="buscar-producto">Prod. asociado:</label>
-                        <div class="buscador-envoltorio">
-                            <span class="buscador-icono" aria-hidden="true">
-                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                                     stroke-width="2">
-                                    <circle cx="11" cy="11" r="8"></circle>
-                                    <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
-                                </svg>
-                            </span>
-                            <input type="text" id="buscar-producto" name="busqueda"
-                                   placeholder="Buscar producto..." autocomplete="off"
-                                   hx-get="{% url 'descuentos:buscar_producto_expirable' %}"
-                                   hx-trigger="keyup changed delay:300ms"
-                                   hx-target="#sugerencias-producto"
-                                   hx-swap="innerHTML"
-                                   {% if seleccionado %}disabled{% endif %}
-                                   data-sin-carga>
-
-                            <div id="sugerencias-producto" class="sugerencias-producto"></div>
-                        </div>
-                    </div>
-
-                    {% comment %}
-                      Solo se puede asociar un producto: la ventana de
-                      vencimiento depende de la vida util de cada uno, y un
-                      descuento que abarcara varios tendria que elegir cual usar.
-                    {% endcomment %}
-                    <input type="hidden" name="producto" id="id_producto"
-                           value="{{ seleccionado.identificador|default_if_none:'' }}">
-
-                    <div class="elegidos-lista" id="seleccionado-contenido">
-                        {% if seleccionado %}
-                        <div class="elegido-item">
-                            <span class="item-nombre">{{ seleccionado.nombre }}</span>
-                            <span class="item-separador">&ndash;</span>
-                            <span class="item-codigo">{{ seleccionado.codigo }}</span>
-                            <button type="button" class="btn-quitar"
-                                    onclick="quitarProducto()"
-                                    aria-label="Quitar el producto seleccionado">
-                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                                     stroke-width="2.2" aria-hidden="true">
-                                    <line x1="18" y1="6" x2="6" y2="18"></line>
-                                    <line x1="6" y1="6" x2="18" y2="18"></line>
-                                </svg>
-                            </button>
-                        </div>
-                        {% else %}
-                        <p class="elegidos-vacio" id="producto-vacio">
-                            Ningun producto seleccionado.
-                        </p>
-                        {% endif %}
-                    </div>
-
-                </div>
-
-                {# ---- Lotes ---- #}
-                <div class="selector-producto">
-
-                    <span class="seleccionado-titulo">Lotes</span>
-
-                    {% comment %}
-                      Los dos campos y el boton mas forman una unidad: no se
-                      puede agregar un lote sin fecha ni sin cantidad, asi que el
-                      boton permanece bloqueado hasta que ambos esten completos.
-
-                      La fecha lleva anio, a diferencia de los plazos: un
-                      vencimiento es una fecha concreta y no se repite.
-                    {% endcomment %}
-                    <div class="lote-carga">
-                        <label for="lote-fecha">Expiracion:</label>
-                        <input type="date" id="lote-fecha"
-                               oninput="validarLote()"
-                               aria-label="Fecha de expiracion del lote">
-
-                        <label for="lote-cantidad">Cant. stock:</label>
-                        <input type="number" id="lote-cantidad"
-                               min="1" step="1" placeholder="0"
-                               oninput="validarLote()"
-                               aria-label="Cantidad de unidades del lote">
-                    </div>
-
-                    {# Margen disponible para cargar lotes nuevos #}
-                    <p class="lote-disponible" id="lote-disponible"></p>
-
-                    <button type="button" class="btn-agregar-producto"
-                            id="btn-agregar-lote" disabled
-                            onclick="agregarLote()"
-                            aria-label="Agregar el lote a la lista">
-                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                             stroke-width="2.4" aria-hidden="true">
-                            <line x1="12" y1="5" x2="12" y2="19"></line>
-                            <line x1="5" y1="12" x2="19" y2="12"></line>
-                        </svg>
-                    </button>
-
-                    {# Lotes serializados como JSON #}
-                    <input type="hidden" name="lotes" id="id_lotes"
-                           value="{{ form.lotes.value|default_if_none:'' }}">
-
-                    <div class="elegidos-lista" id="lotes-lista">
-                        {% for lote in lotes %}
-                        <div class="elegido-item" data-fecha="{{ lote.fecha_iso }}">
-                            <span class="item-nombre">Vence {{ lote.fecha_texto }}</span>
-                            <span class="item-separador">&ndash;</span>
-                            <span class="item-codigo">{{ lote.cantidad }} u.</span>
-                            <button type="button" class="btn-quitar"
-                                    onclick="quitarLote('{{ lote.fecha_iso }}')"
-                                    aria-label="Quitar el lote">
-                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                                     stroke-width="1.7" aria-hidden="true">
-                                    <path d="M3 6h18M8 6V4a1 1 0 011-1h6a1 1 0 011 1v2m3 0v14a2 2 0 01-2 2H7a2 2 0 01-2-2V6"></path>
-                                </svg>
-                            </button>
-                        </div>
-                        {% empty %}
-                        <p class="elegidos-vacio" id="lotes-vacio">
-                            Todavia no agregaste ningun lote.
-                        </p>
-                        {% endfor %}
-                    </div>
-
-                </div>
 
                 {% if form.errors %}
                 <div class="modal-error">
@@ -209,8 +44,36 @@
                 </div>
                 {% endif %}
 
+                <div class="modal-campo modal-campo-ancho">
+                    <label for="id_producto">Producto:</label>
+                    {{ form.producto }}
+                </div>
+
+                <div class="modal-campo modal-campo-ancho">
+                    <label for="id_nombre_desc">Nombre:</label>
+                    <input type="text" name="nombre_desc" id="id_nombre_desc"
+                           value="{{ form.nombre_desc.value|default_if_none:'' }}"
+                           maxlength="50" placeholder="Texto" autocomplete="off">
+                </div>
+
+                <div class="modal-campo modal-campo-ancho">
+                    <label for="id_porcentaje_desc">Porcentaje desc.:</label>
+                    <input type="number" name="porcentaje_desc" id="id_porcentaje_desc"
+                           value="{{ form.porcentaje_desc.value|default_if_none:'' }}"
+                           min="1" max="99" step="1" placeholder="0" autocomplete="off">
+                    <span class="modal-sufijo">%</span>
+                </div>
+
+                <div class="modal-campo modal-campo-ancho">
+                    <label for="id_dias_anticipacion">Días de anticipación:</label>
+                    <input type="number" name="dias_anticipacion" id="id_dias_anticipacion"
+                           value="{{ form.dias_anticipacion.value|default_if_none:'' }}"
+                           min="2" step="1" placeholder="0" autocomplete="off">
+                    <span class="modal-sufijo">días</span>
+                </div>
+
                 <div class="modal-acciones">
-                    <button type="submit" class="btn btn-primario">Aceptar</button>
+                    <button type="submit" class="btn btn-primario">Confirmar</button>
                     <button type="button" class="btn btn-secundario"
                             onclick="cerrarModal()">Cancelar</button>
                 </div>
@@ -219,353 +82,3 @@
         </div>
     </div>
 </div>
-
-<script>
-    // ========================================================================
-    // PRODUCTO ASOCIADO
-    // ========================================================================
-
-    /**
-     * Registra el producto elegido y bloquea el buscador.
-     *
-     * Solo se puede asociar un producto, asi que permitir elegir otro sin
-     * quitar el anterior generaria confusion sobre cual quedo asignado.
-     *
-     * @param {string} identificador  Tipo y clave, como "empaquetado-14".
-     * @param {string} nombre         Nombre del producto.
-     * @param {string} codigo         Codigo del producto.
-     */
-
-    let stockProducto = {{ seleccionado.stock|default:0 }};
-
-    function elegirSugerencia(identificador, nombre, codigo, stock) {
-        document.getElementById("id_producto").value = identificador;
-        stockProducto = parseInt(stock, 10) || 0;
-
-        const contenedor = document.getElementById("seleccionado-contenido");
-        contenedor.innerHTML = "";
-
-        const item = document.createElement("div");
-        item.className = "elegido-item";
-        item.appendChild(crearTramo("item-nombre", nombre));
-        item.appendChild(crearTramo("item-separador", "\u2013"));
-        item.appendChild(crearTramo("item-codigo", codigo));
-        item.appendChild(crearBotonQuitarProducto());
-        contenedor.appendChild(item);
-
-        const buscador = document.getElementById("buscar-producto");
-        buscador.value = "";
-        buscador.disabled = true;
-        document.getElementById("sugerencias-producto").innerHTML = "";
-
-        actualizarDisponible();
-    }
-
-    /**
-     * Quita el producto asociado y vuelve a habilitar el buscador.
-     */
-    function quitarProducto() {
-        document.getElementById("id_producto").value = "";
-
-        const contenedor = document.getElementById("seleccionado-contenido");
-        contenedor.innerHTML = "";
-
-        const vacio = document.createElement("p");
-        vacio.className = "elegidos-vacio";
-        vacio.id = "producto-vacio";
-        vacio.textContent = "Ningun producto seleccionado.";
-        contenedor.appendChild(vacio);
-
-        const buscador = document.getElementById("buscar-producto");
-        buscador.disabled = false;
-        buscador.focus();
-
-        stockProducto = 0;
-        actualizarDisponible();
-    }
-
-    /**
-     * Crea el boton que quita el producto asociado.
-     *
-     * @returns {HTMLElement}
-     */
-    function crearBotonQuitarProducto() {
-        const boton = document.createElement("button");
-        boton.type = "button";
-        boton.className = "btn-quitar";
-        boton.setAttribute("aria-label", "Quitar el producto seleccionado");
-        boton.onclick = quitarProducto;
-        boton.innerHTML =
-            '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" ' +
-            'stroke-width="2.2" aria-hidden="true">' +
-            '<line x1="18" y1="6" x2="6" y2="18"></line>' +
-            '<line x1="6" y1="6" x2="18" y2="18"></line></svg>';
-        return boton;
-    }
-
-    // ========================================================================
-    // LOTES
-    // ========================================================================
-
-    /**
-     * Unidades que todavia pueden repartirse entre lotes nuevos.
-     *
-     * Es el stock del producto menos lo ya asignado. Sin este limite, el
-     * sistema podria afirmar que hay cuarenta unidades por vencer cuando en el
-     * estante quedan treinta.
-     *
-     * @returns {number}
-     */
-    function disponibleParaLotes() {
-        const asignado = leerLotes().reduce(function (suma, lote) {
-            return suma + lote.cantidad;
-        }, 0);
-
-        return Math.max(0, stockProducto - asignado);
-    }
-
-    /**
-     * Muestra cuantas unidades quedan sin asignar y ajusta el maximo del campo.
-     *
-     * Ver el margen disponible evita que el usuario cargue una cantidad y
-     * descubra recien al pulsar el boton que no entra.
-     */
-    function actualizarDisponible() {
-        const disponible = disponibleParaLotes();
-        const aviso = document.getElementById("lote-disponible");
-        const campo = document.getElementById("lote-cantidad");
-
-        campo.max = disponible;
-
-        if (stockProducto === 0) {
-            aviso.textContent = "";
-            return;
-        }
-
-        if (disponible === 0) {
-            aviso.textContent =
-                "Todas las unidades en stock ya estan asignadas a un lote.";
-        } else {
-            aviso.textContent =
-                "Quedan " + disponible + " unidades sin asignar a ningun lote.";
-        }
-    }
-
-    /**
-     * Habilita el boton de agregar lote cuando los datos son validos.
-     *
-     * Exige los dos campos completos, una cantidad que no supere el margen
-     * disponible, y una fecha posterior a hoy: un lote que vence hoy tampoco
-     * sirve, porque el descuento existe para dar margen de venta y ese margen
-     * ya se agoto.
-     */
-    function validarLote() {
-        const fecha = document.getElementById("lote-fecha").value;
-        const cantidad = parseInt(document.getElementById("lote-cantidad").value, 10);
-        const boton = document.getElementById("btn-agregar-lote");
-
-        const cantidadValida =
-            cantidad >= 1 && cantidad <= disponibleParaLotes();
-
-        const fechaValida = fecha && fecha >= minimoFecha();
-
-        boton.disabled = !fechaValida || !cantidadValida;
-    }
-
-    /**
-     * Fecha minima admitida para un lote: manana.
-     *
-     * Se calcula en el navegador y no en el servidor porque el huso horario
-     * puede diferir, y con la fecha del servidor un usuario podria encontrarse
-     * con que el minimo es hoy o pasado manana.
-     *
-     * @returns {string}  Fecha en formato AAAA-MM-DD.
-     */
-    function minimoFecha() {
-        const manana = new Date();
-        manana.setDate(manana.getDate() + 1);
-
-        const mes = String(manana.getMonth() + 1).padStart(2, "0");
-        const dia = String(manana.getDate()).padStart(2, "0");
-
-        return manana.getFullYear() + "-" + mes + "-" + dia;
-    }
-
-    /**
-     * Devuelve los lotes actualmente cargados.
-     *
-     * @returns {Array}
-     */
-    function leerLotes() {
-        const valor = document.getElementById("id_lotes").value;
-
-        if (!valor) return [];
-
-        try {
-            return JSON.parse(valor);
-        } catch (error) {
-            return [];
-        }
-    }
-
-    /**
-     * Guarda la lista de lotes en el campo oculto.
-     *
-     * @param {Array} lotes  Lista a serializar.
-     */
-    function guardarLotes(lotes) {
-        document.getElementById("id_lotes").value = JSON.stringify(lotes);
-    }
-
-    /**
-     * Agrega un lote a la lista.
-     *
-     * Dos lotes con la misma fecha se rechazan: representarian la misma partida
-     * cargada dos veces, y sumarlos a mano es mas claro que dejar dos filas
-     * idenricas en pantalla.
-     */
-    function agregarLote() {
-        const fecha = document.getElementById("lote-fecha").value;
-        const cantidad = parseInt(document.getElementById("lote-cantidad").value, 10);
-
-        if (!fecha || !cantidad || cantidad < 1) return;
-
-        const lotes = leerLotes();
-
-        if (lotes.some(function (lote) { return lote.fecha === fecha; })) {
-            return;
-        }
-
-        lotes.push({ fecha: fecha, cantidad: cantidad });
-        // Se ordenan por vencimiento: lo que primero se pierde es lo primero
-        // que hay que mirar.
-        lotes.sort(function (a, b) { return a.fecha.localeCompare(b.fecha); });
-        guardarLotes(lotes);
-
-        dibujarLotes(lotes);
-
-        // ---- Limpieza ----
-        document.getElementById("lote-fecha").value = "";
-        document.getElementById("lote-cantidad").value = "";
-        document.getElementById("btn-agregar-lote").disabled = true;
-
-        actualizarDisponible();
-    }
-
-    /**
-     * Quita un lote de la lista.
-     *
-     * @param {string} fecha  Fecha en formato ISO, que identifica al lote.
-     */
-    function quitarLote(fecha) {
-        const lotes = leerLotes().filter(function (lote) {
-            return lote.fecha !== fecha;
-        });
-
-        guardarLotes(lotes);
-        dibujarLotes(lotes);
-
-        actualizarDisponible();
-    }
-
-    /**
-     * Vuelve a dibujar la lista de lotes.
-     *
-     * Se redibuja entera en lugar de insertar o quitar filas sueltas porque los
-     * lotes se ordenan por fecha: al agregar uno, su posicion depende de los
-     * demas.
-     *
-     * @param {Array} lotes  Lista a mostrar.
-     */
-    function dibujarLotes(lotes) {
-        const contenedor = document.getElementById("lotes-lista");
-        contenedor.innerHTML = "";
-
-        if (lotes.length === 0) {
-            const vacio = document.createElement("p");
-            vacio.className = "elegidos-vacio";
-            vacio.id = "lotes-vacio";
-            vacio.textContent = "Todavia no agregaste ningun lote.";
-            contenedor.appendChild(vacio);
-            return;
-        }
-
-        lotes.forEach(function (lote) {
-            const fila = document.createElement("div");
-            fila.className = "elegido-item";
-            fila.dataset.fecha = lote.fecha;
-
-            fila.appendChild(crearTramo("item-nombre", "Vence " + formatearFecha(lote.fecha)));
-            fila.appendChild(crearTramo("item-separador", "\u2013"));
-            fila.appendChild(crearTramo("item-codigo", lote.cantidad + " u."));
-
-            const boton = document.createElement("button");
-            boton.type = "button";
-            boton.className = "btn-quitar";
-            boton.setAttribute("aria-label", "Quitar el lote");
-            boton.onclick = function () { quitarLote(lote.fecha); };
-            boton.innerHTML =
-                '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" ' +
-                'stroke-width="1.7" aria-hidden="true"><path d="M3 6h18M8 6V4a1 ' +
-                '1 0 011-1h6a1 1 0 011 1v2m3 0v14a2 2 0 01-2 2H7a2 2 0 01-2-2V6">' +
-                '</path></svg>';
-
-            fila.appendChild(boton);
-            contenedor.appendChild(fila);
-        });
-    }
-
-    /**
-     * Convierte una fecha ISO a formato DD/MM/AAAA.
-     *
-     * Se hace a mano y no con toLocaleDateString porque este ultimo interpreta
-     * la cadena como UTC y puede mostrar el dia anterior segun la zona horaria.
-     *
-     * @param {string} iso  Fecha en formato AAAA-MM-DD.
-     * @returns {string}
-     */
-    function formatearFecha(iso) {
-        const partes = iso.split("-");
-        return partes[2] + "/" + partes[1] + "/" + partes[0];
-    }
-
-    // ========================================================================
-    // UTILIDADES
-    // ========================================================================
-
-    /**
-     * Crea un tramo de texto de una fila.
-     *
-     * Se usa textContent y no innerHTML: los nombres vienen de la base de
-     * datos, y armarlos como cadena permitiria que un producto llamado con
-     * caracteres de marcado alterara la estructura de la pagina.
-     *
-     * @param {string} clase  Clase CSS del elemento.
-     * @param {string} texto  Contenido.
-     * @returns {HTMLElement}
-     */
-    function crearTramo(clase, texto) {
-        const tramo = document.createElement("span");
-        tramo.className = clase;
-        tramo.textContent = texto;
-        return tramo;
-    }
-
-    /*
-     * Cierra las sugerencias al hacer clic fuera del selector.
-     */
-    document.addEventListener("click", function (evento) {
-        if (evento.target.closest(".selector-producto")) return;
-
-        const sugerencias = document.getElementById("sugerencias-producto");
-        if (sugerencias) sugerencias.innerHTML = "";
-    });
-
-    /*
-     * Al cargar el modal se fija el minimo del campo de fecha y se calcula el
-     * margen disponible, que puede no estar vacio si el formulario vuelve de un
-     * error de validacion con lotes ya cargados.
-     */
-    document.getElementById("lote-fecha").min = minimoFecha();
-    actualizarDisponible();
-</script>

@@ -53,21 +53,6 @@
                            maxlength="100" placeholder="Texto" autocomplete="off">
                 </div>
 
-                <div class="modal-campo modal-campo-ancho">
-                    <label for="id_cant_stock">Stock:</label>
-                    {% comment %}
-                      El step depende de la medición: los productos vendidos por
-                      peso pueden quedar en 30,5 kg tras una venta de medio kilo,
-                      pero medio tornillo no existe. La vista resuelve cuál
-                      corresponde en la variable stock_decimal.
-                    {% endcomment %}
-                    <input type="number" name="cant_stock" id="id_cant_stock"
-                           value="{{ form.cant_stock.value|default_if_none:''|unlocalize }}"
-                           min="0"
-                           step="{% if stock_decimal %}0.01{% else %}1{% endif %}"
-                           placeholder="0" autocomplete="off">
-                </div>
-
                 {% comment %}
                   Recordatorio de que los demas atributos se heredan. Sin este
                   aviso, el usuario podria buscar en vano donde cambiar la marca

@@ -1,538 +1,546 @@
-from datetime import date
-from decimal import Decimal
+"""
+Modelo del módulo de Descuentos — Gestión Gama.
 
-from django.core.exceptions import ValidationError
+Dos tipos de descuento, con una parte común (Descuento):
+
+- Descuento por plazo: un porcentaje que se aplica a una lista de productos
+  entre un día y mes de inicio y un día y mes de finalización, todos los años,
+  mientras esté activo.
+- Descuento por expiración: un porcentaje que se aplica a un producto expirable
+  cuando alguno de sus lotes está por vencer (a tantos días como la
+  anticipación, o menos). Sus lotes registran todas las unidades del producto,
+  cada grupo con su fecha de vencimiento.
+
+Las bajas son lógicas: un descuento dado de baja se conserva para el historial.
+"""
+
+import calendar
+from decimal import ROUND_HALF_UP, Decimal
+
+from django.core.exceptions import NON_FIELD_ERRORS, ValidationError
 from django.core.validators import MaxValueValidator, MinValueValidator
-from django.db import models
+from django.db import models, transaction
+from django.db.models import Q
+from django.utils import timezone
 
-from apps.inventario.models import Producto
+from apps.inventario.models import CENTAVOS, Producto, es_entero
 
-CENTAVOS = Decimal("0.01")
 CIEN = Decimal("100")
 
-# Año bisiesto de referencia para validar combinaciones de día y mes.
-#
-# Los plazos no tienen año, pero hay que verificar que la fecha exista: el 31 de
-# febrero no es válido en ningún calendario. Se usa un año bisiesto para que el
-# 29 de febrero sí se acepte.
-YEAR_REFERENCIA = 2024
+
+def validar_fecha(dia, mes, campo_dia, campo_mes):
+    """
+    Controla que la fecha exista en algún año (el 29/02 existe, el 31/04 no).
+    Devuelve el error en el dato que corresponde, o nada si la fecha existe.
+    Si falta el día o el mes no devuelve nada: ese error lo informa Django,
+    porque los dos son obligatorios.
+    """
+    if dia is None or mes is None:
+        return {}
+    if not 1 <= mes <= 12:
+        return {campo_mes: "El mes debe estar entre 1 y 12."}
+    # 2024 es bisiesto: así el 29/02 cuenta como una fecha que existe.
+    if not 1 <= dia <= calendar.monthrange(2024, mes)[1]:
+        return {campo_dia: "El día no existe en ese mes."}
+    return {}
 
 
 class Descuento(models.Model):
     """
-    Los campos y el comportamiento que comparten los dos tipos de
-    descuento: el nombre, el porcentaje, y la forma de saber a cuál de los
-    dos tipos concretos pertenece cada registro.
-
-    No se usa directamente: todo descuento se crea como DescuentoPlazo o
-    como DescuentoExpiracion, que heredan de esta clase.
+    Lo común a los dos tipos de descuento: nombre, porcentaje, estado y baja.
     """
 
-    nombre = models.CharField(
-        "Nombre",
-        max_length=100,
+    class EstadoDescuento(models.TextChoices):
+        ACTIVO = "Activo", "Activo"
+        INACTIVO = "Inactivo", "Inactivo"
+
+    nombre_desc = models.CharField("nombre", max_length=50)
+    porcentaje_desc = models.IntegerField(
+        "porcentaje",
+        validators=[
+            MinValueValidator(1, "El porcentaje debe estar entre 1 y 99."),
+            MaxValueValidator(99, "El porcentaje debe estar entre 1 y 99."),
+        ],
     )
-    porcentaje_desc = models.PositiveIntegerField(
-        "Porcentaje de descuento (%)",
-        validators=(MinValueValidator(1), MaxValueValidator(99)),
-        help_text="Porcentaje de descuento que se le aplicará a un producto.",
+    estado_desc = models.CharField(
+        "estado", max_length=8, choices=EstadoDescuento.choices, default=EstadoDescuento.ACTIVO
     )
+    baja = models.BooleanField("dado de baja", default=False, db_index=True)
+
+    # Datos que deben ser números enteros, según el tipo de descuento.
+    CAMPOS_ENTEROS = ("porcentaje_desc",)
 
     class Meta:
         verbose_name = "Descuento"
         verbose_name_plural = "Descuentos"
-        ordering = ["-id"]
+        # El estado también se controla en la base: Django lo guarda como
+        # texto común.
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(estado_desc__in=["Activo", "Inactivo"]),
+                name="descuento_estado_valido",
+            ),
+        ]
 
     def __str__(self):
-        return f"{self.nombre} - {self.porcentaje_desc}"
+        return self.nombre_desc
 
-    @property
-    def obtener_inst_hija(self):
+    def save(self, *args, **kwargs):
+        """Valida siempre antes de guardar: un dato inválido nunca llega a la base."""
+        self.validar()
+        super().save(*args, **kwargs)
+
+    def validar(self):
         """
-        Devuelve la instancia concreta —por plazo o por expiración— que
-        corresponde a este descuento.
-
-        Django guarda cada tipo en su propia tabla, apuntando a la misma
-        fila base, así que hay que probar cuál de las dos relaciones
-        existe: si no es un DescuentoPlazo, tiene que ser un
-        DescuentoExpiracion.
+        Controla todos los datos. Los enteros, antes de la validación de Django,
+        que truncaría 10,5 a 10 sin avisar.
         """
-        try:
-            return self.descuentoplazo
-        except DescuentoPlazo.DoesNotExist:
-            return self.descuentoexpiracion
+        errores = {
+            campo: "Debe ser un número entero."
+            for campo in self.CAMPOS_ENTEROS
+            if getattr(self, campo) is not None and not es_entero(getattr(self, campo))
+        }
+        if errores:
+            raise ValidationError(errores)
+        self.full_clean()
+
+    def dar_baja(self):
+        """Baja lógica: el descuento se conserva para el historial."""
+        if self.baja:
+            raise ValidationError("El descuento está dado de baja.")
+        self.baja = True
+        self.save()
+
+    @classmethod
+    def porcentaje_vigente(cls, producto, fecha):
+        """
+        El mayor porcentaje entre los descuentos que se le aplican al producto
+        en la fecha: los descuentos por plazo vigentes que lo incluyen y su
+        descuento por expiración, si en esa fecha algún lote vence dentro de la
+        anticipación. 0 si no tiene ninguno.
+
+        El descuento por expiración se evalúa con sus lotes y la fecha, sin leer
+        el estado guardado: así se aplica aunque la actualización diaria del
+        estado no haya corrido. A un producto dado de baja no se le aplica
+        ningún descuento.
+        """
+        if producto.baja:
+            return 0
+        porcentajes = [
+            descuento.porcentaje_desc
+            for descuento in DescPorPlazo.objects.filter(productos=producto, baja=False)
+            if descuento.aplica_en(fecha)
+        ]
+        porcentajes += [
+            descuento.porcentaje_desc
+            for descuento in DescPorExpiracion.objects.filter(producto=producto, baja=False)
+            if descuento.aplica_en(fecha)
+        ]
+        return max(porcentajes, default=0)
+
+    def precio_rebajado(self, producto):
+        """
+        El precio de venta del producto con el porcentaje de este descuento, se
+        aplique o no en este momento: el precio al que se venderá mientras esté
+        activo. Redondeado a centavos, la mitad sube.
+        """
+        precio = producto.precio_venta * (CIEN - self.porcentaje_desc) / CIEN
+        return precio.quantize(CENTAVOS, rounding=ROUND_HALF_UP)
+
+    @classmethod
+    def precio_con_descuento(cls, producto, fecha):
+        """
+        El precio de venta del producto con el porcentaje vigente aplicado,
+        redondeado a centavos con redondeo comercial: la mitad sube.
+        """
+        porcentaje = cls.porcentaje_vigente(producto, fecha)
+        precio = producto.precio_venta * (CIEN - porcentaje) / CIEN
+        return precio.quantize(CENTAVOS, rounding=ROUND_HALF_UP)
 
 
-class DescuentoPlazo(Descuento):
+class DescPorPlazo(Descuento):
     """
-    Un descuento que rige entre dos fechas del año, y que puede aplicarse a
-    varios productos a la vez (RF-08).
-
-    SIN AÑO EN LAS FECHAS
-
-    El plazo se define solo con día y mes, sin año, porque se repite todas
-    las temporadas: una liquidación de invierno vale para todos los
-    inviernos. Ponerle un año fijo obligaría a recrear el descuento cada
-    temporada, y a acordarse de hacerlo a tiempo.
-
-    Eso tiene una consecuencia a la hora de comparar fechas: no se pueden
-    restar directamente. Hay que comparar tuplas (mes, día), y además
-    contemplar el caso especial de un rango que cruza el fin de año, como
-    una liquidación de verano que empieza en diciembre y termina en marzo.
+    Descuento que se aplica a sus productos entre una fecha de inicio y una de
+    finalización (día y mes), todos los años, mientras esté activo. El rango
+    puede cruzar el fin de año (del 01/12 al 31/01).
     """
 
-    # ---- Rango de fechas, sin año ----
-    dia_inicio = models.PositiveSmallIntegerField(
-        "Día de inicio",
-        validators=[MinValueValidator(1), MaxValueValidator(31)],
-    )
-    mes_inicio = models.PositiveSmallIntegerField(
-        "Mes de inicio",
-        validators=[MinValueValidator(1), MaxValueValidator(12)],
-    )
-    dia_fin = models.PositiveSmallIntegerField(
-        "Día de finalización",
-        validators=[MinValueValidator(1), MaxValueValidator(31)],
-    )
-    mes_fin = models.PositiveSmallIntegerField(
-        "Mes de finalización",
-        validators=[MinValueValidator(1), MaxValueValidator(12)],
-    )
-    estado_descuento = models.BooleanField(
-        "Estado",
-        default=True,
-        editable=False,
-        help_text="Indica si un descuento se encuentra activado o no.",
-    )
-
-    productos_afectados = models.ManyToManyField(
-        Producto,
-        related_name="descuento_plazo",
-        verbose_name="Producto afectado",
-        help_text="Producto/s a los que le afectarán el descuento.",
+    dia_inicio = models.PositiveSmallIntegerField("día de inicio")
+    mes_inicio = models.PositiveSmallIntegerField("mes de inicio")
+    dia_finalizacion = models.PositiveSmallIntegerField("día de finalización")
+    mes_finalizacion = models.PositiveSmallIntegerField("mes de finalización")
+    productos = models.ManyToManyField(
+        "inventario.Producto", related_name="descuentos_plazo", verbose_name="productos"
     )
 
     class Meta:
         verbose_name = "Descuento por plazo"
         verbose_name_plural = "Descuentos por plazo"
-        ordering = ["-id"]
-
-    @property
-    def activo(self):
-        """
-        Dice si el descuento está activado, tal como quedó la última vez
-        que alguien lo prendió o apagó desde el listado.
-
-        Se llama "activo" y no "estado_descuento" a propósito: así, el
-        listado (la función _leer de descuentos.py) puede leer el mismo
-        nombre de campo en las dos pestañas, sin necesitar saber de qué
-        tipo de descuento se trata cada fila.
-        """
-        return self.estado_descuento
-
-    @property
-    def inicio_texto(self):
-        """La fecha de inicio del plazo, ya formateada como DD/MM para mostrarla en pantalla."""
-        return f"{self.dia_inicio:02d}/{self.mes_inicio:02d}"
-
-    @property
-    def fin_texto(self):
-        """La fecha de fin del plazo, ya formateada como DD/MM para mostrarla en pantalla."""
-        return f"{self.dia_fin:02d}/{self.mes_fin:02d}"
-
-    @property
-    def year_cruza(self):
-        """
-        Dice si el rango del plazo cruza de un año al siguiente.
-
-        Un plazo que va de diciembre a febrero es perfectamente válido y
-        bastante habitual —la temporada de verano—, pero en el calendario
-        su fecha de inicio queda "después" que su fecha de fin, así que
-        este caso hay que detectarlo aparte.
-        """
-        return (self.mes_inicio, self.dia_inicio) > (self.mes_fin, self.dia_fin)
-
-    def esta_vigente(self, hoy=None):
-        """
-        Dice si la fecha de hoy cae dentro del rango del plazo.
-
-        Se comparan tuplas (mes, día), porque ordenan igual que el
-        calendario.
-
-        Hay dos casos posibles: un rango que no cruza el fin de año, donde
-        hoy tiene que estar entre ambos extremos, y uno que sí lo cruza,
-        donde la condición se invierte. Sin contemplar el segundo caso, un
-        descuento de verano jamás figuraría como vigente.
-        """
-        if hoy is None:
-            hoy = date.today()
-
-        inicio = (self.mes_inicio, self.dia_inicio)
-        fin = (self.mes_fin, self.dia_fin)
-        actual = (hoy.month, hoy.day)
-
-        if self.year_cruza:
-            return actual >= inicio or actual <= fin
-
-        return inicio <= actual <= fin
-
-    @property
-    def se_esta_aplicando(self):
-        """
-        Dice si el descuento se está aplicando justo en este momento.
-
-        Hacen falta las dos condiciones juntas: que el plazo esté activado
-        y que la fecha de hoy caiga dentro del rango. Son cosas distintas
-        —un plazo puede estar activado pero fuera de temporada, o en
-        temporada pero desactivado—, y para que no se confundan es que la
-        columna Estado del listado las muestra por separado.
-        """
-        return self.estado_descuento and self.esta_vigente()
-
-    # ---- Productos ----
-
-    @property
-    def cantidad_productos(self):
-        """Cuántos productos están alcanzados por este descuento."""
-        return self.productos_afectados.count()
-
-    def precio_rebajado(self, producto):
-        """
-        Calcula cuánto costaría un producto si se le aplica este
-        descuento.
-
-        El resultado no se guarda en ningún lado: se calcula cada vez que
-        se consulta, porque el precio de venta del producto cambia cada
-        vez que se modifica la fórmula (RF-06). Si el precio rebajado
-        quedara guardado, en algún momento mostraría una oferta que ya no
-        corresponde a la realidad.
-        """
-        precio = producto.precio_venta
-        if precio is None:
-            return None
-
-        factor = (CIEN - self.porcentaje_desc) / CIEN
-        return (precio * factor).quantize(CENTAVOS)
-
-    # ---- Validación ----
 
     def clean(self):
-        """
-        Comprueba que las dos fechas del plazo existan realmente en el
-        calendario.
-
-        Los validadores de cada campo por separado ya cubren los rangos
-        —día entre 1 y 31, mes entre 1 y 12— pero no la combinación de los
-        dos: el 31 de febrero pasa esas dos validaciones sin problema, y
-        sin embargo esa fecha no existe.
-        """
+        """Las dos fechas deben existir."""
         super().clean()
+        errores = {
+            **validar_fecha(self.dia_inicio, self.mes_inicio, "dia_inicio", "mes_inicio"),
+            **validar_fecha(
+                self.dia_finalizacion, self.mes_finalizacion, "dia_finalizacion", "mes_finalizacion"
+            ),
+        }
+        if errores:
+            raise ValidationError(errores)
 
-        for dia, mes, campo, etiqueta in (
-            (self.dia_inicio, self.mes_inicio, "dia_inicio", "inicio"),
-            (self.dia_fin, self.mes_fin, "dia_fin", "finalización"),
-        ):
-            if dia is None or mes is None:
-                continue
+    @classmethod
+    def crear(
+        cls,
+        productos,
+        nombre_desc,
+        porcentaje_desc,
+        dia_inicio,
+        mes_inicio,
+        dia_finalizacion,
+        mes_finalizacion,
+    ):
+        """
+        Alta de un descuento por plazo, activo, con los productos indicados (al
+        menos uno, todos activos). Se controla todo antes de guardar: si algo no
+        es válido, no se registra nada.
+        """
+        productos = list(productos)
+        descuento = cls(
+            nombre_desc=nombre_desc,
+            porcentaje_desc=porcentaje_desc,
+            dia_inicio=dia_inicio,
+            mes_inicio=mes_inicio,
+            dia_finalizacion=dia_finalizacion,
+            mes_finalizacion=mes_finalizacion,
+            estado_desc=cls.EstadoDescuento.ACTIVO,
+        )
+        descuento.validar()
+        if not productos:
+            raise ValidationError({"productos": "Debe agregar al menos un producto."})
+        if any(producto.baja for producto in productos):
+            raise ValidationError({"productos": "No se pueden agregar productos dados de baja."})
 
-            try:
-                date(YEAR_REFERENCIA, mes, dia)
-            except ValueError:
-                raise ValidationError(
-                    {
-                        campo: (
-                            f"La fecha de {etiqueta} no existe: "
-                            f"{dia:02d}/{mes:02d} no es un día válido."
-                        )
-                    }
-                )
+        with transaction.atomic():
+            descuento.save()
+            descuento.productos.set(productos)
+        return descuento
+
+    def modificar(self, nombre_desc, porcentaje_desc):
+        """
+        Modificación del nombre y el porcentaje (las fechas y los productos no se
+        modifican). Devuelve el descuento. Si los datos no son válidos, no queda
+        nada modificado.
+        """
+        if self.baja:
+            raise ValidationError("El descuento está dado de baja.")
+        self.nombre_desc, self.porcentaje_desc = nombre_desc, porcentaje_desc
+        try:
+            self.save()
+        except ValidationError:
+            self.refresh_from_db()
+            raise
+        return self
+
+    def activar(self):
+        """Pasa un descuento inactivo a activo. Devuelve el descuento."""
+        if self.baja:
+            raise ValidationError("El descuento está dado de baja.")
+        if self.estado_desc == self.EstadoDescuento.ACTIVO:
+            raise ValidationError("El descuento ya está activo.")
+        self.estado_desc = self.EstadoDescuento.ACTIVO
+        self.save()
+        return self
+
+    def desactivar(self):
+        """Pasa un descuento activo a inactivo. Devuelve el descuento."""
+        if self.baja:
+            raise ValidationError("El descuento está dado de baja.")
+        if self.estado_desc == self.EstadoDescuento.INACTIVO:
+            raise ValidationError("El descuento ya está inactivo.")
+        self.estado_desc = self.EstadoDescuento.INACTIVO
+        self.save()
+        return self
+
+    def aplica_en(self, fecha):
+        """
+        Indica si el descuento se aplica en la fecha: está activo, no está dado
+        de baja y la fecha cae dentro del rango (con los dos extremos), en
+        cualquier año.
+        """
+        if self.baja or self.estado_desc != self.EstadoDescuento.ACTIVO:
+            return False
+        inicio = (self.mes_inicio, self.dia_inicio)
+        fin = (self.mes_finalizacion, self.dia_finalizacion)
+        dia = (fecha.month, fecha.day)
+        if inicio <= fin:
+            return inicio <= dia <= fin
+        return dia >= inicio or dia <= fin  # el rango cruza el fin de año
 
 
-class DescuentoExpiracion(Descuento):
+class DescPorExpiracion(Descuento):
     """
-    Un descuento que se activa solo cuando a algún lote del producto le
-    quedan pocos días para vencer (RF-09).
+    Descuento de un producto expirable que se aplica cuando alguno de sus lotes
+    vence en tantos días como la anticipación, o menos. Un producto tiene un
+    solo descuento por expiración sin dar de baja.
 
-    A diferencia del descuento por plazo, a este no lo prende ni lo apaga
-    ninguna decisión comercial, sino el simple paso del tiempo: el sistema
-    lo aplica automáticamente en cuanto algún lote entra en la ventana de
-    anticipación configurada.
-
-    Su razón de ser es liquidar la mercadería antes de que se pierda. Por
-    eso se asocia siempre a un único producto: la ventana de anticipación
-    depende de la vida útil de cada mercadería en particular, y un
-    descuento que abarcara varios productos no tendría forma de elegir
-    cuál usar.
+    El estado ("Activo" o "Inactivo") no lo elige el usuario: se calcula a partir
+    de los lotes y se actualiza cada vez que cambian los lotes o la anticipación.
     """
 
-    dias_anticipacion = models.PositiveSmallIntegerField(
-        "Dias de anticipacion",
-        null=False,
-        blank=False,
-        help_text="Dias de anticipacion con los que se activará el descuento automáticamente.",
-    )
-
-    producto = models.OneToOneField(
-        Producto,
+    producto = models.ForeignKey(
+        "inventario.Producto",
         on_delete=models.PROTECT,
-        related_name="descuento_expiracion",
-        verbose_name="Producto asociado",
+        related_name="descuentos_expiracion",
+        verbose_name="producto",
     )
+    dias_anticipacion = models.PositiveSmallIntegerField(
+        "días de anticipación",
+        validators=[MinValueValidator(2, "Los días de anticipación deben ser 2 o más.")],
+    )
+
+    CAMPOS_ENTEROS = ("porcentaje_desc", "dias_anticipacion")
 
     class Meta:
         verbose_name = "Descuento por expiración"
         verbose_name_plural = "Descuentos por expiración"
-        ordering = ["-id"]
-
-    # ---- Estado ----
-
-    @property
-    def activo(self):
-        """
-        Dice si el descuento está activo, algo que en este caso se deduce
-        de si tiene lotes cargados.
-
-        A diferencia del plazo, a este descuento nadie lo prende ni lo
-        apaga a mano: cargarle un lote ya expresa la intención de que rija
-        sobre esa mercadería, y quitarle todos los lotes se la retira.
-
-        Se llama "activo", igual que en el plazo, para que los templates
-        que muestran el estado funcionen igual en las dos pestañas, sin
-        necesidad de saber cuál lo calcula al vuelo y cuál lo tiene
-        guardado en la base.
-        """
-        return self.lotes.exists()
-
-    @property
-    def se_esta_aplicando(self):
-        """
-        Dice si el descuento se está aplicando justo en este momento.
-
-        Para eso alcanza con que algún lote haya entrado en la ventana de
-        anticipación. Un lote que ya venció no cuenta: esa mercadería no
-        debería venderse más, ni siquiera con descuento.
-        """
-        return any(lote.en_ventana(self.dias_anticipacion) for lote in self.lotes.all())
-
-    @property
-    def cantidad_lotes(self):
-        """Cuántos lotes tiene cargados este descuento, para mostrarlo en el listado."""
-        return self.lotes.count()
-
-    # ---- Precios ----
-
-    @property
-    def precio_venta(self):
-        """El precio de venta del producto, sin aplicarle todavía este descuento."""
-        return self.producto.precio_venta
-
-    @property
-    def precio_rebajado(self):
-        """El precio final del producto, una vez aplicado el descuento."""
-
-        if self.precio_venta is None:
-            return None
-
-        factor = (CIEN - self.porcentaje_desc) / CIEN
-        return (self.precio_venta * factor).quantize(CENTAVOS)
-
-    # ---- Lotes ----
-
-    @property
-    def unidades_en_lotes(self):
-        """
-        La suma de las unidades cargadas en todos los lotes de este
-        descuento.
-
-        Se calcula con una agregación en la base de datos, en vez de
-        recorrer los lotes uno por uno en Python: esta cuenta se consulta
-        en cada intento de validar el alta de un lote, así que conviene
-        que sea liviana.
-        """
-        total = self.lotes.aggregate(total=models.Sum("cantidad"))["total"]
-        return total or 0
-
-    @property
-    def unidades_sin_lote(self):
-        """
-        Cuántas unidades del producto todavía no están asignadas a ningún
-        lote.
-
-        Es el margen que queda disponible para cargar lotes nuevos: la
-        suma de todos los lotes no puede superar el stock real, porque
-        cada lote representa mercadería física que de verdad está en el
-        almacén.
-        """
-        disponible = int(self.producto.cantidad_stock) - self.unidades_en_lotes
-        return max(0, disponible)
-
-    def consumir(self, cantidad):
-        """
-        Descuenta unidades de los lotes, empezando siempre por el que está
-        más cerca de vencer.
-
-        Se llama al registrar una venta del producto: si el stock baja,
-        los lotes tienen que bajar con él, porque en el fondo representan
-        la misma mercadería contada de otra manera.
-
-        El orden en que se consumen no es arbitrario: se gasta primero lo
-        que antes se va a perder, que es el criterio de rotación habitual
-        en cualquier depósito.
-
-        Returns:
-            int: las unidades que no se pudieron descontar por falta de
-            lotes suficientes.
-        """
-        unidades_vendidas = int(cantidad)
-
-        for lote in self.lotes.order_by("fecha_expiracion"):
-            if unidades_vendidas <= 0:
-                break
-
-            if lote.cantidad > unidades_vendidas:
-                lote.cantidad -= unidades_vendidas
-                lote.save(update_fields=["cantidad"])
-                unidades_vendidas = 0
-            else:
-                unidades_vendidas -= lote.cantidad
-                lote.delete()
-
-        return unidades_vendidas
-
-    def limpiar_lotes_vencidos(self):
-        """Borra los lotes de este descuento cuya fecha de vencimiento ya pasó."""
-        vencidos = self.lotes.filter(fecha_expiracion__lt=date.today())
-        cantidad = vencidos.count()
-
-        if cantidad:
-            vencidos.delete()
-
-        return cantidad
-
-    @classmethod
-    def limpiar_vencidos_de_todos(cls):
-        """
-        Borra los lotes vencidos de todos los descuentos por expiración, sin
-        distinguir a cuál pertenece cada uno.
-
-        Se resuelve con una única consulta a la base, en lugar de recorrer
-        los descuentos uno por uno y llamar a limpiar_lotes_vencidos() en
-        cada uno.
-        """
-        vencidos = Lote.objects.filter(fecha_expiracion__lt=date.today())
-        cantidad = vencidos.count()
-
-        if cantidad:
-            vencidos.delete()
-
-        return cantidad
-
-    # ---- Validación ----
 
     def clean(self):
         """
-        Comprueba que el producto asociado tenga fecha de vencimiento.
-
-        Sin fecha de vencimiento no hay nada que anticipar, y el descuento
-        nunca podría llegar a dispararse.
-
-        Se consulta producto_id y no producto directamente: si el
-        formulario ya rechazó el producto en su propia validación, la
-        relación quedó sin asignar, y acceder a producto lanzaría una
-        excepción en lugar de dejar que el error de ese campo llegue
-        tranquilamente al usuario.
+        El producto debe estar activo, ser expirable y no tener otro descuento
+        vigente. La unicidad se controla acá y no con una restricción de la base:
+        la condición (no dado de baja) está en la tabla de Descuento. Un
+        descuento dado de baja no se controla contra su producto: queda para el
+        historial, y se da de baja justamente cuando el producto deja de estar
+        activo.
         """
         super().clean()
-
-        if not self.producto_id:
+        if self.producto_id is None or self.baja:
             return
+        if self.producto.baja or not self.producto.es_expirable:
+            raise ValidationError({"producto": "El producto debe estar activo y ser expirable."})
+        otros = DescPorExpiracion.objects.filter(producto_id=self.producto_id, baja=False)
+        if otros.exclude(pk=self.pk).exists():
+            raise ValidationError({"producto": "El producto ya tiene un descuento por expiración."})
 
-        if not self.producto.es_expirable:
-            raise ValidationError(
-                {"producto": "El producto elegido no tiene fecha de vencimiento."}
+    @classmethod
+    def crear(cls, nombre_desc, porcentaje_desc, dias_anticipacion, producto):
+        """
+        Alta de un descuento por expiración para el producto, sin lotes: queda
+        inactivo hasta que tenga un lote por vencer.
+        """
+        descuento = cls(
+            nombre_desc=nombre_desc,
+            porcentaje_desc=porcentaje_desc,
+            dias_anticipacion=dias_anticipacion,
+            producto=producto,
+            estado_desc=cls.EstadoDescuento.INACTIVO,
+        )
+        descuento.save()
+        return descuento
+
+    def modificar(self, nombre_desc, porcentaje_desc, dias_anticipacion, fecha=None):
+        """
+        Modificación del nombre, el porcentaje y los días de anticipación; el
+        estado se actualiza con la nueva anticipación. Devuelve el descuento. Si
+        los datos no son válidos, no queda nada modificado.
+        """
+        if self.baja:
+            raise ValidationError("El descuento está dado de baja.")
+        self.nombre_desc = nombre_desc
+        self.porcentaje_desc = porcentaje_desc
+        self.dias_anticipacion = dias_anticipacion
+        try:
+            with transaction.atomic():
+                self.save()
+                self.actualizar_estado(fecha)
+        except ValidationError:
+            self.refresh_from_db()
+            raise
+        return self
+
+    def aplica_en(self, fecha):
+        """
+        Indica si en la fecha algún lote vence en tantos días como la
+        anticipación, o menos. Un lote vence al terminar el día de su fecha: ese
+        día todavía cuenta, y uno de fecha anterior ya no, aunque todavía no se
+        haya eliminado.
+        """
+        if self.baja:
+            return False
+        return any(
+            0 <= (lote.fecha_expiracion - fecha).days <= self.dias_anticipacion
+            for lote in self.lotes.all()
+        )
+
+    def actualizar_estado(self, fecha=None):
+        """Recalcula el estado con los lotes y la fecha (por defecto, hoy)."""
+        fecha = fecha or timezone.localdate()
+        activo = self.aplica_en(fecha)
+        self.estado_desc = self.EstadoDescuento.ACTIVO if activo else self.EstadoDescuento.INACTIVO
+        self.save()
+
+    def unidades_por_cargar(self):
+        """Las unidades del producto que todavía no están cargadas en lotes."""
+        cargadas = sum((lote.cant_unidades for lote in self.lotes.all()), Decimal("0"))
+        return self.producto.cant_stock - cargadas
+
+    def asociar_lotes(self, lotes, fecha=None):
+        """
+        Confirma la carga de lotes: recibe la lista completa que quedó en la
+        pantalla, como pares (cantidad, fecha de vencimiento), y reemplaza los
+        lotes del descuento. Cada lote debe ser válido y entre todos deben sumar
+        exactamente el stock del producto; si no, quedan los lotes anteriores.
+        Devuelve los lotes guardados.
+
+        El producto queda bloqueado hasta el final y su stock se lee de la base:
+        si se está registrando una venta del producto, la carga la espera y se
+        compara con el stock que dejó; si se está cargando, la venta espera y
+        descuenta de los lotes nuevos.
+        """
+        if self.baja:
+            raise ValidationError("El descuento está dado de baja.")
+        fecha = fecha or timezone.localdate()
+        with transaction.atomic():
+            producto = (
+                Producto.objects.select_for_update().get(pk=self.producto_id).obtener_inst_hija
             )
+            nuevos = []
+            for cant_unidades, fecha_expiracion in lotes:
+                lote = Lote(
+                    descuento=self, cant_unidades=cant_unidades, fecha_expiracion=fecha_expiracion
+                )
+                lote.validar(producto, fecha)
+                nuevos.append(lote)
+
+            total = sum((lote.cant_unidades for lote in nuevos), Decimal("0"))
+            if total != producto.cant_stock:
+                diferencia = "faltan" if total < producto.cant_stock else "sobran"
+                raise ValidationError(
+                    {
+                        NON_FIELD_ERRORS: (
+                            f"Los lotes deben sumar las {producto.cant_stock_texto} unidades del "
+                            f"producto ({diferencia} unidades por cargar)."
+                        )
+                    }
+                )
+
+            self.lotes.all().delete()
+            for lote in nuevos:
+                lote.save()
+            self.actualizar_estado(fecha)
+        return nuevos
+
+    def descontar_lotes(self, cantidad, fecha=None):
+        """
+        Descuenta unidades de los lotes, desde el que vence primero; si un lote
+        no alcanza, sigue con el siguiente. Devuelve los lotes descontados, como
+        pares (fecha de vencimiento, cantidad descontada). No puede descontar
+        más de lo cargado. Actualiza el estado.
+
+        Los lotes de un descuento dado de baja se conservan solo como registro:
+        no se descuenta nada.
+        """
+        if self.baja:
+            return []
+        lotes = list(self.lotes.order_by("fecha_expiracion", "pk"))
+        pendiente = Decimal(cantidad)
+        if pendiente > sum((lote.cant_unidades for lote in lotes), Decimal("0")):
+            raise ValidationError("No hay tantas unidades cargadas en los lotes.")
+
+        descontados = []
+        with transaction.atomic():
+            for lote in lotes:
+                if pendiente <= 0:
+                    break
+                tomado = min(lote.cant_unidades, pendiente)
+                descontados.append((lote.fecha_expiracion, tomado))
+                if tomado == lote.cant_unidades:
+                    lote.delete()
+                else:
+                    lote.cant_unidades -= tomado
+                    lote.save()
+                pendiente -= tomado
+            self.actualizar_estado(fecha)
+        return descontados
+
+    def calcular_propuesta_lotes(self, lotes_descontados, cant_paquete):
+        """
+        Propuesta de lotes para el fraccionado de este descuento: un lote por
+        cada lote descontado del paquete, con su fecha y la cantidad de paquetes
+        por el contenido de cada paquete. No se guarda.
+        """
+        propuesta = []
+        for vence, paquetes in lotes_descontados:
+            # Los dos valores llegan de la base con dos decimales y el producto
+            # tendría cuatro (500.0000); un lote admite dos, como el stock.
+            cantidad = (paquetes * cant_paquete).quantize(Decimal("0.01"))
+            propuesta.append((vence, cantidad))
+        return propuesta
+
+    def quitar_lotes_vencidos(self, fecha=None):
+        """
+        Elimina los lotes vencidos y descuenta sus unidades del stock del
+        producto, sin volver a descontarlas de los lotes. Un lote vence al
+        terminar el día de su fecha, así que se elimina recién al día siguiente.
+        Actualiza el estado.
+
+        Los lotes de un descuento dado de baja se conservan solo como registro:
+        no se eliminan ni descuentan stock.
+        """
+        if self.baja:
+            return
+        fecha = fecha or timezone.localdate()
+        vencidos = self.lotes.filter(fecha_expiracion__lt=fecha)
+        unidades = sum((lote.cant_unidades for lote in vencidos), Decimal("0"))
+        if not unidades:
+            return
+        with transaction.atomic():
+            vencidos.delete()
+            producto = self.producto.obtener_inst_hija
+            producto.cant_stock -= unidades
+            producto.save(ajustar_lotes=False)
+            self.actualizar_estado(fecha)
 
 
 class Lote(models.Model):
-    """
-    Una partida de mercadería con su propia fecha de vencimiento (RF-09).
-
-    Existe como una entidad separada del producto porque dos compras del
-    mismo producto pueden vencer en momentos distintos: veinte bolsas de
-    cemento recibidas en marzo y otras treinta recibidas en agosto no
-    comparten la misma fecha límite.
-
-    Si el vencimiento se guardara en el producto, habría que elegir una
-    sola fecha para todo el stock, y el descuento por expiración se
-    activaría antes o después de lo debido para buena parte de la
-    mercadería.
-    """
+    """Unidades de un producto con descuento por expiración que vencen el mismo día."""
 
     descuento = models.ForeignKey(
-        DescuentoExpiracion,
+        DescPorExpiracion,
         on_delete=models.CASCADE,
         related_name="lotes",
-        verbose_name="descuento",
+        verbose_name="descuento por expiración",
     )
-
-    fecha_expiracion = models.DateField(
-        "Fecha de expiración",
-        help_text="Día, mes y año en que vence este lote de mercadería.",
-    )
-
-    cantidad = models.PositiveIntegerField(
-        "Cantidad en stock",
-        validators=[MinValueValidator(1)],
-    )
+    cant_unidades = models.DecimalField("cantidad de unidades", max_digits=8, decimal_places=2)
+    fecha_expiracion = models.DateField("fecha de vencimiento")
 
     class Meta:
-        verbose_name = "lote"
-        verbose_name_plural = "lotes"
-        # Orden por vencimiento: lo que primero se pierde es lo primero que hay
-        # que mirar.
-        ordering = ["fecha_expiracion"]
+        verbose_name = "Lote"
+        verbose_name_plural = "Lotes"
+        ordering = ["fecha_expiracion", "pk"]
 
     def __str__(self):
-        return f"{self.cantidad} u. vence {self.fecha_expiracion:%d/%m/%Y}"
+        return f"{self.cant_unidades} unidades, vencen el {self.fecha_expiracion:%d/%m/%Y}"
 
-    @property
-    def dias_restantes(self):
+    def validar(self, producto, fecha):
         """
-        Cuántos días faltan para que este lote venza.
-
-        Sale negativo si ya venció, y ese dato no se descarta a propósito:
-        permite distinguir un lote que todavía está por vencer de uno que
-        ya debería haberse retirado del estante.
+        La cantidad debe ser mayor a 0 y entera, salvo en un producto que admite
+        stock con decimales (fraccionado por peso, hasta dos); la fecha de
+        vencimiento, como mínimo la fecha indicada (un lote puede vencer hoy).
         """
-        return (self.fecha_expiracion - date.today()).days
-
-    @property
-    def vencido(self):
-        """Dice si la fecha de vencimiento de este lote ya pasó."""
-        return self.dias_restantes < 0
-
-    def en_ventana(self, dias_anticipacion):
-        """
-        Dice si este lote ya entró en la ventana que dispara el descuento.
-
-        Hacen falta dos condiciones a la vez: que falte menos tiempo que
-        el plazo de anticipación configurado, y que todavía no haya
-        vencido. Un lote vencido queda afuera a propósito, porque esa
-        mercadería ya no debería venderse, ni siquiera con descuento.
-        """
-        return not self.vencido and self.dias_restantes <= dias_anticipacion
-
-    def clean(self):
-        """
-        Comprueba que la fecha de vencimiento esté en el futuro.
-
-        Un lote que vence justo hoy tampoco sirve: el descuento existe
-        para dar margen de venta antes de que la mercadería se pierda, y
-        si vence hoy ese margen ya se agotó.
-        """
-        super().clean()
-
-        if self.fecha_expiracion and self.fecha_expiracion <= date.today():
-            raise ValidationError(
-                {"fecha_expiracion": "La fecha de expiración debe ser posterior a hoy."}
-            )
+        errores = {}
+        if self.cant_unidades is not None:
+            if self.cant_unidades <= 0:
+                errores["cant_unidades"] = "La cantidad debe ser mayor a 0."
+            elif not producto.admite_stock_decimal() and not es_entero(self.cant_unidades):
+                errores["cant_unidades"] = "La cantidad debe ser un número entero."
+        if self.fecha_expiracion is not None and self.fecha_expiracion < fecha:
+            errores["fecha_expiracion"] = "La fecha de vencimiento no puede ser anterior a hoy."
+        try:
+            self.full_clean(exclude=["descuento"])
+        except ValidationError as error:
+            for campo, mensajes in error.message_dict.items():
+                errores.setdefault(campo, mensajes[0])
+        if errores:
+            raise ValidationError(errores)

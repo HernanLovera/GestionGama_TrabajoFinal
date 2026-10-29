@@ -1,17 +1,19 @@
 """
-Tareas asincrónicas del módulo de Descuentos — Gestión Gama.
-
-Guardar como apps/descuentos/tasks.py
+Tareas programadas del módulo de Descuentos — Gestión Gama.
 
 Celery descubre este archivo solo, gracias al autodiscover_tasks() de
 config/celery.py: no hace falta registrarlo en ningún lado.
 """
 
 import logging
+from datetime import timedelta
 
 from celery import shared_task
+from django.utils import timezone
 
-from .models import DescuentoExpiracion
+from apps.comun.operaciones import ejecutar_operacion, operacion_realizada
+
+from .models import DescPorExpiracion, DescPorPlazo
 
 # El registro va al log de la aplicación y no a print(): la salida del worker
 # puede no ser visible en producción, mientras que el log queda archivado y
@@ -19,31 +21,72 @@ from .models import DescuentoExpiracion
 registro = logging.getLogger(__name__)
 
 
-@shared_task(name="apps.descuentos.tasks.limpiar_lotes_vencidos")
-def limpiar_lotes_vencidos():
+def anunciar(operacion, detalle):
     """
-    Elimina los lotes cuya fecha de vencimiento ya pasó (RF-09).
-
-    Un lote vencido no representa mercadería vendible: esa partida debería
-    haberse retirado del estante, y mantenerla haría que el descuento figurara
-    activo sobre algo que ya no se puede ofrecer.
-
-    Se programa a las tres de la mañana, cuando el negocio está cerrado:
-    eliminar lotes mientras alguien registra una venta podría dejar la pantalla
-    mostrando datos que acaban de dejar de existir.
-
-    Se usa shared_task y no app.task para que el módulo no dependa de la
-    instancia concreta de Celery: así las tareas siguen funcionando si la
-    aplicación se reorganiza.
-
-    Returns:
-        int: cantidad de lotes eliminados. Celery lo guarda como resultado, lo
-             que permite consultar después cuántos se limpiaron sin revisar el
-             log.
+    Anuncia un cambio que hizo el sistema solo, sin un usuario que lo haya
+    pedido: las notificaciones lo muestran como una operación del sistema.
     """
-    eliminados = DescuentoExpiracion.limpiar_vencidos_de_todos()
+    operacion_realizada.send_robust(
+        sender=None, usuario=None, operacion=operacion, detalle=detalle, exito=True, error=None
+    )
 
-    if eliminados:
-        registro.info("Se eliminaron %s lotes vencidos.", eliminados)
 
-    return eliminados
+def revisar_expiracion(descuento, fecha):
+    """
+    Quita los lotes vencidos del descuento (descontando sus unidades del stock)
+    y recalcula su estado. Anuncia el vencimiento, si hubo, y el inicio o el
+    fin del descuento, si su estado cambió.
+    """
+    estado_anterior = descuento.estado_desc
+    vencidas = sum(
+        lote.cant_unidades for lote in descuento.lotes.filter(fecha_expiracion__lt=fecha)
+    )
+    if vencidas:
+        ejecutar_operacion(
+            None,
+            "Vencimiento de lotes",
+            f'"{descuento.nombre_desc}": {vencidas.normalize():f} unidades vencidas de '
+            f'"{descuento.producto.nombre}"',
+            descuento.quitar_lotes_vencidos,
+            fecha,
+            detalle_falla=descuento.nombre_desc,
+        )
+    else:
+        descuento.actualizar_estado(fecha)
+
+    if descuento.estado_desc != estado_anterior:
+        if descuento.estado_desc == DescPorExpiracion.EstadoDescuento.ACTIVO:
+            anunciar("Inicio de descuento por expiración", descuento.nombre_desc)
+        else:
+            anunciar("Fin de descuento por expiración", descuento.nombre_desc)
+
+
+@shared_task(name="apps.descuentos.tasks.revisar_descuentos")
+def revisar_descuentos(fecha=None):
+    """
+    Tarea diaria, a las 00:00, cuando cambia el día.
+
+    Para cada descuento por expiración que no está dado de baja, quita los
+    lotes vencidos y recalcula el estado (al pasar los días, un lote puede
+    entrar en la anticipación). Si uno falla, se registra y se sigue con los
+    demás: la falla de un descuento no debe dejar sin revisar a los otros.
+
+    Anuncia también los descuentos por plazo que entran en vigencia ese día o
+    que dejaron de estarlo (su último día fue ayer).
+
+    Celery la llama sin datos; la fecha se recibe para poder probarla.
+    """
+    fecha = fecha or timezone.localdate()
+
+    for descuento in DescPorExpiracion.objects.filter(baja=False).select_related("producto"):
+        try:
+            revisar_expiracion(descuento, fecha)
+        except Exception:
+            registro.exception("No se pudo revisar el descuento %s.", descuento.nombre_desc)
+
+    ayer = fecha - timedelta(days=1)
+    for plazo in DescPorPlazo.objects.filter(baja=False):
+        if plazo.aplica_en(fecha) and not plazo.aplica_en(ayer):
+            anunciar("Inicio de descuento por plazo", plazo.nombre_desc)
+        elif plazo.aplica_en(ayer) and not plazo.aplica_en(fecha):
+            anunciar("Fin de descuento por plazo", plazo.nombre_desc)

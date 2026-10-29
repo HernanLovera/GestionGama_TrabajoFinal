@@ -1,11 +1,16 @@
 from django.contrib.auth.decorators import login_required
 from django.core.paginator import Paginator
+from django.db.models import Count
 from django.shortcuts import render
+from django.utils import timezone
 
-from ..models import DescuentoExpiracion, DescuentoPlazo
+from apps.usuarios.servicios import tiene_permiso
+
+from ..models import DescPorExpiracion, DescPorPlazo, Descuento
 
 DESCUENTOS_POR_PAGINA = 15
 PLANTILLA_COMPLETA = "descuentos/descuentos.html"
+PLANTILLA_SIN_ACCESO = "sin_acceso.html"
 PESTANAS = {
     "plazo": "descuentos/partials/_tabla_plazo.html",
     "expiracion": "descuentos/partials/_tabla_expiracion.html",
@@ -13,114 +18,73 @@ PESTANAS = {
 PESTANA_POR_DEFECTO = "plazo"
 
 
-def _aplicar_filtros(descuentos, filtros):
-    """
-    Aplica al listado de descuentos los filtros elegidos por el usuario:
-    estado (activos, inactivos o todos) y una búsqueda de texto libre por
-    nombre.
-
-    Se filtra sobre una lista en memoria y no con un queryset porque
-    "activo" no es una columna de la base en los dos tipos de descuento:
-    en el plazo es un campo guardado, y en la expiración se calcula según
-    si tiene lotes cargados.
-    """
-    resultado = list(descuentos)
-
-    if filtros["estado"] == "activos":
-        resultado = [d for d in resultado if _leer(d, "activo")]
-    elif filtros["estado"] == "inactivos":
-        resultado = [d for d in resultado if not _leer(d, "activo")]
-
-    if filtros["q"]:
-        termino = filtros["q"].lower()
-        resultado = [d for d in resultado if termino in (_leer(d, "nombre") or "").lower()]
-
-    return resultado
-
-
-def _querystring_sin_pagina(request):
-    """
-    Devuelve la query string actual pero sin el parámetro de página.
-
-    Sirve para armar los enlaces de paginación sin perder los filtros ni
-    la pestaña activa, y sin terminar con dos parámetros "page" pisándose
-    en la misma URL.
-    """
-    parametros = request.GET.copy()
-    parametros.pop("page", None)
-    return parametros.urlencode()
-
-
-def _leer(item, campo):
-    """
-    Lee un campo de un descuento sin que importe si es un DescuentoPlazo o
-    un DescuentoExpiracion.
-
-    Se usa getattr con un valor por defecto y no el acceso directo al
-    atributo porque este listado mezcla los dos tipos en una sola tabla, y
-    de otro modo un campo ausente rompería la comparación en lugar de
-    simplemente no coincidir con el filtro.
-    """
-
-    return getattr(item, campo, None)
-
-
 @login_required
 def descuentos(request):
     """
-    Muestra la pantalla de descuentos.
+    Muestra la pantalla de descuentos con los que no están dados de baja,
+    separados en dos pestañas (por plazo y por expiración), filtrados por
+    estado y por nombre, y paginados.
 
-    Atiende las dos pestañas —por plazo y por expiración— con la misma
-    vista: el parámetro "pestana" decide qué conjunto de datos y qué
-    fragmento de tabla usar.
+    Cambiar de pestaña carga la pantalla completa, porque cambian las columnas
+    de la tabla. Si la petición viene de HTMX (el usuario filtró, buscó o pasó
+    de página), devuelve solo la tabla de la pestaña elegida.
 
-    Resolverlo en una sola vista, y no en dos, evita duplicar la lógica de
-    filtrado y de paginación, que es idéntica para ambos tipos de
-    descuento.
+    Mostrar la lista no modifica nada: los lotes vencidos los quita la tarea
+    diaria.
 
-    Filtros soportados:
-        estado  - todos / activos / inactivos
-        q       - nombre del descuento
-
-    Igual que en inventario y en ventas, una carga normal devuelve la
-    pantalla completa, y una petición de HTMX devuelve solo el fragmento
-    de la tabla.
+    Sin el permiso de ver los descuentos, muestra que no tiene acceso.
     """
-    pestana = request.GET.get("pestana", PESTANA_POR_DEFECTO)
+    if not tiene_permiso(request.user, "descuentos.ver_descuentos"):
+        return render(request, PLANTILLA_SIN_ACCESO, {"pantalla": "los descuentos"})
 
-    # Una pestaña desconocida cae en la de por defecto en lugar de dar error: el
+    # Una pestaña desconocida muestra la de por defecto en lugar de dar error: el
     # parámetro viene de la URL y puede escribirse a mano.
+    pestana = request.GET.get("pestana", PESTANA_POR_DEFECTO)
     if pestana not in PESTANAS:
         pestana = PESTANA_POR_DEFECTO
 
     filtros = {
-        "estado": request.GET.get("estado", "todos"),
+        "estado": request.GET.get("estado", ""),
         "q": request.GET.get("q", "").strip(),
     }
 
-    if pestana == "expiracion":
-        DescuentoExpiracion.limpiar_vencidos_de_todos()
+    if pestana == "plazo":
+        consulta = DescPorPlazo.objects.annotate(cantidad_productos=Count("productos"))
+    else:
+        consulta = DescPorExpiracion.objects.select_related("producto").annotate(
+            cantidad_lotes=Count("lotes")
+        )
+    consulta = consulta.filter(baja=False)
 
-    # Cada pestaña trabaja sobre su propio conjunto. Un diccionario en lugar de
-    # una cadena de if mantiene la correspondencia visible de un vistazo y
-    # evita que agregar un cuarto tipo obligue a rastrear condicionales.
-    ORIGENES = {
-        "plazo": lambda: list(DescuentoPlazo.objects.prefetch_related("productos_afectados")),
-        "expiracion": lambda: list(
-            DescuentoExpiracion.objects.select_related("producto").prefetch_related("lotes")
-        ),
-    }
-    origen = ORIGENES[pestana]()
-    lista = _aplicar_filtros(origen, filtros)
+    # Un estado desconocido no restringe, igual que "Todos".
+    if filtros["estado"] in Descuento.EstadoDescuento.values:
+        consulta = consulta.filter(estado_desc=filtros["estado"])
+    if filtros["q"]:
+        consulta = consulta.filter(nombre_desc__icontains=filtros["q"])
+    consulta = consulta.order_by("nombre_desc")
 
-    total_resultados = len(lista)
+    total_resultados = consulta.count()
 
-    paginador = Paginator(lista, DESCUENTOS_POR_PAGINA)
+    paginador = Paginator(consulta, DESCUENTOS_POR_PAGINA)
     pagina = paginador.get_page(request.GET.get("page"))
 
-    # El rango de páginas se calcula acá y no en el template porque los
-    # templates de Django no permiten llamar métodos con argumentos.
+    # Lo que la plantilla no puede calcular, porque no puede llamar a un método
+    # con argumentos: el indicador de la duración depende de la fecha del día, y
+    # el precio rebajado, del producto del descuento.
+    hoy = timezone.localdate()
+    for descuento in pagina:
+        if pestana == "plazo":
+            descuento.aplicandose = descuento.aplica_en(hoy)
+        else:
+            descuento.precio_rebajado_producto = descuento.precio_rebajado(descuento.producto)
+            descuento.por_cargar = descuento.unidades_por_cargar()
+
+    # El rango de páginas se calcula acá y no en la plantilla porque las
+    # plantillas de Django no permiten llamar métodos con argumentos.
     rango_paginas = paginador.get_elided_page_range(pagina.number, on_each_side=1, on_ends=1)
+
+    parametros = request.GET.copy()
+    parametros.pop("page", None)
 
     contexto = {
         "descuentos": pagina,
@@ -131,13 +95,10 @@ def descuentos(request):
         "filtros": filtros,
         "pestana": pestana,
         "plantilla_tabla": PESTANAS[pestana],
-        "querystring": _querystring_sin_pagina(request),
+        # Los enlaces de paginación conservan los filtros y la pestaña.
+        "querystring": parametros.urlencode(),
     }
 
-    # Al filtrar o paginar se devuelve solo la tabla. Al cambiar de pestaña se
-    # devuelve la pantalla entera, porque también cambian los filtros visibles y
-    # el encabezado de la tabla.
-    if request.htmx and request.headers.get("HX-Target") == "tabla-descuentos":
+    if request.htmx:
         return render(request, PESTANAS[pestana], contexto)
-
     return render(request, PLANTILLA_COMPLETA, contexto)

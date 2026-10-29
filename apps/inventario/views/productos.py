@@ -2,12 +2,16 @@ from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import ValidationError
 from django.http import HttpResponse
-from django.shortcuts import render
+from django.shortcuts import redirect, render
 from django.urls import reverse
 from django.views.decorators.http import require_POST
 
 from apps.comun.operaciones import ejecutar_operacion
-from apps.descuentos.servicios import descuentos_del_producto
+from apps.descuentos.servicios import (
+    descuentos_del_producto,
+    solicitar_carga_de_lotes,
+    solicitar_descuento_expiracion,
+)
 from apps.pedidos.servicios import producto_en_pedido_pendiente
 from apps.proveedores.servicios import producto_en_consulta_pendiente
 from apps.usuarios.servicios import tiene_permiso
@@ -22,7 +26,7 @@ from .comunes import (
 )
 
 PLANTILLA_ALTA = "inventario/partials/_modal_agregar_producto.html"
-PLANTILLA_AVISO = "inventario/partials/_modal_aviso.html"
+PLANTILLA_AVISO = "partials/_modal_aviso.html"
 PLANTILLA_CONFIRMAR = "inventario/partials/_modal_confirmar.html"
 PLANTILLA_FRACCIONAR = "inventario/partials/_modal_fraccionar.html"
 
@@ -113,6 +117,14 @@ def aplicar_agregar(request):
     Después recarga la pantalla del inventario, que muestra el mensaje arriba
     de la lista: de éxito o, si hubo una falla inesperada, que no se pudo.
 
+    Si el producto registrado es expirable, antes se le pide a descuentos la
+    ventana del alta de su descuento por expiración y la respuesta lleva a
+    ella; el mensaje de éxito queda guardado hasta que, al final, se recarga
+    la pantalla del inventario. Si descuentos no devuelve una ventana (el
+    usuario no puede crear el descuento), se recarga como siempre. Si
+    descuentos falla, el producto ya quedó registrado: se recarga con un
+    aviso, porque se admite un expirable sin descuento.
+
     Si los datos ya no son válidos (por ejemplo, otro usuario registró el
     mismo código mientras tanto), vuelve al formulario con el error, sin
     recargar.
@@ -130,7 +142,7 @@ def aplicar_agregar(request):
 
     nombres = nombres_del_alta(form.cleaned_data)
     try:
-        ejecutar_operacion(
+        paquete = ejecutar_operacion(
             request.user,
             "Alta de producto",
             " y ".join(nombres),
@@ -148,6 +160,22 @@ def aplicar_agregar(request):
             messages.success(request, f"Producto {entre_comillas} registrado con éxito.")
         else:
             messages.success(request, f"Productos {entre_comillas} registrados con éxito.")
+
+        # Solo se pasa el paquete: el descuento del fraccionado lo pide
+        # descuentos al terminar la ventana del paquete.
+        if paquete.es_expirable:
+            try:
+                ventana = solicitar_descuento_expiracion(request.user, paquete)
+            except Exception:
+                messages.warning(
+                    request,
+                    f'No se pudo solicitar el descuento por expiración de "{paquete.nombre}". '
+                    "Puede crearlo desde la pantalla de descuentos.",
+                )
+            else:
+                # HTMX sigue la redirección y muestra la ventana de descuentos.
+                if ventana:
+                    return redirect(ventana)
 
     # HX-Refresh le pide a HTMX que recargue la página actual: la pantalla del
     # inventario se vuelve a armar con los filtros que tenía (están en la
@@ -535,9 +563,7 @@ def aplicar_fraccionar(request, pk):
     fraccionado = paquete.producto_fraccionado
 
     try:
-        # La propuesta de lotes que devuelve fraccionar() todavía no se usa: se
-        # conectará con la carga de lotes cuando se adapte el módulo de descuentos.
-        ejecutar_operacion(
+        _, fraccionado, propuesta = ejecutar_operacion(
             request.user,
             "Fraccionamiento de producto",
             f'{paquetes} de "{paquete.nombre}" → {obtenido} de "{fraccionado.nombre}"',
@@ -563,6 +589,22 @@ def aplicar_fraccionar(request, pk):
             messages.success(
                 request, f'Se fraccionaron {paquetes} de "{paquete.nombre}" con éxito.'
             )
+        # Si el fraccionado tiene descuento por expiración (hay propuesta, aunque
+        # esté vacía), descuentos pide la carga de sus lotes. Si eso falla, el
+        # fraccionamiento queda hecho: se avisa y los lotes se cargan después.
+        if propuesta is not None:
+            try:
+                carga = solicitar_carga_de_lotes(request, fraccionado, propuesta)
+            except Exception:
+                messages.warning(
+                    request,
+                    f'No se pudo solicitar la carga de lotes de "{fraccionado.nombre}". '
+                    "Puede cargarlos desde la pantalla de descuentos.",
+                )
+            else:
+                if carga:
+                    # HTMX sigue la redirección y muestra la ventana de los lotes.
+                    return redirect(carga)
 
     # Recarga la pantalla del inventario (con sus filtros), que muestra el mensaje.
     respuesta = HttpResponse()

@@ -1,12 +1,12 @@
 /* ============================================================================
    VENTAS — Gestión Gama
    ----------------------------------------------------------------------------
-   Estilos propios de la pantalla de ventas. Se carga DESPUÉS de inventario.css,
-   del que reutiliza la barra superior, los filtros, la tabla y las filas
-   desplegables.
+   Estilos propios de la pantalla de ventas. La barra superior, los filtros,
+   la tabla, las filas desplegables y las pestañas son los de todas las
+   pantallas (pantallas.css).
 
-   Acá solo va lo que esa base no cubre: los estados de venta, el botón de
-   anulación, el de lista de productos y el modal de detalle.
+   Acá solo va lo propio: la fila de cada venta, los estados de venta, el
+   botón de la lista de productos y la ventana de los productos de una venta.
 
    No declara colores literales: todos vienen de temas.css.
    ============================================================================ */
@@ -33,6 +33,29 @@
 .fila-venta {
     cursor: pointer;
     user-select: none;
+}
+
+.fila-venta .col-codigo-venta .nombre-contenido {
+    display: inline-flex;
+    align-items: center;
+}
+
+/* Al abrirse, la flecha rota 90 grados: pasa de apuntar a la derecha
+   (detalle oculto) a apuntar hacia abajo (detalle visible) */
+.fila-venta.abierta .flecha-expandir {
+    transform: rotate(90deg);
+    color: var(--acento);
+}
+
+.fila-venta:hover .flecha-expandir {
+    color: var(--acento);
+}
+
+/* La fila abierta se marca con una barra de acento a la izquierda, para que se
+   vea claramente a qué venta pertenece el detalle */
+.fila-venta.abierta {
+    background: var(--input-bg);
+    box-shadow: inset 3px 0 0 var(--acento);
 }
 
 /* ---------------------------------------------------------------------------
@@ -88,30 +111,6 @@
 }
 
 /* ---------------------------------------------------------------------------
-   BOTÓN DE ANULACIÓN
-
-   Rojo, igual que el de baja en inventario: son acciones de la misma
-   naturaleza, y usar el mismo color evita que el usuario tenga que aprender
-   dos códigos distintos.
-   --------------------------------------------------------------------------- */
-.btn-icono.anular {
-    border-color: var(--accion-eliminar-borde);
-    color: var(--accion-eliminar);
-}
-
-.btn-icono.anular:hover:not(:disabled) {
-    background: var(--accion-eliminar-fondo);
-    border-color: var(--accion-eliminar);
-}
-
-/* Una venta ya anulada no puede volver a anularse. Se muestra atenuado en
-   lugar de ocultarlo, para que la columna no quede vacía y desalineada. */
-.btn-icono.anular:disabled {
-    opacity: 0.25;
-    cursor: not-allowed;
-}
-
-/* ---------------------------------------------------------------------------
    DETALLE DE LA FILA
 
    Ganancias y pérdidas van con colores opuestos: son las dos caras del mismo
@@ -140,7 +139,7 @@
 }
 
 /* ---------------------------------------------------------------------------
-   MODAL DE DETALLE
+   VENTANA DE LOS PRODUCTOS DE UNA VENTA
 
    Dos columnas unidas: la izquierda da el contexto —quién, cuándo, cómo pagó—
    y la derecha el desglose de qué se llevó.
@@ -281,7 +280,7 @@
 }
 
 /* ---------------------------------------------------------------------------
-   RESPONSIVE (RNF-08)
+   PANTALLAS ANGOSTAS
 
    Por debajo de 800px las dos columnas se apilan: a 270px la de datos más la
    tabla no entran una al lado de la otra.

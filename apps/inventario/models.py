@@ -5,6 +5,7 @@ from django.core.validators import MaxValueValidator, MinValueValidator, RegexVa
 from django.db import models, transaction
 from django.db.models import Q
 from django.db.models.functions import Lower
+from django.utils import timezone
 
 # Puntos de contacto con otros módulos. Se importan acá para que las
 # pruebas puedan reemplazarlos donde inventario los usa.
@@ -12,8 +13,6 @@ from apps.descuentos.servicios import (
     descontar_lotes_por_fraccionamiento,
     descontar_unidades_de_lotes,
     quitar_de_descuentos,
-    solicitar_carga_de_lotes,
-    solicitar_descuento_expiracion,
 )
 from apps.pedidos.servicios import producto_en_pedido_pendiente
 from apps.proveedores.servicios import (
@@ -687,6 +686,24 @@ class Producto(models.Model):
                 name="producto_stock_no_negativo",
                 violation_error_message="La cantidad en stock no puede ser negativa.",
             ),
+            # Las opciones también se controlan en la base: Django guarda estos
+            # atributos como texto común. Dentro de Meta no se ven las clases de
+            # opciones del modelo, por eso van escritas.
+            models.CheckConstraint(
+                condition=Q(tipo_medicion__in=["Unidades", "Peso"]),
+                name="producto_tipo_medicion_valido",
+                violation_error_message="El tipo de medición no es válido.",
+            ),
+            models.CheckConstraint(
+                condition=Q(estado_stock__in=["Sin stock", "Stock bajo", "Stock ideal"]),
+                name="producto_estado_stock_valido",
+                violation_error_message="El estado de stock no es válido.",
+            ),
+            models.CheckConstraint(
+                condition=Q(tipo_producto__in=["Empaquetado", "Fraccionado"]),
+                name="producto_tipo_producto_valido",
+                violation_error_message="El tipo de producto no es válido.",
+            ),
         ]
 
     def __str__(self):
@@ -744,6 +761,33 @@ class Producto(models.Model):
             and not es_entero(self.cant_stock)
         ):
             raise ValidationError({"cant_stock": "La cantidad en stock debe ser un número entero."})
+
+    def registrar_en_historial(self):
+        """
+        Registra en el historial el estado del producto, si cambió alguno de los
+        datos que guarda desde su última entrada (o si todavía no tiene, en el
+        alta). El stock y la baja no forman parte del estado: cambiarlos no
+        agrega entradas, y una modificación sin cambios tampoco.
+
+        Se llama al guardar, dentro de la misma transacción: si el registro
+        falla, el cambio del producto no se guarda.
+        """
+        estado = {
+            "tipo_producto": self.tipo_producto,
+            "cod_producto": self.cod_producto,
+            "nombre": self.nombre,
+            "precio_venta": self.precio_venta,
+            # Solo el empaquetado tiene precio de compra, umbral y reposición.
+            "precio_compra": getattr(self, "precio_compra", None),
+            "categoria": self.categoria.nombre,
+            "marca": self.marca.nombre,
+            "tamano": self.tamano.nombre,
+            "modelo": self.modelo.nombre,
+            "umbral_minimo": getattr(self, "umbral_minimo", None),
+            "cant_reposicion": getattr(self, "cant_reposicion", None),
+        }
+        if self.historial.values(*estado).last() != estado:
+            HistorialProducto.objects.create(producto=self, fecha_hora=timezone.now(), **estado)
 
     def asignar_tipo_producto(self):
         """
@@ -836,7 +880,7 @@ class ProductoEmpaquetado(Producto):
             ),
         ]
 
-    def save(self, *args, iniciar_reposicion=True, ajustar_lotes=True, **kwargs):
+    def save(self, *args, ajustar_lotes=True, **kwargs):
         """
         Calcula el precio de venta, su estado de stock, asigna su tipo
         y propaga los cambios a su fraccionado correspondiente (en caso de poseer uno).
@@ -845,8 +889,8 @@ class ProductoEmpaquetado(Producto):
         productos alineados sin que haya que acordarse de hacerlo.
 
         También revisa si corresponde iniciar la reposición automática y
-        ajustar los lotes del descuento por expiración.
-        `iniciar_reposicion=False` excluye la reposición: lo usa la modificación manual.
+        ajustar los lotes del descuento por expiración, sea cual sea el proceso
+        que cambió el stock.
         `ajustar_lotes=False` excluye el ajuste de lotes: lo usa el fraccionamiento,
         cuyos lotes resuelve descuentos aparte.
         """
@@ -875,23 +919,23 @@ class ProductoEmpaquetado(Producto):
         self.full_clean()
         self.precio_venta = self.calcular_precio_venta()
         self.estado_stock = self.calcular_estado_stock()
-        with transaction.atomic():  # si el ajuste de lotes falla, el guardado se deshace
+        with transaction.atomic():  # si el ajuste de lotes o el historial fallan, se deshace
             super().save(*args, **kwargs)
             self.propagar_al_fraccionado()
+            self.registrar_en_historial()
             # Lotes del descuento por expiración: las unidades siempre cargadas en lotes.
             if ajustar_lotes and self.es_expirable and stock_anterior is not None:
-                if self.cant_stock > stock_anterior:
-                    solicitar_carga_de_lotes(self)  # aumentó: se cargan lotes nuevos
-                elif self.cant_stock < stock_anterior:
-                    # disminuyó: se descuenta de los lotes
+                # Si disminuyó, se descuenta de los lotes. Si aumentó, las unidades
+                # nuevas quedan por cargar: la carga la pide la pantalla que
+                # provocó el aumento.
+                if self.cant_stock < stock_anterior:
                     descontar_unidades_de_lotes(self, stock_anterior - self.cant_stock)
 
             # Reposición automática: si el stock disminuyó y quedó bajo el
             # umbral. Se avisa a proveedores cuando la operación queda confirmada;
             # si el aviso falla, la operación no se deshace.
             if (
-                iniciar_reposicion
-                and not self.baja
+                not self.baja
                 and stock_anterior is not None
                 and self.cant_stock < stock_anterior
                 and self.cant_stock < self.umbral_minimo
@@ -921,6 +965,9 @@ class ProductoEmpaquetado(Producto):
         """
         Alta de un producto empaquetado y, si es fraccionable, de su fraccionado.
         Si algo falla, no se registra nada.
+
+        No avisa a descuentos: si el producto es expirable, el descuento por
+        expiración lo pide la pantalla del alta, una vez registrado el producto.
         """
         if cod_fraccionable and not es_fraccionable:
             raise ValidationError(
@@ -955,15 +1002,8 @@ class ProductoEmpaquetado(Producto):
             )
             paquete.save()  # valida, calcula precio y estado, asigna el tipo
 
-            fraccionado = None
             if es_fraccionable:
-                fraccionado = ProductoFraccionado.crear(paquete, cod_fraccionable)
-
-            # Si es expirable, el módulo de descuentos solicita la fecha de expiración.
-            if es_expirable:
-                solicitar_descuento_expiracion(paquete)
-                if fraccionado:
-                    solicitar_descuento_expiracion(fraccionado)
+                ProductoFraccionado.crear(paquete, cod_fraccionable)
 
         return paquete
 
@@ -977,11 +1017,11 @@ class ProductoEmpaquetado(Producto):
         tamano,
         precio_compra,
         cant_reposicion,
-        cant_stock,
     ):
         """
         Modificación del producto empaquetado. Todos los datos son
-        obligatorios; el precio de compra puede ser 0. save() valida,
+        obligatorios; el precio de compra puede ser 0. El stock no se modifica
+        a mano: solo lo cambian los procesos del sistema. save() valida,
         recalcula precio y estado, y propaga al fraccionado. Si algo falla, no queda
         nada modificado y el objeto vuelve a coincidir con la base.
         """
@@ -997,7 +1037,6 @@ class ProductoEmpaquetado(Producto):
             self.tamano,
             self.precio_compra,
             self.cant_reposicion,
-            self.cant_stock,
         ) = (
             nombre,
             marca,
@@ -1006,12 +1045,11 @@ class ProductoEmpaquetado(Producto):
             tamano,
             precio_compra,
             cant_reposicion,
-            cant_stock,
         )
         try:
             with transaction.atomic():
-                self.save(iniciar_reposicion=False)  # modificación manual
-        except Exception:  # validación o falla de descuentos
+                self.save()
+        except Exception:  # validación o falla al guardar
             self.refresh_from_db()
             raise
 
@@ -1079,6 +1117,11 @@ class ProductoEmpaquetado(Producto):
         Devuelve el empaquetado, el fraccionado y la propuesta. Si algo falla, no
         queda nada modificado y los objetos vuelven a coincidir con la base. Un
         producto dado de baja no se fracciona.
+
+        El paquete y su fraccionado quedan bloqueados hasta el final y el stock
+        de los dos se lee de la base: si se está registrando una venta de alguno,
+        el fraccionamiento la espera y parte del stock que dejó; si se está
+        fraccionando, la venta espera.
         """
         if self.baja:
             raise ValidationError("No se puede fraccionar: el producto está dado de baja.")
@@ -1087,6 +1130,18 @@ class ProductoEmpaquetado(Producto):
         fraccionado = getattr(self, "producto_fraccionado", None)
         try:
             with transaction.atomic():
+                # En el orden de la clave, como la venta: así nunca se esperan
+                # una a la otra.
+                productos = [self] + ([fraccionado] if fraccionado is not None else [])
+                stock = dict(
+                    Producto.objects.select_for_update()
+                    .filter(pk__in=[producto.pk for producto in productos])
+                    .order_by("pk")
+                    .values_list("pk", "cant_stock")
+                )
+                for producto in productos:
+                    producto.cant_stock = stock[producto.pk]
+
                 unidades = self.descontar_stock(cantidad_a_fraccionar)
                 fraccionado.aumentar_stock(unidades)
                 propuesta_lotes = None
@@ -1179,6 +1234,7 @@ class ProductoEmpaquetado(Producto):
 
         campos = list(ProductoFraccionado.CAMPOS_HEREDADOS) + ["precio_venta"]
         super(ProductoFraccionado, fraccionado).save(update_fields=campos)
+        fraccionado.registrar_en_historial()
 
     def dar_baja(self):
         """
@@ -1283,14 +1339,15 @@ class ProductoFraccionado(Producto):
         self.sincronizar_con_origen()  # datos heredados y precio de venta
         self.full_clean()
         self.estado_stock = self.calcular_estado_stock()
-        with transaction.atomic():  # si el ajuste de lotes falla, el guardado se deshace
+        with transaction.atomic():  # si el ajuste de lotes o el historial fallan, se deshace
             super().save(*args, **kwargs)
+            self.registrar_en_historial()
             # Lotes del descuento por expiración: las unidades siempre cargadas en lotes.
             if ajustar_lotes and self.es_expirable and stock_anterior is not None:
-                if self.cant_stock > stock_anterior:
-                    solicitar_carga_de_lotes(self)  # aumentó: se cargan lotes nuevos
-                elif self.cant_stock < stock_anterior:
-                    # disminuyó: se descuenta de los lotes
+                # Si disminuyó, se descuenta de los lotes. Si aumentó, las unidades
+                # nuevas quedan por cargar: la carga la pide la pantalla que
+                # provocó el aumento.
+                if self.cant_stock < stock_anterior:
                     descontar_unidades_de_lotes(self, stock_anterior - self.cant_stock)
 
     @classmethod
@@ -1317,16 +1374,16 @@ class ProductoFraccionado(Producto):
             raise ValidationError(errores) from error
         return fraccionado
 
-    def modificar(self, nombre, cant_stock):
+    def modificar(self, nombre):
         """
-        Modificación del producto fraccionado: nombre y stock, ambos
-        obligatorios. Si los datos no son válidos, no queda nada modificado y
-        el objeto vuelve a coincidir con la base.
+        Modificación del producto fraccionado: solo el nombre, obligatorio (el
+        stock lo cambian los procesos del sistema). Si no es válido, no queda
+        nada modificado y el objeto vuelve a coincidir con la base.
         """
-        self.nombre, self.cant_stock = nombre, cant_stock
+        self.nombre = nombre
         try:
             self.save()
-        except Exception:  # validación o falla de descuentos
+        except Exception:  # validación o falla al guardar
             self.refresh_from_db()
             raise
 
@@ -1436,3 +1493,53 @@ class ProductoFraccionado(Producto):
         self.baja = True
         self.save()
         quitar_de_descuentos(self)
+
+
+class HistorialProducto(models.Model):
+    """
+    Una entrada del historial de cambios de un producto: su estado después del
+    alta o de un cambio en sus datos, con la fecha y la hora.
+
+    Las clasificaciones se guardan por su nombre y no como referencia: si
+    después se renombra una, la entrada conserva el nombre que tenía. El
+    precio de compra, el umbral y la reposición solo los tiene el empaquetado;
+    en un fraccionado quedan vacíos.
+    """
+
+    producto = models.ForeignKey(
+        Producto,
+        on_delete=models.CASCADE,
+        related_name="historial",
+        verbose_name="producto",
+    )
+    tipo_producto = models.CharField(
+        "tipo de producto", max_length=20, choices=Producto.TipoProducto.choices
+    )
+    cod_producto = models.CharField("código", max_length=20)
+    nombre = models.CharField("nombre", max_length=100)
+    precio_venta = models.DecimalField("precio de venta", max_digits=12, decimal_places=2)
+    precio_compra = models.DecimalField(
+        "precio de compra", max_digits=10, decimal_places=2, null=True, blank=True
+    )
+    categoria = models.CharField("categoría", max_length=30)
+    marca = models.CharField("marca", max_length=30)
+    tamano = models.CharField("tamaño", max_length=30)
+    modelo = models.CharField("modelo", max_length=30)
+    fecha_hora = models.DateTimeField("fecha y hora")
+    umbral_minimo = models.PositiveIntegerField("umbral mínimo", null=True, blank=True)
+    cant_reposicion = models.PositiveIntegerField("cantidad de reposición", null=True, blank=True)
+
+    class Meta:
+        verbose_name = "entrada del historial de producto"
+        verbose_name_plural = "historial de productos"
+        ordering = ["fecha_hora", "pk"]
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(tipo_producto__in=Producto.TipoProducto.values),
+                name="historialproducto_tipo_producto_valido",
+                violation_error_message="El tipo de producto no es válido.",
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.cod_producto} ({self.fecha_hora:%d/%m/%Y %H:%M})"

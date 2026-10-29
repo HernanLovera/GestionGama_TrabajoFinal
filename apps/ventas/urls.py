@@ -6,12 +6,13 @@ app_name = "ventas"
 
 urlpatterns = [
     path("", views.ventas, name="ventas"),
-    path("<int:pk>/detalle/", views.detalle_venta, name="detalle_venta"),
+    path("<int:pk>/productos/", views.productos_venta, name="productos_venta"),
+    path("historial-descuentos/", views.historial_descuentos, name="historial_descuentos"),
     path("registrar/", views.registrar_venta, name="registrar_venta"),
-    path("registrar/cancelar/", views.confirmar_cancelar_venta, name="confirmar_cancelar_venta"),
-    path("registrar/volver/", views.volver_registrar_venta, name="volver_registrar_venta"),
-    path("registrar/descartar/", views.descartar_venta, name="descartar_venta"),
-    path("registrar/buscar/", views.buscar_por_codigo, name="buscar_por_codigo"),
+    path("registrar/agregar/", views.agregar_producto, name="agregar_producto"),
+    path("registrar/quitar/", views.quitar_producto, name="quitar_producto"),
     path("registrar/confirmar/", views.confirmar_venta, name="confirmar_venta"),
-    path("registrar/aplicar/", views.aplicar_venta, name="aplicar_venta"),
+    path("registrar/volver/", views.volver_venta, name="volver_venta"),
+    path("registrar/cancelar/", views.cancelar_venta, name="cancelar_venta"),
+    path("registrar/cobrar/", views.cobrar_venta, name="cobrar_venta"),
 ]

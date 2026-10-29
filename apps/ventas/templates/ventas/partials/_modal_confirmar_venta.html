@@ -1,39 +1,36 @@
 {% comment %}
-  CONFIRMACION DE VENTA - Gestion Gama (CU-36)
+  CONFIRMACION DEL COBRO - Gestion Gama
   ----------------------------------------------------------------------------
-  Muestra el comprobante completo antes de registrarlo, con los importes ya
-  recalculados por el servidor.
+  Muestra el comprobante con los importes recalculados por el servidor antes de
+  registrar la venta: es la ultima oportunidad de advertir una diferencia antes
+  de cobrar.
 
-  Es deliberado que los numeros vuelvan a mostrarse: los que el cajero vio
-  mientras cargaba los calculo el navegador, y esta es la ultima oportunidad de
-  advertir una diferencia -por ejemplo, si otro usuario modifico un precio
-  mientras tanto- antes de cobrarle al cliente.
+  LA CASILLA DEL COBRO
+  El boton para confirmar el cobro esta bloqueado hasta que el cajero marque
+  que recibio el dinero: registrar la venta descuenta el stock. El servidor
+  tambien exige la casilla.
 
-  LA CASILLA DE COBRO
-
-  El boton de aceptar permanece bloqueado hasta que el cajero marque que
-  efectivamente recibio el dinero. No es un tramite: registrar la venta
-  descuenta el stock, y hacerlo antes de cobrar deja mercaderia salida del
-  sistema sin contrapartida en la caja.
+  EL COMPROBANTE FIRMADO
+  Lo que se registra viaja firmado por el servidor, con su clave de cobro: si
+  la confirmacion llega dos veces, la venta se registra una sola vez.
 {% endcomment %}
 
 <div class="modal-fondo">
     <div class="modal-caja modal-caja-descuento" role="alertdialog" aria-modal="true"
          aria-labelledby="titulo-confirmar-venta">
-
         <div class="modal-contenido">
 
             <div class="modal-encabezado">
-                <h2 class="modal-titulo" id="titulo-confirmar-venta">
-                    Confirmar venta
-                </h2>
+                <h2 class="modal-titulo" id="titulo-confirmar-venta">Confirmar venta</h2>
             </div>
 
-            <p class="modal-advertencia">
-                Esta seguro que desea registrar esta venta?
-            </p>
+            {% if aviso %}
+            <div class="modal-error" role="alert"><p>{{ aviso }}</p></div>
+            {% endif %}
+            {% for error in errores %}
+            <div class="modal-error" role="alert"><p>{{ error }}</p></div>
+            {% endfor %}
 
-            {# ---- Comprobante ---- #}
             <div class="confirmar-items">
                 <table class="tabla tabla-venta-items">
                     <thead>
@@ -46,112 +43,74 @@
                         </tr>
                     </thead>
                     <tbody>
-                        {% for renglon in renglones %}
+                        {% for item in items %}
                         <tr>
-                            <td class="col-nombre">{{ renglon.producto.nombre }}</td>
-                            <td class="num">{{ renglon.cantidad }}</td>
-                            <td class="num">$ {{ renglon.precio|floatformat:"2g" }}</td>
-                            <td class="num">
-                                {% if renglon.porcentaje %}
-                                    <span class="valor-descuento">{{ renglon.porcentaje }}%</span>
-                                {% else %}
-                                    <span class="vacio">&mdash;</span>
-                                {% endif %}
-                            </td>
-                            <td class="num precio-rebajado">
-                                $ {{ renglon.total|floatformat:"2g" }}
-                            </td>
+                            <td class="col-nombre">{{ item.nombre_producto }}</td>
+                            <td class="num">{{ item.cantidad_texto }}</td>
+                            <td class="num">$ {{ item.precio_unit|floatformat:"2g" }}</td>
+                            <td class="num">{% if item.porcentaje_desc %}{{ item.porcentaje_desc }} %{% else %}<span class="vacio">&mdash;</span>{% endif %}</td>
+                            <td class="num">$ {{ item.precio_total|floatformat:"2g" }}</td>
                         </tr>
                         {% endfor %}
                     </tbody>
                 </table>
             </div>
 
-            {# ---- Totales ---- #}
             <div class="venta-registro-totales">
                 <div class="total-linea">
                     <span>Subtotal</span>
-                    <span class="numero">$ {{ subtotal|floatformat:"2g" }}</span>
+                    <span class="numero">$ {{ venta.subtotal|floatformat:"2g" }}</span>
                 </div>
-
-                {% if descuento_total %}
                 <div class="total-linea">
                     <span>Descuentos</span>
-                    <span class="numero valor-descuento">
-                        &minus; $ {{ descuento_total|floatformat:"2g" }}
-                    </span>
+                    <span class="numero">$ {{ venta.descuento_total|floatformat:"2g" }}</span>
                 </div>
-                {% endif %}
-
-                <div class="total-linea">
-                    <span>Metodo de pago</span>
-                    <span>{{ metodo_display }}</span>
-                </div>
-
                 <div class="total-linea total-final">
-                    <span>Precio total</span>
-                    <span class="numero">$ {{ total|floatformat:"2g" }}</span>
+                    <span>Total</span>
+                    <span class="numero">$ {{ venta.precio_total|floatformat:"2g" }}</span>
                 </div>
             </div>
 
-            <form hx-post="{{ url_aplicar }}"
-                  hx-target="#modal-contenedor"
-                  hx-swap="innerHTML"
-                  data-mensaje-carga="Registrando venta">
+            <p class="modal-detalle">Método de pago: {{ metodo_de_pago }}</p>
+            {% if comentario %}
+            <p class="modal-detalle">Comentario: {{ comentario }}</p>
+            {% endif %}
+
+            <form id="form-cobro" data-sin-carga>
                 {% csrf_token %}
+                <input type="hidden" name="comprobante" value="{{ comprobante }}">
+                <input type="hidden" name="cargas" value="{{ cargas }}">
+                <input type="hidden" name="metodo_de_pago" value="{{ metodo_de_pago }}">
+                <input type="hidden" name="comentario" value="{{ comentario }}">
 
-                {% for nombre, valor in datos %}
-                <input type="hidden" name="{{ nombre }}" value="{{ valor }}">
-                {% endfor %}
-
-                {% comment %}
-                  El boton de aceptar permanece bloqueado hasta que se marque
-                  esta casilla. Registrar la venta descuenta el stock, y hacerlo
-                  antes de cobrar deja mercaderia salida del sistema sin
-                  contrapartida en la caja.
-                {% endcomment %}
                 <div class="confirmar-cobro">
-                    <input type="checkbox" id="cobro-confirmado"
-                           class="modal-checkbox">
-                    <label for="cobro-confirmado">Se cobro en efectivo</label>
+                    <label>
+                        <input type="checkbox" name="cobro_efectuado"
+                               onchange="document.getElementById('confirmar-cobro').disabled = !this.checked">
+                        El cobro fue efectuado
+                    </label>
                 </div>
 
                 <div class="modal-acciones">
-                    <button type="submit" class="btn btn-primario"
-                            id="btn-registrar-venta" disabled>Aceptar</button>
-
-                    {% comment %}
-                      Cancelar regresa a la pantalla de carga con los productos
-                      cargados, no al listado: perder quince renglones por
-                      corregir un metodo de pago seria exasperante.
-                    {% endcomment %}
-                    <button type="submit" class="btn btn-secundario"
-                            hx-post="{{ url_volver }}"
-                            hx-target="#modal-contenedor"
-                            hx-swap="innerHTML"
-                            data-sin-carga>Cancelar</button>
+                    {# hx-disabled-elt: el boton se deshabilita apenas se hace clic. #}
+                    <button type="button" class="btn btn-primario" id="confirmar-cobro" disabled
+                            hx-post="{% url 'ventas:cobrar_venta' %}"
+                            hx-include="#form-cobro"
+                            hx-target="#modal-contenedor" hx-swap="innerHTML"
+                            hx-disabled-elt="this"
+                            data-sin-carga>
+                        Confirmar cobro
+                    </button>
+                    <button type="button" class="btn btn-secundario"
+                            hx-post="{% url 'ventas:volver_venta' %}"
+                            hx-include="#form-cobro"
+                            hx-target="#modal-contenedor" hx-swap="innerHTML"
+                            data-sin-carga>
+                        Volver
+                    </button>
                 </div>
             </form>
 
         </div>
     </div>
 </div>
-
-<script>
-    (function () {
-        "use strict";
-
-        const casilla = document.getElementById("cobro-confirmado");
-        const boton = document.getElementById("btn-registrar-venta");
-
-        /*
-         * El boton sigue el estado de la casilla.
-         *
-         * Se usa disabled y no una validacion al enviar porque asi el cajero ve
-         * de antemano que falta un paso, en lugar de descubrirlo al pulsar.
-         */
-        casilla.addEventListener("change", function () {
-            boton.disabled = !casilla.checked;
-        });
-    })();
-</script>

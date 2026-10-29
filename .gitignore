@@ -10,6 +10,8 @@ htmlcov/
 .coverage
 coverage.xml
 .docker/
+celerybeat-schedule*
+
 
 # Documentación del trabajo final (no se sube al repositorio)
 docs/

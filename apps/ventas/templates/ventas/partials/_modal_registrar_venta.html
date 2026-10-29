@@ -1,25 +1,18 @@
 {% comment %}
-  REGISTRO DE VENTA - Gestion Gama (CU-36)
+  REGISTRO DE UNA VENTA - Gestion Gama
   ----------------------------------------------------------------------------
-  DOS COLUMNAS
-
-  A la izquierda los datos de la operacion: que se vende, como se paga y
-  cualquier aclaracion. A la derecha, el comprobante que se va armando.
-
-  Esa division sigue el orden real del mostrador: el cajero carga por un lado y
-  verifica por el otro, sin cambiar de contexto.
+  Dos columnas: a la izquierda la carga (cantidad y codigo, metodo de pago y
+  comentario); a la derecha el comprobante que se va armando.
 
   LA VENTA NO EXISTE HASTA CONFIRMARSE
-
-  Todo lo que se carga vive en el navegador, serializado en un campo oculto.
-  Crear el registro al abrir la pantalla dejaria ventas a medio llenar cada vez
-  que alguien se arrepiente.
+  Lo cargado (solo codigos y cantidades) viaja oculto en el formulario y el
+  servidor arma la venta de nuevo en cada paso: los precios nunca salen del
+  navegador.
 
   EL ESCANER ESCRIBE Y PULSA ENTER
-
-  Por eso el campo de codigo agrega el producto al recibir Enter, sin necesidad
-  de pulsar el boton: escanear el mismo producto tres veces suma tres unidades
-  al mismo renglon.
+  Enter en el codigo envia el formulario, que agrega el producto con la
+  cantidad del campo: escanear tres veces el mismo producto suma tres unidades
+  al mismo renglon. La cantidad vuelve a 1 despues de cada producto agregado.
 {% endcomment %}
 
 <div class="modal-fondo">
@@ -28,96 +21,61 @@
 
         <h2 class="sr-only" id="titulo-registrar-venta">Registrar una venta</h2>
 
-        <form hx-post="{% url 'ventas:confirmar_venta' %}"
+        <form id="form-venta"
+              hx-post="{% url 'ventas:agregar_producto' %}"
               hx-target="#modal-contenedor"
               hx-swap="innerHTML"
-              id="form-venta"
               data-sin-carga>
             {% csrf_token %}
-
-            <input type="hidden" name="items" id="id_items"
-                   value="{{ items|default_if_none:'' }}">
+            <input type="hidden" name="cargas" value="{{ cargas }}">
 
             <div class="venta-registro-columnas">
 
                 {# ---- Columna izquierda: carga ---- #}
                 <div class="venta-registro-carga">
 
-                    {% comment %}
-                      Cantidad y codigo forman una sola linea que se lee como
-                      una expresion: "3 x FIJ-0014". Es como se dicta una venta
-                      en el mostrador.
-
-                      La cantidad arranca en 1 porque es el caso mas frecuente:
-                      la mayoria de los renglones es de una unidad.
-                    {% endcomment %}
                     <div class="modal-campo modal-campo-ancho campo-carga-item">
-                        <label for="cantidad-producto">Codigo prod.:</label>
-
-                        <input type="number" id="cantidad-producto"
-                               class="campo-cantidad"
-                               value="1" min="1" step="1"
-                               autocomplete="off"
-                               aria-label="Cantidad de unidades">
-
+                        <label for="codigo-producto">Código prod.:</label>
+                        <input type="text" id="cantidad-producto" name="cantidad"
+                               class="campo-cantidad" value="1" inputmode="decimal"
+                               autocomplete="off" aria-label="Cantidad">
                         <span class="separador-por" aria-hidden="true">&times;</span>
-
-                        <input type="text" id="codigo-producto"
-                               class="campo-codigo"
-                               placeholder="Texto" autocomplete="off"
-                               aria-label="Codigo del producto a agregar">
-
-                        <button type="button" class="btn-agregar-producto"
-                                id="btn-agregar-item"
-                                aria-label="Agregar el producto a la venta">
-                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                                 stroke-width="2.4" aria-hidden="true">
-                                <line x1="12" y1="5" x2="12" y2="19"></line>
-                                <line x1="5" y1="12" x2="19" y2="12"></line>
-                            </svg>
-                        </button>
+                        <input type="text" id="codigo-producto" name="codigo"
+                               class="campo-codigo" autocomplete="off" autofocus>
+                        <button type="submit" class="btn-agregar-producto">Agregar</button>
                     </div>
 
-                    {# Aviso de la carga de productos #}
-                    <p class="venta-aviso" id="venta-aviso"></p>
+                    {% if aviso %}
+                    <p class="venta-aviso error" role="alert">{{ aviso }}</p>
+                    {% endif %}
+                    {% for error in errores %}
+                    <p class="venta-aviso error" role="alert">{{ error }}</p>
+                    {% endfor %}
 
                     <div class="venta-campo-bloque">
-                        <label for="id_metodo_pago">Metodo de pago</label>
-                        <select name="metodo_pago" id="id_metodo_pago">
-                            <option value="">Seleccionar...</option>
-                            {% for valor, etiqueta in metodos_pago %}
-                                <option value="{{ valor }}"
-                                        {% if metodo_pago == valor %}selected{% endif %}>
-                                    {{ etiqueta }}
-                                </option>
-                            {% endfor %}
+                        <label for="id_metodo_de_pago">Método de pago</label>
+                        {# Mercado Pago se ve, pero todavia no se puede elegir. #}
+                        <select name="metodo_de_pago" id="id_metodo_de_pago">
+                            <option value="Efectivo" {% if metodo_de_pago == "Efectivo" %}selected{% endif %}>Efectivo</option>
+                            <option value="Mercado Pago" disabled>Mercado Pago</option>
                         </select>
                     </div>
 
-                    {% comment %}
-                      Los comentarios quedan en el comprobante: sirven para
-                      dejar constancia de un acuerdo puntual que despues explica
-                      por que esa venta se registro de determinada manera.
-                    {% endcomment %}
                     <div class="venta-campo-bloque">
-                        <label for="id_comentarios">Comentarios:</label>
-                        <textarea name="comentarios" id="id_comentarios"
-                                  rows="5" placeholder="Texto"
-                                  maxlength="500">{{ comentarios|default_if_none:'' }}</textarea>
+                        <label for="id_comentario">Comentario</label>
+                        <textarea name="comentario" id="id_comentario" rows="5"
+                                  maxlength="200">{{ comentario }}</textarea>
                     </div>
-
                 </div>
 
                 {# ---- Columna derecha: comprobante ---- #}
                 <div class="venta-registro-detalle">
-
                     <div class="venta-items-envoltorio">
                         <table class="tabla tabla-venta-items">
                             <thead>
                                 <tr>
                                     <th>Nombre</th>
-                                    <th>Cod.</th>
-                                    <th>Tipo</th>
+                                    <th>Cód.</th>
                                     <th class="num">Cant.</th>
                                     <th class="num">Precio</th>
                                     <th class="num">Desc.</th>
@@ -125,366 +83,86 @@
                                     <th></th>
                                 </tr>
                             </thead>
-                            <tbody id="venta-items"></tbody>
+                            <tbody>
+                                {% for item in items %}
+                                <tr>
+                                    <td class="col-nombre">{{ item.nombre_producto }}</td>
+                                    <td class="col-codigo">{{ item.cod_producto }}</td>
+                                    <td class="num">{{ item.cantidad_texto }}</td>
+                                    <td class="num">$ {{ item.precio_unit|floatformat:"2g" }}</td>
+                                    <td class="num">{% if item.porcentaje_desc %}{{ item.porcentaje_desc }} %{% else %}<span class="vacio">&mdash;</span>{% endif %}</td>
+                                    <td class="num">$ {{ item.precio_total|floatformat:"2g" }}</td>
+                                    <td>
+                                        {# Quita el producto completo, aunque este en dos renglones. #}
+                                        <button type="button" class="btn-quitar"
+                                                aria-label="Quitar {{ item.nombre_producto }}"
+                                                hx-post="{% url 'ventas:quitar_producto' %}"
+                                                hx-include="#form-venta"
+                                                hx-vals='{"codigo": "{{ item.cod_producto|escapejs }}"}'
+                                                hx-target="#modal-contenedor" hx-swap="innerHTML"
+                                                data-sin-carga>
+                                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                                                 stroke-width="2" aria-hidden="true">
+                                                <line x1="18" y1="6" x2="6" y2="18"></line>
+                                                <line x1="6" y1="6" x2="18" y2="18"></line>
+                                            </svg>
+                                        </button>
+                                    </td>
+                                </tr>
+                                {% empty %}
+                                <tr>
+                                    <td colspan="7" class="venta-items-vacio">Todavía no hay productos cargados.</td>
+                                </tr>
+                                {% endfor %}
+                            </tbody>
                         </table>
                     </div>
 
                     <div class="venta-registro-totales">
                         <div class="total-linea">
                             <span>Subtotal</span>
-                            <span class="numero" id="venta-subtotal">$ 0,00</span>
+                            <span class="numero">$ {{ venta.subtotal|default:0|floatformat:"2g" }}</span>
                         </div>
                         <div class="total-linea">
                             <span>Descuentos</span>
-                            <span class="numero valor-descuento" id="venta-descuentos">$ 0,00</span>
+                            <span class="numero">$ {{ venta.descuento_total|default:0|floatformat:"2g" }}</span>
                         </div>
                         <div class="total-linea total-final">
-                            <span>Precio total</span>
-                            <span class="numero" id="venta-total">$ 0,00</span>
+                            <span>Total</span>
+                            <span class="numero">$ {{ venta.precio_total|default:0|floatformat:"2g" }}</span>
                         </div>
                     </div>
 
-                    {% if error %}
-                    <div class="modal-error">
-                        <p>{{ error }}</p>
-                    </div>
-                    {% endif %}
-
                     <div class="modal-acciones">
-                        <button type="submit" class="btn btn-primario"
-                                id="btn-aceptar-venta">Aceptar</button>
-
-                        <button type="button" class="btn btn-secundario"
-                                id="btn-cancelar-venta">Cancelar</button>
+                        <button type="button" class="btn btn-primario"
+                                hx-post="{% url 'ventas:confirmar_venta' %}"
+                                hx-include="#form-venta"
+                                hx-target="#modal-contenedor" hx-swap="innerHTML"
+                                data-sin-carga>
+                            Confirmar venta
+                        </button>
+                        {% comment %}
+                          Con productos cargados, cancelar pregunta, porque se van a
+                          perder; sin productos, cierra la ventana directamente.
+                        {% endcomment %}
+                        {% if hay_cargas %}
+                        <button type="button" class="btn btn-secundario" id="cancelar-venta"
+                                hx-post="{% url 'ventas:cancelar_venta' %}"
+                                hx-include="#form-venta"
+                                hx-target="#modal-contenedor" hx-swap="innerHTML"
+                                data-sin-carga>
+                            Cancelar
+                        </button>
+                        {% else %}
+                        <button type="button" class="btn btn-secundario" id="cancelar-venta"
+                                onclick="cerrarModal()">
+                            Cancelar
+                        </button>
+                        {% endif %}
                     </div>
-
                 </div>
 
             </div>
         </form>
-
     </div>
 </div>
-
-<script>
-    /*
-     * Todo el codigo va dentro de una funcion que se ejecuta a si misma.
-     *
-     * HTMX inserta este script cada vez que se abre la pantalla, y las
-     * variables declaradas a nivel global no pueden redeclararse: al volver
-     * desde la confirmacion el navegador lanzaria un error y el script entero
-     * dejaria de ejecutarse.
-     */
-    (function () {
-        "use strict";
-
-        const campoItems = document.getElementById("id_items");
-        const campoCodigo = document.getElementById("codigo-producto");
-        const campoCantidad = document.getElementById("cantidad-producto");
-        const botonAgregar = document.getElementById("btn-agregar-item");
-        const aviso = document.getElementById("venta-aviso");
-        const cuerpo = document.getElementById("venta-items");
-        const formulario = document.getElementById("form-venta");
-
-        const URL_BUSCAR = "{% url 'ventas:buscar_por_codigo' %}";
-        const URL_CANCELAR = "{% url 'ventas:confirmar_cancelar_venta' %}";
-
-        /**
-         * Devuelve los renglones cargados.
-         *
-         * @returns {Array}
-         */
-        function leerItems() {
-            if (!campoItems.value) return [];
-
-            try {
-                return JSON.parse(campoItems.value);
-            } catch (error) {
-                return [];
-            }
-        }
-
-        /**
-         * Guarda los renglones en el campo oculto.
-         *
-         * @param {Array} items  Lista a serializar.
-         */
-        function guardarItems(items) {
-            campoItems.value = JSON.stringify(items);
-        }
-
-        /**
-         * Muestra un aviso al costado del campo de carga.
-         *
-         * @param {string} texto  Mensaje, o vacio para ocultarlo.
-         * @param {boolean} esError  Si debe mostrarse como error.
-         */
-        function mostrarAviso(texto, esError) {
-            aviso.textContent = texto;
-            aviso.classList.toggle("error", Boolean(esError));
-        }
-
-        /**
-         * Formatea un importe con separador de miles y dos decimales.
-         *
-         * Se usa el formato local argentino: punto para los miles y coma para
-         * los decimales, que es como se leen los precios en el mostrador.
-         *
-         * @param {number} valor
-         * @returns {string}
-         */
-        function formatearPesos(valor) {
-            return "$ " + valor.toLocaleString("es-AR", {
-                minimumFractionDigits: 2,
-                maximumFractionDigits: 2,
-            });
-        }
-
-        /**
-         * Agrega un producto a la venta.
-         *
-         * Si el producto ya esta en la tabla, suma la cantidad al renglon
-         * existente en lugar de crear uno nuevo: al escanear tres veces el
-         * mismo codigo, el comprobante debe mostrar "3 x tornillo" y no tres
-         * renglones de uno.
-         */
-        async function agregarProducto() {
-            const codigo = campoCodigo.value.trim();
-            const cantidad = parseInt(campoCantidad.value, 10) || 1;
-
-            if (!codigo) {
-                mostrarAviso("Ingrese el codigo del producto.", true);
-                campoCodigo.focus();
-                return;
-            }
-
-            if (cantidad < 1) {
-                mostrarAviso("La cantidad debe ser al menos 1.", true);
-                return;
-            }
-
-            let datos;
-
-            try {
-                const respuesta = await fetch(
-                    URL_BUSCAR + "?codigo=" + encodeURIComponent(codigo)
-                );
-                datos = await respuesta.json();
-            } catch (error) {
-                mostrarAviso("No se pudo consultar el producto.", true);
-                return;
-            }
-
-            if (!datos.encontrado) {
-                mostrarAviso(datos.error, true);
-                campoCodigo.select();
-                return;
-            }
-
-            const items = leerItems();
-            const existente = items.find(function (item) {
-                return item.codigo === datos.codigo;
-            });
-
-            const yaCargado = existente ? existente.cantidad : 0;
-
-            // El stock se verifica aca ademas de en el servidor: avisar en el
-            // momento evita que el cajero siga cargando y descubra el problema
-            // recien al confirmar, con el cliente esperando.
-            if (yaCargado + cantidad > datos.stock) {
-                mostrarAviso(
-                    "Solo quedan " + datos.stock + " unidades de " + datos.nombre + ".",
-                    true
-                );
-                return;
-            }
-
-            if (existente) {
-                existente.cantidad += cantidad;
-            } else {
-                items.push({
-                    codigo: datos.codigo,
-                    nombre: datos.nombre,
-                    tipo: datos.tipo,
-                    tipo_display: datos.tipo_display,
-                    cantidad: cantidad,
-                    precio: parseFloat(datos.precio),
-                    descuento: datos.descuento,
-                    stock: datos.stock,
-                });
-            }
-
-            guardarItems(items);
-            dibujarItems(items);
-
-            mostrarAviso(cantidad + " x " + datos.nombre, false);
-
-            // El campo queda listo para el proximo escaneo, que es lo que hace
-            // el escaner: escribe el codigo y pulsa Enter.
-            campoCodigo.value = "";
-            campoCantidad.value = "1";
-            campoCodigo.focus();
-        }
-
-        /**
-         * Quita un renglon de la venta.
-         *
-         * @param {string} codigo  Codigo del producto a quitar.
-         */
-        function quitarItem(codigo) {
-            const items = leerItems().filter(function (item) {
-                return item.codigo !== codigo;
-            });
-
-            guardarItems(items);
-            dibujarItems(items);
-            mostrarAviso("", false);
-        }
-
-        /**
-         * Vuelve a dibujar la tabla y recalcula los totales.
-         *
-         * Se redibuja entera en lugar de insertar filas sueltas porque una
-         * carga puede modificar un renglon existente en vez de agregar uno, y
-         * distinguir ambos casos complicaria el codigo sin ganancia.
-         *
-         * @param {Array} items  Renglones a mostrar.
-         */
-        function dibujarItems(items) {
-            cuerpo.innerHTML = "";
-
-            let subtotal = 0;
-            let descuentos = 0;
-
-            if (items.length === 0) {
-                const fila = document.createElement("tr");
-                const celda = document.createElement("td");
-                celda.colSpan = 8;
-                celda.className = "venta-items-vacio";
-                celda.textContent = "Todavia no agregaste ningun producto.";
-                fila.appendChild(celda);
-                cuerpo.appendChild(fila);
-            }
-
-            items.forEach(function (item) {
-                const bruto = item.precio * item.cantidad;
-                const neto = item.precio * (1 - item.descuento / 100) * item.cantidad;
-
-                subtotal += bruto;
-                descuentos += bruto - neto;
-
-                const fila = document.createElement("tr");
-
-                fila.appendChild(crearCelda(item.nombre, "col-nombre"));
-                fila.appendChild(crearCelda(item.codigo, "col-codigo"));
-                fila.appendChild(crearCelda(item.tipo_display, "col-tipo"));
-                fila.appendChild(crearCelda(String(item.cantidad), "num"));
-                fila.appendChild(crearCelda(formatearPesos(item.precio), "num"));
-                fila.appendChild(
-                    crearCelda(
-                        item.descuento ? item.descuento + "%" : "\u2014",
-                        item.descuento ? "num valor-descuento" : "num vacio"
-                    )
-                );
-                fila.appendChild(crearCelda(formatearPesos(neto), "num precio-rebajado"));
-
-                // ---- Boton de quitar ----
-                const celdaAccion = document.createElement("td");
-                celdaAccion.className = "num";
-
-                const boton = document.createElement("button");
-                boton.type = "button";
-                boton.className = "btn-quitar";
-                boton.setAttribute("aria-label", "Quitar " + item.nombre);
-                boton.onclick = function () { quitarItem(item.codigo); };
-                boton.innerHTML =
-                    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" ' +
-                    'stroke-width="2.2" aria-hidden="true">' +
-                    '<line x1="18" y1="6" x2="6" y2="18"></line>' +
-                    '<line x1="6" y1="6" x2="18" y2="18"></line></svg>';
-
-                celdaAccion.appendChild(boton);
-                fila.appendChild(celdaAccion);
-
-                cuerpo.appendChild(fila);
-            });
-
-            document.getElementById("venta-subtotal").textContent =
-                formatearPesos(subtotal);
-            document.getElementById("venta-descuentos").textContent =
-                formatearPesos(descuentos);
-            document.getElementById("venta-total").textContent =
-                formatearPesos(subtotal - descuentos);
-        }
-
-        /**
-         * Crea una celda de la tabla.
-         *
-         * Se usa textContent y no innerHTML: los nombres vienen de la base de
-         * datos, y armarlos como cadena permitiria que un producto llamado con
-         * caracteres de marcado alterara la estructura de la pagina.
-         *
-         * @param {string} texto  Contenido.
-         * @param {string} clase  Clase CSS.
-         * @returns {HTMLElement}
-         */
-        function crearCelda(texto, clase) {
-            const celda = document.createElement("td");
-            celda.className = clase || "";
-            celda.textContent = texto;
-            return celda;
-        }
-
-        // ---- Eventos ----
-
-        botonAgregar.addEventListener("click", agregarProducto);
-
-        /*
-         * Enter en el campo de codigo agrega el producto.
-         *
-         * Es lo que hace un lector de codigo de barras: escribe los caracteres
-         * y pulsa Enter. Sin esto, el cajero tendria que pulsar el boton
-         * despues de cada escaneo.
-         *
-         * Se previene el comportamiento por defecto porque Enter dentro de un
-         * formulario lo envia, y aca eso significaria confirmar la venta con un
-         * solo producto cargado.
-         */
-        campoCodigo.addEventListener("keydown", function (evento) {
-            if (evento.key !== "Enter") return;
-
-            evento.preventDefault();
-            agregarProducto();
-        });
-
-        campoCantidad.addEventListener("keydown", function (evento) {
-            if (evento.key !== "Enter") return;
-
-            evento.preventDefault();
-            campoCodigo.focus();
-        });
-
-        /*
-         * Cancelar envia el formulario a la pantalla de confirmacion.
-         *
-         * Se hace con htmx.ajax y no con un submit porque el formulario ya
-         * tiene su propio destino -la confirmacion de la venta- y un segundo
-         * boton de envio iria al mismo lado.
-         */
-        document.getElementById("btn-cancelar-venta").addEventListener(
-            "click",
-            function () {
-                htmx.ajax("POST", URL_CANCELAR, {
-                    source: formulario,
-                    target: "#modal-contenedor",
-                    swap: "innerHTML",
-                });
-            }
-        );
-
-        // Estado inicial: dibuja lo que ya venia cargado, que puede no estar
-        // vacio si la pantalla vuelve de la confirmacion.
-        dibujarItems(leerItems());
-        campoCodigo.focus();
-    })();
-</script>

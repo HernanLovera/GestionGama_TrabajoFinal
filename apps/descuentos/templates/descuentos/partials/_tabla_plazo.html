@@ -1,3 +1,4 @@
+{% load permisos %}
 {% comment %}
   TABLA DE DESCUENTOS POR PLAZO - Gestion Gama (RF-08)
   ----------------------------------------------------------------------------
@@ -47,7 +48,7 @@
 
                 {% for descuento in descuentos %}
                 <tr>
-                    <td class="col-nombre-desc">{{ descuento.nombre }}</td>
+                    <td class="col-nombre-desc">{{ descuento.nombre_desc }}</td>
 
                     <td class="num porcentaje">{{ descuento.porcentaje_desc }}%</td>
 
@@ -64,14 +65,14 @@
                     {% endcomment %}
                     <td class="col-duracion centro">
                         <span class="duracion-grupo">
-                            {% if not descuento.activo %}
+                            {% if descuento.estado_desc != "Activo" %}
                                 <span class="pulso pulso-apagado" tabindex="0"
                                       data-tooltip="El plazo esta desactivado: el descuento no se aplica aunque las fechas coincidan."
                                       aria-label="Plazo desactivado"></span>
-                            {% elif descuento.esta_vigente %}
+                            {% elif descuento.aplicandose %}
                                 <span class="pulso pulso-vigente" tabindex="0"
                                       data-tooltip="El plazo esta transcurriendo: el descuento se esta aplicando ahora mismo."
-                                      aria-label="Descuento aplicandose"></span>
+                                      aria-label="Descuento aplicándose"></span>
                             {% else %}
                                 <span class="pulso pulso-fuera" tabindex="0"
                                       data-tooltip="La fecha de hoy esta fuera del rango: el descuento no se aplica hasta que el plazo comience."
@@ -79,15 +80,15 @@
                             {% endif %}
 
                             <span class="duracion-fechas">
-                                {{ descuento.inicio_texto }}
+                                {{ descuento.dia_inicio|stringformat:"02d" }}/{{ descuento.mes_inicio|stringformat:"02d" }}
                                 <span class="separador">&ndash;</span>
-                                {{ descuento.fin_texto }}
+                                {{ descuento.dia_finalizacion|stringformat:"02d" }}/{{ descuento.mes_finalizacion|stringformat:"02d" }}
                             </span>
                         </span>
                     </td>
 
                     <td>
-                        {% if descuento.activo %}
+                        {% if descuento.estado_desc == "Activo" %}
                             <span class="tag tag-activo">Activo</span>
                         {% else %}
                             <span class="tag tag-inactivo">Inactivo</span>
@@ -101,11 +102,11 @@
                     {% endcomment %}
                     <td class="centro">
                         <button type="button" class="btn-tabla"
-                                hx-get="{% url 'descuentos:productos_plazo' descuento.pk %}"
+                                hx-get="{% url 'descuentos:ver_productos_plazo' descuento.pk %}"
                                 hx-target="#modal-contenedor"
                                 hx-swap="innerHTML"
                                 data-sin-carga
-                                aria-label="Ver los productos de {{ descuento.nombre }}">
+                                aria-label="Ver los productos de {{ descuento.nombre_desc }}">
                             Ver ({{ descuento.cantidad_productos }})
                         </button>
                     </td>
@@ -113,58 +114,62 @@
                     {% comment %}
                       Activacion y desactivacion manual (RF-08).
 
-                      Por ahora solo visual. El boton que no corresponde queda
-                      deshabilitado: un descuento ya activo no puede volver a
-                      activarse, y mostrar el boton habilitado invitaria a
-                      intentarlo.
+                      Solo con el permiso de activar o desactivar. El boton que
+                      no corresponde queda deshabilitado: un descuento ya activo
+                      no puede volver a activarse, y mostrar el boton habilitado
+                      invitaria a intentarlo.
 
                       Van apilados y no en linea porque a lo ancho no entran sin
                       estrechar las columnas de datos, que son las que importan.
                     {% endcomment %}
                     <td class="centro">
+                        {% if user|tiene_permiso:"descuentos.act_desac_descuento" %}
                         <div class="botones-apilados">
                             <button type="button" class="btn-tabla btn-activar"
-                                    {% if descuento.activo %}disabled{% endif %}
+                                    {% if descuento.estado_desc == "Activo" %}disabled{% endif %}
                                     hx-post="{% url 'descuentos:activar_plazo' descuento.pk %}"
-                                    hx-headers='{"X-CSRFToken": "{{ csrf_token }}"}'
                                     data-mensaje-carga="Activando plazo"
-                                    aria-label="Activar {{ descuento.nombre }}">Activar</button>
+                                    aria-label="Activar {{ descuento.nombre_desc }}">Activar</button>
 
                             <button type="button" class="btn-tabla btn-desactivar"
-                                    {% if not descuento.activo %}disabled{% endif %}
+                                    {% if descuento.estado_desc != "Activo" %}disabled{% endif %}
                                     hx-post="{% url 'descuentos:desactivar_plazo' descuento.pk %}"
-                                    hx-headers='{"X-CSRFToken": "{{ csrf_token }}"}'
                                     data-mensaje-carga="Desactivando plazo"
-                                    aria-label="Desactivar {{ descuento.nombre }}">Desactivar</button>
+                                    aria-label="Desactivar {{ descuento.nombre_desc }}">Desactivar</button>
                         </div>
+                        {% endif %}
                     </td>
 
                     <td class="acciones">
                         <div class="botones-apilados">
+                            {% if user|tiene_permiso:"descuentos.modificar_descuento_plazo" %}
                             <button type="button" class="btn-icono editar"
                                     hx-get="{% url 'descuentos:editar_plazo' descuento.pk %}"
                                     hx-target="#modal-contenedor"
                                     hx-swap="innerHTML"
                                     data-sin-carga
-                                    aria-label="Modificar {{ descuento.nombre }}">
+                                    aria-label="Modificar {{ descuento.nombre_desc }}">
                                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
                                     stroke-width="1.5" aria-hidden="true">
                                     <path d="M11 4H4a2 2 0 00-2 2v14a2 2 0 002 2h14a2 2 0 002-2v-7"></path>
                                     <path d="M18.5 2.5a2.12 2.12 0 013 3L12 15l-4 1 1-4 9.5-9.5z"></path>
                                 </svg>
                             </button>
+                            {% endif %}
 
+                            {% if user|tiene_permiso:"descuentos.baja_descuento_plazo" %}
                             <button type="button" class="btn-icono eliminar"
-                                    hx-get="{% url 'descuentos:eliminar_plazo' descuento.pk %}"
+                                    hx-get="{% url 'descuentos:baja_plazo' descuento.pk %}"
                                     hx-target="#modal-contenedor"
                                     hx-swap="innerHTML"
                                     data-sin-carga
-                                    aria-label="Eliminar {{ descuento.nombre }}">
+                                    aria-label="Dar de baja {{ descuento.nombre_desc }}">
                                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
                                     stroke-width="1.5" aria-hidden="true">
                                     <path d="M3 6h18M8 6V4a1 1 0 011-1h6a1 1 0 011 1v2m3 0v14a2 2 0 01-2 2H7a2 2 0 01-2-2V6"></path>
                                 </svg>
                             </button>
+                            {% endif %}
                         </div>
                     </td>
                 </tr>
@@ -194,7 +199,7 @@
     <div class="tabla-pie">
         <span class="info">
             Mostrando {{ pagina.start_index }} a {{ pagina.end_index }}
-            de {{ pagina.paginator.count }} descuentos
+            de {{ pagina.paginator.count }} descuento{{ pagina.paginator.count|pluralize }}
         </span>
 
         {% if pagina.paginator.num_pages > 1 %}

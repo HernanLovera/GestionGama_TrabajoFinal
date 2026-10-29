@@ -1,0 +1,123 @@
+{% comment %}
+  MODIFICAR LOS LOTES DE UN DESCUENTO POR EXPIRACION - Gestion Gama
+  ----------------------------------------------------------------------------
+  La lista la guarda el servidor (en la sesion): "+" agrega un lote, "-" lo
+  saca (por su identificador) y "Confirmar" guarda la lista. Nada se guarda
+  antes de confirmar.
+
+  Abierta a mano se puede cancelar: "Cancelar" y la cruz cierran la ventana
+  sin guardar. La carga automática, que pide el sistema, no se puede cerrar:
+  no tiene la cruz ni "Cancelar", y una nota pide cargar lo que falta.
+{% endcomment %}
+
+<div class="modal-fondo">
+    <div class="modal-caja modal-caja-angosta" role="dialog" aria-modal="true"
+         aria-labelledby="titulo-modificar-lotes">
+
+        <div class="modal-contenido">
+
+            <div class="modal-encabezado">
+                {% if automatica %}
+                <h2 class="modal-titulo" id="titulo-modificar-lotes">Cargar lotes de {{ descuento.nombre_desc }}</h2>
+                {% else %}
+                <h2 class="modal-titulo" id="titulo-modificar-lotes">Modificar lotes de {{ descuento.nombre_desc }}</h2>
+                <button type="button" class="modal-cerrar" onclick="cerrarModal()" aria-label="Cancelar">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                         stroke-width="2" aria-hidden="true">
+                        <line x1="18" y1="6" x2="6" y2="18"></line>
+                        <line x1="6" y1="6" x2="18" y2="18"></line>
+                    </svg>
+                </button>
+                {% endif %}
+            </div>
+
+            <div class="modal-nota">
+                <strong>{{ producto.nombre }}</strong> ({{ producto.cod_producto }})<br>
+                Unidades totales: {{ unidades_totales|floatformat:"-2" }} ·
+                Por cargar: {{ por_cargar|floatformat:"-2" }}
+                {% if automatica and por_cargar > 0 %}
+                <br>Cargue las {{ por_cargar|floatformat:"-2" }} unidades restantes para continuar.
+                {% endif %}
+            </div>
+
+            {% if error %}
+            <div class="modal-error" role="alert"><p>{{ error }}</p></div>
+            {% endif %}
+
+            {% if form.errors %}
+            <div class="modal-error">
+                {% for campo, errores in form.errors.items %}
+                    {% for mensaje in errores %}
+                        <p>{{ mensaje }}</p>
+                    {% endfor %}
+                {% endfor %}
+            </div>
+            {% endif %}
+
+            <form class="lote-nuevo"
+                  hx-post="{% url 'descuentos:agregar_lote' descuento.pk %}"
+                  hx-target="#modal-contenedor"
+                  hx-swap="innerHTML"
+                  data-sin-carga>
+                <div class="modal-campo">
+                    <label for="id_cantidad">Cantidad:</label>
+                    <input type="number" name="cantidad" id="id_cantidad"
+                           value="{{ form.cantidad.value|default_if_none:'' }}"
+                           min="0" step="any" placeholder="0" autocomplete="off" autofocus>
+                </div>
+                <div class="modal-campo">
+                    <label for="id_fecha">Vence:</label>
+                    {% comment %}
+                      Calendario del navegador: muestra la fecha como DD/MM/AAAA,
+                      la envia como AAAA-MM-DD y no ofrece dias anteriores a hoy.
+                    {% endcomment %}
+                    <input type="date" name="fecha" id="id_fecha"
+                           value="{{ form.fecha.value|default_if_none:'' }}"
+                           min="{% now 'Y-m-d' %}">
+                </div>
+                <button type="submit" class="btn btn-primario btn-chico" aria-label="Agregar el lote">+</button>
+            </form>
+
+            <table class="tabla tabla-lotes">
+                <thead>
+                    <tr>
+                        <th>Vence</th>
+                        <th class="num">Cantidad</th>
+                        <th></th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for lote in lotes %}
+                    <tr>
+                        <td>{{ lote.fecha|date:"d/m/Y" }}</td>
+                        <td class="num">{{ lote.cantidad|floatformat:"-2" }}</td>
+                        <td class="centro">
+                            <button type="button" class="btn-tabla"
+                                    hx-post="{% url 'descuentos:quitar_lote' descuento.pk %}"
+                                    hx-vals='{"quitar": "{{ lote.id }}"}'
+                                    hx-target="#modal-contenedor"
+                                    hx-swap="innerHTML"
+                                    data-sin-carga
+                                    aria-label="Quitar el lote que vence el {{ lote.fecha|date:'d/m/Y' }}">-</button>
+                        </td>
+                    </tr>
+                    {% empty %}
+                    <tr><td colspan="3" class="centro">Sin lotes en la lista.</td></tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+
+            <div class="modal-acciones">
+                <button type="button" class="btn btn-primario"
+                        hx-post="{% url 'descuentos:aplicar_lotes' descuento.pk %}"
+                        hx-target="#modal-contenedor"
+                        hx-swap="innerHTML"
+                        data-sin-carga>Confirmar</button>
+                {% if not automatica %}
+                <button type="button" class="btn btn-secundario" onclick="cerrarModal()">Cancelar</button>
+                {% endif %}
+            </div>
+
+        </div>
+    </div>
+</div>

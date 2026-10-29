@@ -36,6 +36,7 @@ urlpatterns = [
     path("productos/agregar/confirmar/", views.confirmar_agregar, name="confirmar_agregar"),
     path("productos/agregar/volver/", views.volver_agregar, name="volver_agregar"),
     path("productos/agregar/aplicar/", views.aplicar_agregar, name="aplicar_agregar"),
+    path("productos/<int:pk>/historial/", views.historial_producto, name="historial_producto"),
     path("productos/<int:pk>/umbral/", views.editar_umbral, name="editar_umbral"),
     path("productos/<int:pk>/umbral/confirmar/", views.confirmar_umbral, name="confirmar_umbral"),
     path("productos/<int:pk>/umbral/volver/", views.volver_umbral, name="volver_umbral"),

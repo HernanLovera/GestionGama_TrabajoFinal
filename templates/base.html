@@ -5,7 +5,7 @@
   Al vivir en el elemento raiz, un solo cambio afecta simultaneamente al fondo
   global y a todas las pantallas, sin necesidad de coordinarlos entre si.
 
-  Su valor sale del perfil del usuario (RNF-10). Para un visitante anonimo
+  Su valor sale del perfil del usuario. Para un visitante anonimo
   -la pantalla de login- se usa el tema oscuro por defecto.
 {% endcomment %}
 <html lang="es"
@@ -24,7 +24,11 @@
       2. base.css define la estructura y tipografia general.
       3. fondo.css define el fondo animado global.
       4. sidebar.css define la barra lateral.
-      5. extra_css permite a cada pantalla cargar su propia hoja.
+      5. pantallas.css define lo que comparten las pantallas de listas (barra
+         superior, filtros, tabla, paginacion, pestanias). Va despues de
+         modales.css y antes de la hoja de cada pantalla.
+      6. extra_css permite a cada pantalla cargar su propia hoja, con lo que es
+         solo suyo. Una pantalla nunca carga la hoja de otro modulo.
     {% endcomment %}
     <link rel="stylesheet" href="{% static 'css/temas.css' %}">
     <link rel="stylesheet" href="{% static 'css/base.css' %}">
@@ -33,10 +37,19 @@
     <link rel="stylesheet" href="{% static 'css/cargando.css' %}">
     <link rel="stylesheet" href="{% static 'css/notificaciones.css' %}">
     <link rel="stylesheet" href="{% static 'css/modales.css' %}">
+    <link rel="stylesheet" href="{% static 'css/pantallas.css' %}">
 
     {% block extra_css %}{% endblock %}
 </head>
-<body>
+{% comment %}
+  TOKEN CSRF
+
+  Se declara una sola vez, en el body: HTMX agrega este encabezado a todos los
+  pedidos de la pagina, tambien a los de los botones que no estan dentro de un
+  formulario y a los de las ventanas que se cargan despues. Las pantallas no lo
+  vuelven a declarar; los formularios conservan su csrf_token.
+{% endcomment %}
+<body hx-headers='{"X-CSRFToken": "{{ csrf_token }}"}'>
 
     {% comment %}
       FONDO GLOBAL
@@ -79,28 +92,7 @@
 
     <script>
         /**
-         * Lee el valor de una cookie por nombre.
-         *
-         * Se usa para obtener el token CSRF que Django necesita en toda
-         * peticion POST. La cookie la genera el csrf_token del formulario de
-         * cierre de sesion que vive en la sidebar.
-         *
-         * @param {string} nombre  Nombre de la cookie.
-         * @returns {string|null}  Valor de la cookie, o null si no existe.
-         */
-        function obtenerCookie(nombre) {
-            const cookies = document.cookie ? document.cookie.split(";") : [];
-            for (const cookie of cookies) {
-                const limpia = cookie.trim();
-                if (limpia.startsWith(nombre + "=")) {
-                    return decodeURIComponent(limpia.substring(nombre.length + 1));
-                }
-            }
-            return null;
-        }
-
-        /**
-         * Alterna el tema visual entre oscuro y claro (RNF-10).
+         * Alterna el tema visual entre oscuro y claro.
          *
          * El cambio se aplica primero en la interfaz y despues se persiste en
          * el servidor. Este orden es intencional: el usuario ve el resultado de
@@ -122,12 +114,15 @@
             html.setAttribute("data-tema", nuevo);
 
             const url = html.dataset.urlTema;
-            const csrf = obtenerCookie("csrftoken");
 
-            // Sin URL (usuario anonimo) o sin token, el cambio queda solo en
-            // pantalla. No es un error: es el comportamiento esperado en el
-            // login, donde todavia no hay perfil donde persistirlo.
-            if (!url || !csrf) return;
+            // Sin URL (usuario anonimo), el cambio queda solo en pantalla. No
+            // es un error: es el comportamiento esperado en el login, donde
+            // todavia no hay perfil donde persistirlo.
+            if (!url) return;
+
+            // El token es el mismo que el body declara para los pedidos de HTMX.
+            const encabezados = JSON.parse(document.body.getAttribute("hx-headers"));
+            const csrf = encabezados["X-CSRFToken"];
 
             fetch(url, {
                 method: "POST",
@@ -155,11 +150,6 @@
             const contenedor = document.getElementById("modal-contenedor");
             if (contenedor) contenedor.innerHTML = "";
         }
-
-        // Escape cierra el modal, convención habitual en cualquier diálogo.
-        document.addEventListener("keydown", function (evento) {
-            if (evento.key === "Escape") cerrarModal();
-        });
     </script>
 
     {% block extra_js %}{% endblock %}

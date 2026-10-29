@@ -72,6 +72,10 @@ def login_vista(request):
 
     else:
         form = LoginForm()
+        # Se llega acá desde un pedido de HTMX que no tenía sesión (ver
+        # SesionVencidaHtmxMiddleware): se avisa por qué hay que volver a entrar.
+        if "sesion_vencida" in request.GET:
+            error = "Su sesión venció. Inicie sesión nuevamente."
 
     return render(request, "usuarios/login.html", {"form": form, "error": error})
 

@@ -9,199 +9,214 @@ las ataría entre sí y haría que un cambio en la interfaz de ventas rompiera l
 de descuentos.
 """
 
+from decimal import Decimal
 
-def mejor_descuento(producto):
-    """
-    Devuelve el mayor porcentaje de descuento aplicable a un producto.
+from django.urls import reverse
 
-    Un producto puede estar alcanzado por los dos tipos a la vez: un plazo de
-    temporada y una liquidación por vencimiento próximo. Se aplica el mayor, que
-    es lo que el cliente espera al ver varias ofertas anunciadas.
-
-    Cada tipo tiene su propia condición. El plazo exige que la fecha de hoy
-    caiga dentro de su rango; el de expiración, que algún lote haya entrado en
-    la ventana de anticipación.
-
-    Args:
-        producto: instancia de Producto.
-
-    Returns:
-        int: el mayor porcentaje aplicable, o 0 si no hay ninguno vigente.
-    """
-    porcentajes = []
-
-    # ---- Plazos ----
-    #
-    # La vigencia depende de la fecha de hoy y no puede resolverse en la
-    # consulta: las fechas se guardan como día y mes por separado, y el rango
-    # puede cruzar el fin de año.
-    plazos = producto.descuento_plazo.filter(estado_descuento=True).order_by("-porcentaje_desc")
-
-    for plazo in plazos:
-        if plazo.esta_vigente():
-            # Están ordenados de mayor a menor: el primero vigente ya es el
-            # mejor de su tipo, así que no hace falta seguir.
-            porcentajes.append(plazo.porcentaje_desc)
-            break
-
-    # ---- Expiración ----
-    if hasattr(producto, "descuento_expiracion"):
-        expiracion = producto.descuento_expiracion
-
-        if expiracion.se_esta_aplicando:
-            porcentajes.append(expiracion.porcentaje_desc)
-
-    return max(porcentajes, default=0)
-
-
-def descontar_de_lotes(producto, cantidad):
-    """
-    Descuenta unidades vendidas de los lotes del producto.
-
-    Se llama al registrar una venta: si el stock del producto baja, los lotes
-    deben bajar con él, porque representan la misma mercadería contada de otra
-    manera.
-
-    No hace nada si el producto no tiene descuento por expiración: la mayoría no
-    lo tiene, y esta función debe poder llamarse sobre cualquier producto sin
-    que quien la invoque tenga que preguntarlo antes.
-
-    Returns:
-        int: unidades que no pudieron descontarse por falta de lotes.
-    """
-    if not hasattr(producto, "descuento_expiracion"):
-        return 0
-
-    return producto.descuento_expiracion.consumir(cantidad)
-
-
-def limpiar_descuentos_de(producto):
-    """
-    Retira un producto de todos los descuentos al darlo de baja.
-
-    Hace falta porque la baja de productos es lógica: el registro sigue
-    existiendo con activo=False, así que el borrado en cascada de las claves
-    foráneas nunca se dispara. Sin esta limpieza quedarían descuentos apuntando
-    a mercadería retirada, y a los de expiración incluso se les podrían seguir
-    cargando lotes.
-
-    El descuento por expiración se elimina, porque existe para un único producto
-    y sin él no representa nada. De los plazos solo se quita el producto: un
-    plazo de liquidación alcanza a diez productos, y dar de baja uno no debería
-    cancelar la promoción de los otros nueve.
-    """
-    if hasattr(producto, "descuento_expiracion"):
-        producto.descuento_expiracion.delete()
-
-    producto.descuento_plazo.clear()
-
+from apps.usuarios.servicios import tiene_permiso
 
 # ############################################################################
-# PUNTOS DE CONTACTO CON INVENTARIO (D-39)
+# PUNTOS DE CONTACTO CON INVENTARIO
 #
-# Funciones acordadas con el módulo de inventario según la documentación del
-# proyecto. Todavía no están implementadas: lanzan NotImplementedError hasta que
-# se desarrolle el módulo de descuentos (CU-87 a CU-100).
-# Ver docs/pruebas/Dependencias_externas_inventario.md.
+# Funciones acordadas con el módulo de inventario. Ver
+# docs/Inventario/pruebas/Dependencias_externas_inventario.md.
 #
-# Lo de arriba de este comentario es código anterior, no alineado a la
-# documentación, y se revisará al desarrollar el módulo.
+# Los descuentos dados de baja no cuentan para ninguna: se conservan solo para
+# el historial.
 # ############################################################################
 
 
 def quitar_de_descuentos(producto):
     """
-    Deja de aplicar los descuentos de un producto que se está dando de baja
-    (DEP-04).
+    Deja de aplicar los descuentos de un producto que se está dando de baja.
 
-    Lo usa inventario al dar de baja un producto empaquetado y su fraccionado:
-    el producto se quita de los descuentos por plazo en los que estuviera
-    cargado (CU-06 paso 3) y su descuento por expiración se da de baja de forma
-    lógica, conservando su información para el historial (CU-93; CU-03
-    postcondición).
+    Su descuento por expiración se da de baja de forma lógica, conservando sus
+    lotes para el historial. Los descuentos por plazo no se modifican: siguen
+    asociados al producto, por trazabilidad, pero ya no se le aplican porque
+    está dado de baja; darlos de baja lo decide el usuario.
 
     Recibe: el producto (empaquetado o fraccionado) que se da de baja.
     Devuelve: nada.
     """
-    raise NotImplementedError("Módulo de descuentos no implementado (DEP-04).")
+    from apps.descuentos.models import DescPorExpiracion
+
+    for descuento in DescPorExpiracion.objects.filter(producto=producto, baja=False):
+        descuento.dar_baja()
 
 
-def solicitar_descuento_expiracion(producto):
+def solicitar_descuento_expiracion(usuario, producto):
     """
     Solicita el alta del descuento por expiración de un producto expirable
-    recién dado de alta (DEP-07a; CU-90, RNF-05).
+    recién dado de alta.
 
-    Lo usa inventario al dar de alta un producto expirable, y también por su
-    fraccionado si lo tiene. Pedirle los datos del descuento al usuario es
-    responsabilidad de descuentos; si el usuario cancela, el producto queda
-    registrado igual, sin descuento ni exigencia de lotes (RNF-05).
+    La usa la pantalla del alta de inventario, una vez registrado el producto,
+    y solo por el empaquetado: al terminar su ventana, descuentos pide también
+    la del fraccionado, si lo tiene. Pedirle los datos del descuento al usuario
+    es responsabilidad de descuentos; si el usuario cancela, el producto queda
+    registrado igual, sin descuento.
 
-    Recibe: el producto expirable recién dado de alta.
-    Devuelve: el descuento por expiración creado, o None si el usuario canceló.
+    Recibe: el usuario que dio de alta el producto y el empaquetado expirable.
+    Devuelve: la dirección de la ventana del alta del descuento por expiración
+    del producto, o None si el usuario no tiene el permiso de crearlo.
     """
-    raise NotImplementedError("Módulo de descuentos no implementado (DEP-07a).")
+    if not tiene_permiso(usuario, "descuentos.alta_descuento_expiracion"):
+        return None
+    return reverse("descuentos:alta_automatica_expiracion", args=[producto.pk])
 
 
-def solicitar_carga_de_lotes(producto):
+def solicitar_carga_de_lotes(request, producto, propuesta=None):
     """
-    Solicita que se carguen en lotes las nuevas unidades de un producto
-    expirable cuyo stock aumentó (DEP-07b; CU-91, RNF-07).
+    Solicita que se carguen en lotes las unidades nuevas de un producto
+    expirable cuyo stock aumentó.
 
-    Lo usa inventario cuando aumenta el stock de un producto expirable, salvo por
-    un fraccionamiento (sus lotes los resuelve DEP-07c) (D-77). Si el producto no
-    tiene descuento por expiración, descuentos no hace nada.
+    La usa la pantalla que provocó el aumento (por ejemplo, la de confirmar la
+    llegada de un pedido), y también descuentos después de crear el descuento
+    de un producto con stock o de fraccionar. El modelo de inventario no la
+    llama: las unidades nuevas quedan por cargar hasta que se carguen.
 
-    Recibe: el producto expirable cuyo stock aumentó.
-    Devuelve: nada.
+    Recibe: el pedido de la pantalla (lo que necesita la ventana se guarda en
+    su sesión), el producto expirable cuyo stock aumentó y, al fraccionar, la
+    propuesta de lotes del fraccionado, como pares (fecha de vencimiento,
+    cantidad).
+    Devuelve: la dirección de la ventana de la propuesta, si la propuesta tiene
+    lotes; si no, la de la carga automática de los lotes del producto. None si
+    no corresponde (no tiene un descuento por expiración sin dar de baja, el
+    usuario no tiene el permiso o no hay unidades por cargar).
     """
-    raise NotImplementedError("Módulo de descuentos no implementado (DEP-07b).")
+    from apps.descuentos.models import DescPorExpiracion
+    from apps.descuentos.views.lotes import guardar_propuesta
+
+    descuento = DescPorExpiracion.objects.filter(producto=producto, baja=False).first()
+    if descuento is None or not tiene_permiso(request.user, "descuentos.cargar_lotes"):
+        return None
+    if descuento.unidades_por_cargar() <= 0:
+        return None
+    if propuesta:
+        guardar_propuesta(request, descuento, propuesta)
+        return reverse("descuentos:propuesta_lotes", args=[descuento.pk])
+    return reverse("descuentos:cargar_lotes", args=[descuento.pk])
 
 
 def descontar_lotes_por_fraccionamiento(paquete, cantidad_a_fraccionar):
     """
-    Al fraccionar un empaquetado expirable (DEP-07c; CU-25 paso 6, CU-91, DSD CO-29).
+    Ajusta los lotes al fraccionar un empaquetado expirable.
 
-    Si el empaquetado tiene descuento por expiración, descuenta
-    `cantidad_a_fraccionar` paquetes de sus lotes, desde el que vence primero.
-    Si su fraccionado tiene descuento por expiración, arma la propuesta de lotes
-    del fraccionado: un lote por cada lote descontado, con su misma fecha y
-    cantidad = paquetes descontados × cant_paquete. La propuesta no se guarda.
+    Si el empaquetado tiene descuento por expiración, descuenta los paquetes
+    fraccionados de sus lotes, desde el que vence primero. Si su fraccionado
+    tiene descuento por expiración, arma con esos lotes descontados la propuesta
+    de lotes del fraccionado, que no se guarda: la confirma el usuario.
 
     Recibe: el empaquetado y la cantidad de paquetes fraccionados.
     Devuelve:
-        None  -> el fraccionado no tiene descuento por expiración (no hay CU-91);
-        []    -> el fraccionado tiene descuento pero no hay propuesta
-                 (el empaquetado no tenía lotes): carga manual en CU-91;
-        lista -> la propuesta de lotes (cada uno con fecha_expiracion y cant_unidades).
+        None  -> el fraccionado no tiene descuento por expiración;
+        []    -> lo tiene, pero no se descontó ningún lote del empaquetado:
+                 el usuario carga los lotes a mano;
+        lista -> la propuesta de lotes, como pares (fecha de vencimiento, cantidad).
     """
-    raise NotImplementedError("Módulo de descuentos no implementado (DEP-07c).")
+    from apps.descuentos.models import DescPorExpiracion
+
+    descontados = descontar_unidades_de_lotes(paquete, cantidad_a_fraccionar)
+    fraccionado = getattr(paquete, "producto_fraccionado", None)
+    descuento = DescPorExpiracion.objects.filter(producto=fraccionado, baja=False).first()
+    if descuento is None:
+        return None
+    return descuento.calcular_propuesta_lotes(descontados, paquete.cant_paquete)
 
 
 def descontar_unidades_de_lotes(producto, cantidad):
     """
-    Descuenta `cantidad` unidades de los lotes del descuento por expiración de un
-    producto expirable cuyo stock disminuyó, empezando por el lote que vence
-    primero (DEP-07d; CU-91, RNF-07; D-77).
+    Descuenta unidades de los lotes del descuento por expiración de un producto
+    cuyo stock disminuyó, desde el lote que vence primero.
 
-    Lo usa inventario cuando disminuye el stock de un producto expirable, salvo por
-    un fraccionamiento (los lotes del paquete los descuenta DEP-07c). Si el
-    producto no tiene descuento por expiración, descuentos no hace nada.
+    Lo usa inventario cuando disminuye el stock de un producto expirable, salvo
+    por un fraccionamiento. Si el producto no tiene descuento por expiración, no
+    hace nada. Si en los lotes hay menos unidades cargadas que las que se
+    descuentan (no debería ocurrir), descuenta lo cargado y sigue: el stock ya
+    cambió y no hay nada que rechazar.
 
     Recibe: el producto y la cantidad en que disminuyó su stock.
-    Devuelve: nada.
+    Devuelve: los lotes descontados, como pares (fecha de vencimiento,
+    cantidad); vacía si no se descontó nada.
     """
-    raise NotImplementedError("Módulo de descuentos no implementado (DEP-07d).")
+    from apps.descuentos.models import DescPorExpiracion
+
+    descuento = DescPorExpiracion.objects.filter(producto=producto, baja=False).first()
+    if descuento is None:
+        return []
+    cargadas = sum((lote.cant_unidades for lote in descuento.lotes.all()), Decimal("0"))
+    return descuento.descontar_lotes(min(Decimal(cantidad), cargadas))
 
 
 def descuentos_del_producto(producto):
     """
-    Devuelve los nombres de los descuentos que se aplican a un producto
-    (DEP-10).
+    Los nombres de los descuentos de un producto, para informarle al usuario
+    cuáles dejarán de aplicarse si lo da de baja.
 
-    Lo usa inventario al pedir la baja de un producto empaquetado, para
-    informarle al usuario qué descuentos dejarán de aplicarse (CU-03 paso 2).
+    Incluye los que no están dados de baja, activos o inactivos: primero los
+    descuentos por plazo, ordenados por nombre, y después el de expiración.
 
-    Recibe: el producto empaquetado que se quiere dar de baja.
-    Devuelve: una lista con los nombres de sus descuentos (vacía si no tiene).
+    Recibe: el producto que se quiere dar de baja.
+    Devuelve: una lista con los nombres (vacía si no tiene descuentos).
     """
-    raise NotImplementedError("Módulo de descuentos no implementado (DEP-10).")
+    from apps.descuentos.models import DescPorExpiracion, DescPorPlazo
+
+    plazos = DescPorPlazo.objects.filter(productos=producto, baja=False).order_by("nombre_desc")
+    expiracion = DescPorExpiracion.objects.filter(producto=producto, baja=False)
+    return [descuento.nombre_desc for descuento in [*plazos, *expiracion]]
+
+
+# ############################################################################
+# PUNTOS DE CONTACTO CON VENTAS
+# ############################################################################
+
+
+def repartir_en_descuentos(producto, cantidad, fecha):
+    """
+    Reparte la cantidad que se vende de un producto entre los descuentos que le
+    corresponden en la fecha.
+
+    Se aplica siempre el mayor porcentaje. El descuento por expiración alcanza
+    solo a las unidades de los lotes que vencen desde la fecha hasta tantos días
+    como su anticipación (los vencidos no cuentan); como los lotes se descuentan
+    desde el que vence primero, son las primeras unidades de la cantidad. Se
+    evalúa con los lotes y la fecha, no con su estado guardado. Si empata con el
+    mejor descuento por plazo, predomina la expiración. Entre descuentos por plazo
+    con el mismo porcentaje, se aplica el creado primero. A un producto dado de
+    baja no se le aplica ninguno.
+
+    Recibe: el producto, la cantidad y la fecha de la venta.
+    Devuelve: las partes de la cantidad como pares (descuento o None,
+    cantidad), primero la de mayor porcentaje; como mucho dos.
+    """
+    from apps.descuentos.models import DescPorExpiracion, DescPorPlazo
+
+    if producto.baja:
+        return [(None, cantidad)]
+
+    # max() se queda con el primero de los empatados: el creado primero.
+    plazos = DescPorPlazo.objects.filter(productos=producto, baja=False).order_by("pk")
+    plazo = max(
+        (descuento for descuento in plazos if descuento.aplica_en(fecha)),
+        key=lambda descuento: descuento.porcentaje_desc,
+        default=None,
+    )
+
+    expiracion = DescPorExpiracion.objects.filter(producto=producto, baja=False).first()
+    por_vencer = Decimal("0")
+    if expiracion is not None:
+        por_vencer = sum(
+            (
+                lote.cant_unidades
+                for lote in expiracion.lotes.all()
+                if 0 <= (lote.fecha_expiracion - fecha).days <= expiracion.dias_anticipacion
+            ),
+            Decimal("0"),
+        )
+
+    if por_vencer and (plazo is None or expiracion.porcentaje_desc >= plazo.porcentaje_desc):
+        con_expiracion = min(cantidad, por_vencer)
+        partes = [(expiracion, con_expiracion)]
+        if cantidad > con_expiracion:
+            partes.append((plazo, cantidad - con_expiracion))
+        return partes
+    return [(plazo, cantidad)]

@@ -73,6 +73,20 @@
                                 </svg>
                             </span>
                             {{ producto.nombre }}
+                            <button type="button" class="btn-icono historial"
+                                    hx-get="{% url 'inventario:historial_producto' producto.pk %}"
+                                    hx-target="#modal-contenedor"
+                                    hx-swap="innerHTML"
+                                    data-sin-carga
+                                    data-tooltip="Historial de cambios"
+                                    aria-label="Ver el historial de cambios de {{ producto.nombre }}">
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                                     stroke-width="2" aria-hidden="true">
+                                    <path d="M3 12a9 9 0 1 0 3-6.7"></path>
+                                    <polyline points="3 3 3 9 9 9"></polyline>
+                                    <polyline points="12 7 12 12 15 14"></polyline>
+                                </svg>
+                            </button>
                         </span>
                     </td>
                     <td class="col-codigo">{{ producto.cod_producto }}</td>

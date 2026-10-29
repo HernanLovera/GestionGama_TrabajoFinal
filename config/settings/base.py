@@ -45,7 +45,8 @@ INSTALLED_APPS = [
     "django_celery_beat",
     "apps.usuarios",
     "apps.inventario",
-    # "apps.ventas",
+    "apps.ventas",
+    "apps.clientes",
     "apps.descuentos",
     "apps.pedidos",
     "apps.proveedores",
@@ -62,6 +63,8 @@ MIDDLEWARE = [
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
     "django_htmx.middleware.HtmxMiddleware",
+    # Después de HtmxMiddleware, que marca los pedidos de HTMX (request.htmx).
+    "apps.comun.middleware.SesionVencidaHtmxMiddleware",
 ]
 
 ROOT_URLCONF = "config.urls"
@@ -157,6 +160,11 @@ LOGIN_URL = "usuarios:login"
 # se actualiza en el Paso 3.
 LOGIN_REDIRECT_URL = "inventario:inventario"
 
+# La sesión vence después de dos horas sin actividad: como se guarda en cada
+# pedido, cada pedido renueva el plazo. Cerrar el navegador no la cierra.
+SESSION_COOKIE_AGE = 2 * 60 * 60
+SESSION_SAVE_EVERY_REQUEST = True
+
 # ============================================================================
 # CELERY
 # ============================================================================
@@ -225,12 +233,12 @@ CELERY_WORKER_PREFETCH_MULTIPLIER = 1
 
 
 CELERY_BEAT_SCHEDULE = {
-    "limpiar-lotes-vencidos": {
-        "task": "apps.descuentos.tasks.limpiar_lotes_vencidos",
-        # A las tres de la mañana, cuando el negocio está cerrado: eliminar
-        # lotes mientras alguien registra una venta podría dejar la pantalla
-        # mostrando datos que acaban de dejar de existir.
-        "schedule": crontab(hour=3, minute=0),
+    "revisar-descuentos": {
+        "task": "apps.descuentos.tasks.revisar_descuentos",
+        # A las 00:00 (hora de Buenos Aires, CELERY_TIMEZONE), cuando cambia el
+        # día: un lote vence al terminar el día de su fecha, y los descuentos por
+        # plazo empiezan o terminan con el día.
+        "schedule": crontab(hour=0, minute=0),
     },
 }
 

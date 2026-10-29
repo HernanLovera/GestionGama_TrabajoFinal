@@ -8,7 +8,8 @@ pruebas de Django, como lo haría el navegador, y verifica lo que recibe el usua
 
 Fuentes: CU-02, CU-05, el DSS de CU-05, los contratos CO-03, CO-04, CO-07 y CO-08,
 los DSD de CO-03 y CO-04, RF-01, RF-02, RF-06, RF-20, RF-21, RNF-10 y las decisiones
-del autor D-58, D-59, D-61, D-62 y D-110 a D-114.
+del autor D-58, D-59, D-61, D-62, D-110 a D-114 y D-179 (el stock no se
+modifica a mano).
 
 Del código existente se toman solo los nombres de las URL (editar_producto,
 confirmar_edicion_producto, aplicar_edicion_producto) y el dato "form" que la
@@ -54,11 +55,10 @@ MODIFICABLES_EMPAQUETADO = {
     "modelo",
     "categoria",
     "tamano",
-    "cant_stock",
     "precio_compra",
     "cant_reposicion",
 }
-MODIFICABLES_FRACCIONADO = {"nombre", "cant_stock"}
+MODIFICABLES_FRACCIONADO = {"nombre"}
 
 
 # ---------------------------------------------------------------------------- ayudas
@@ -96,7 +96,6 @@ def datos_empaquetado(paquete, **cambios):
         "modelo": paquete.modelo.pk,
         "categoria": paquete.categoria.pk,
         "tamano": paquete.tamano.pk,
-        "cant_stock": str(int(paquete.cant_stock)),
         "precio_compra": str(paquete.precio_compra),
         "cant_reposicion": str(paquete.cant_reposicion),
     }
@@ -106,7 +105,7 @@ def datos_empaquetado(paquete, **cambios):
 
 def datos_fraccionado(fraccionado, **cambios):
     """Los datos modificables del fraccionado, como los envía el navegador."""
-    datos = {"nombre": fraccionado.nombre, "cant_stock": str(fraccionado.cant_stock)}
+    datos = {"nombre": fraccionado.nombre}
     datos.update({campo: "" if valor is None else valor for campo, valor in cambios.items()})
     return datos
 
@@ -155,7 +154,7 @@ def stanley(db):
 
 # ############################################################################
 # 12. MODIFICACIÓN DE PRODUCTOS (PANTALLA) — CU-02, CU-05, CO-03, CO-04, CO-07,
-#     CO-08, D-58, D-59, D-61, D-62, D-110 a D-114
+#     CO-08, D-58, D-59, D-61, D-62, D-110 a D-114, D-179
 # ############################################################################
 
 
@@ -219,14 +218,15 @@ class TestModificarProducto:
         for objeto in de_baja:
             type(objeto).objects.filter(pk=objeto.pk).update(baja=True)
 
-        form = abrir(cliente, paquete).context["form"]
+        respuesta = abrir(cliente, paquete)
+        form = respuesta.context["form"]
 
         # Solo los datos modificables, completos con su información actual.
         assert set(form.fields) == MODIFICABLES_EMPAQUETADO
+        assert 'name="cant_stock"' not in pagina(respuesta)  # el stock no se modifica
         assert form["nombre"].value() == "Caja de tornillos 6x40"
         assert str(form["marca"].value()) == str(paquete.marca.pk)
         assert str(form["categoria"].value()) == str(paquete.categoria.pk)
-        assert Decimal(str(form["cant_stock"].value())) == 40
         assert Decimal(str(form["precio_compra"].value())) == Decimal("1000.00")
         assert Decimal(str(form["cant_reposicion"].value())) == 20
         # Las clasificaciones que se ofrecen son las activas.
@@ -237,11 +237,12 @@ class TestModificarProducto:
 
     def test_formulario_del_fraccionado_con_sus_datos_actuales(self, cliente, fraccionado):
         """[CP-203]"""
-        form = abrir(cliente, fraccionado).context["form"]
+        respuesta = abrir(cliente, fraccionado)
+        form = respuesta.context["form"]
 
         assert set(form.fields) == MODIFICABLES_FRACCIONADO
+        assert 'name="cant_stock"' not in pagina(respuesta)  # el stock no se modifica
         assert form["nombre"].value() == "Caja de clavos 2 pulgadas - a granel"
-        assert Decimal(str(form["cant_stock"].value())) == 0
 
     @pytest.mark.parametrize("caso", ["inexistente", "dado_de_baja"])
     @pytest.mark.parametrize("nombre_url", [URL_FORMULARIO, URL_GUARDAR, URL_CONFIRMAR])
@@ -280,16 +281,13 @@ class TestModificarProducto:
 
     def test_cancelar_vuelve_al_formulario_con_los_cambios(self, cliente, paquete, stanley):
         """[CP-206]"""
-        datos = datos_empaquetado(
-            paquete, nombre="Caja de tornillos 8x50", marca=stanley.pk, cant_stock="35"
-        )
+        datos = datos_empaquetado(paquete, nombre="Caja de tornillos 8x50", marca=stanley.pk)
 
         respuesta = enviar(cliente, URL_CANCELAR, paquete, datos)
 
         form = respuesta.context["form"]
         assert form["nombre"].value() == "Caja de tornillos 8x50"
         assert str(form["marca"].value()) == str(stanley.pk)
-        assert str(form["cant_stock"].value()) == "35"
         assert "está seguro" not in pagina(respuesta)
         paquete.refresh_from_db()
         assert paquete.nombre == "Caja de tornillos 6x40"
@@ -300,9 +298,9 @@ class TestModificarProducto:
             paquete,
             nombre="Caja de tornillos 8x50",
             marca=stanley.pk,
-            cant_stock="35",
             precio_compra="2000.00",
             cant_reposicion="30",
+            cant_stock="35",  # enviado aunque la pantalla no lo ofrece: se ignora
         )
 
         respuesta = enviar(cliente, URL_CONFIRMAR, paquete, datos)
@@ -311,7 +309,8 @@ class TestModificarProducto:
         paquete.refresh_from_db()
         assert paquete.nombre == "Caja de tornillos 8x50"
         assert paquete.marca == stanley
-        assert paquete.cant_stock == 35 and paquete.cant_reposicion == 30
+        assert paquete.cant_reposicion == 30
+        assert paquete.cant_stock == 40  # el stock no cambia
         assert str(paquete.precio_venta) == "4480.00"  # 2000 × 2,24
         assert anuncios == [
             {
@@ -351,15 +350,18 @@ class TestModificarProducto:
 
     def test_confirmar_modifica_el_fraccionado(self, cliente, usuario, fraccionado, anuncios):
         """[CP-209]"""
-        datos = datos_fraccionado(fraccionado, nombre="Clavos sueltos", cant_stock="15")
+        datos = datos_fraccionado(
+            fraccionado,
+            nombre="Clavos sueltos",
+            cant_stock="15",  # enviado aunque la pantalla no lo ofrece: se ignora
+        )
 
         respuesta = enviar(cliente, URL_CONFIRMAR, fraccionado, datos)
 
         assert respuesta.headers.get("HX-Refresh") == "true"
         fraccionado.refresh_from_db()
         assert fraccionado.nombre == "Clavos sueltos"
-        assert fraccionado.cant_stock == 15
-        assert fraccionado.estado_stock == "Stock ideal"  # antes, "Sin stock"
+        assert fraccionado.cant_stock == 0  # el stock no cambia
         assert anuncios == [
             {
                 "usuario": usuario,
@@ -371,29 +373,6 @@ class TestModificarProducto:
         ]
         contenido = pagina(cliente.get(reverse(URL_INVENTARIO)))
         assert "producto &quot;clavos sueltos&quot; modificado con éxito" in contenido
-
-    @pytest.mark.parametrize(
-        "producto, stock, valido",
-        [
-            ("fraccionado", "2", True),
-            ("fraccionado", "2.5", False),
-            ("fraccionado_por_peso", "2.55", True),
-            ("fraccionado_por_peso", "2.555", False),
-        ],
-    )
-    def test_stock_del_fraccionado_segun_la_medicion(
-        self, request, cliente, producto, stock, valido
-    ):
-        """[CP-210]"""
-        fraccionado = request.getfixturevalue(producto)
-
-        respuesta = enviar(
-            cliente, URL_GUARDAR, fraccionado, datos_fraccionado(fraccionado, cant_stock=stock)
-        )
-
-        assert ("está seguro" in pagina(respuesta)) is valido
-        if not valido:  # la confirmación no trae el formulario
-            assert "cant_stock" in errores(respuesta)
 
     def test_precio_de_compra_cero_es_valido(self, cliente, paquete):
         """[CP-211]"""
@@ -407,9 +386,6 @@ class TestModificarProducto:
         [
             ({"nombre": None}, "nombre"),
             ({"marca": None}, "marca"),
-            ({"cant_stock": None}, "cant_stock"),
-            ({"cant_stock": "-1"}, "cant_stock"),
-            ({"cant_stock": "2.5"}, "cant_stock"),
             ({"precio_compra": None}, "precio_compra"),
             ({"precio_compra": "-1"}, "precio_compra"),
             ({"precio_compra": "1000.555"}, "precio_compra"),
@@ -430,23 +406,15 @@ class TestModificarProducto:
         assert paquete.nombre == "Caja de tornillos 6x40" and paquete.cant_stock == 40
         assert anuncios == []
 
-    @pytest.mark.parametrize(
-        "cambios, campo",
-        [
-            ({"nombre": None}, "nombre"),
-            ({"cant_stock": None}, "cant_stock"),
-            ({"cant_stock": "-1"}, "cant_stock"),
-        ],
-    )
     def test_un_dato_invalido_del_fraccionado_se_informa_en_su_campo(
-        self, cliente, fraccionado, anuncios, cambios, campo
+        self, cliente, fraccionado, anuncios
     ):
         """[CP-213]"""
         respuesta = enviar(
-            cliente, URL_GUARDAR, fraccionado, datos_fraccionado(fraccionado, **cambios)
+            cliente, URL_GUARDAR, fraccionado, datos_fraccionado(fraccionado, nombre=None)
         )
 
-        assert campo in errores(respuesta)
+        assert "nombre" in errores(respuesta)
         assert "está seguro" not in pagina(respuesta)
         fraccionado.refresh_from_db()
         assert fraccionado.nombre == "Caja de clavos 2 pulgadas - a granel"

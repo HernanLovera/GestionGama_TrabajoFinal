@@ -1,12 +1,12 @@
 {% comment %}
-  EDICION DE DESCUENTO POR PLAZO - Gestion Gama (RF-08)
+  MODIFICACION DE DESCUENTO POR PLAZO - Gestion Gama
   ----------------------------------------------------------------------------
-  Permite cambiar unicamente el nombre y el porcentaje.
+  Permite cambiar unicamente el nombre y el porcentaje. Las fechas y los
+  productos no se modifican: se muestran como informacion, para que el usuario
+  sepa sobre que descuento esta operando.
 
-  Las fechas y la lista de productos no se editan desde aca: se definen al
-  crear el plazo y no se modifican despues, asi que el formulario ya no las
-  incluye. Se muestran como referencia para que el usuario sepa sobre que
-  esta operando.
+  Si no se puede modificar (sin el permiso, o el descuento no existe), el modal
+  solo muestra el aviso.
 {% endcomment %}
 
 <div class="modal-fondo">
@@ -16,7 +16,7 @@
         <div class="modal-contenido">
 
             <div class="modal-encabezado">
-                <h2 class="modal-titulo" id="titulo-editar-plazo">Editar plazo</h2>
+                <h2 class="modal-titulo" id="titulo-editar-plazo">Modificar descuento p. plazo</h2>
                 <button type="button" class="modal-cerrar" onclick="cerrarModal()"
                         aria-label="Cerrar">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
@@ -27,43 +27,16 @@
                 </button>
             </div>
 
+            {% if aviso %}
+            <div class="modal-error" role="alert">
+                <p>{{ aviso }}</p>
+            </div>
+            {% else %}
             <form hx-post="{% url 'descuentos:confirmar_editar_plazo' descuento.pk %}"
                   hx-target="#modal-contenedor"
                   hx-swap="innerHTML"
                   data-sin-carga>
                 {% csrf_token %}
-
-                <div class="modal-campo modal-campo-ancho">
-                    <label for="id_nombre">Nombre:</label>
-                    <input type="text" name="nombre" id="id_nombre"
-                           value="{{ form.nombre.value|default_if_none:'' }}"
-                           maxlength="100" placeholder="Texto" autocomplete="off"
-                           required autofocus>
-                </div>
-
-                <div class="modal-campo modal-campo-ancho">
-                    <label for="id_porcentaje">Porcentaje desc.:</label>
-                    <input type="number" name="porcentaje_desc" id="id_porcentaje"
-                           value="{{ form.porcentaje_desc.value|default_if_none:'' }}"
-                           min="1" max="99" step="1" placeholder="0"
-                           autocomplete="off" required>
-                    <span class="modal-sufijo">%</span>
-                </div>
-
-                {% comment %}
-                  Las fechas y los productos se muestran pero no se editan. Sin
-                  este bloque, el usuario no tendria a la vista sobre que esta
-                  operando: el modal se abre desde una fila que ya no queda
-                  visible.
-                {% endcomment %}
-                <div class="modal-nota">
-                    Este plazo rige del <strong>{{ descuento.inicio_texto }}</strong>
-                    al <strong>{{ descuento.fin_texto }}</strong> de cada año, sobre
-                    <strong>{{ descuento.cantidad_productos }}</strong>
-                    producto{% if descuento.cantidad_productos != 1 %}s{% endif %}.
-                    Para cambiar las fechas o los productos, elimine este plazo y
-                    cree uno nuevo.
-                </div>
 
                 {% if form.errors %}
                 <div class="modal-error">
@@ -75,12 +48,38 @@
                 </div>
                 {% endif %}
 
+                <div class="modal-campo modal-campo-ancho">
+                    <label for="id_nombre_desc">Nombre:</label>
+                    <input type="text" name="nombre_desc" id="id_nombre_desc"
+                           value="{{ form.nombre_desc.value|default_if_none:'' }}"
+                           maxlength="50" placeholder="Texto" autocomplete="off" autofocus>
+                </div>
+
+                <div class="modal-campo modal-campo-ancho">
+                    <label for="id_porcentaje_desc">Porcentaje desc.:</label>
+                    <input type="number" name="porcentaje_desc" id="id_porcentaje_desc"
+                           value="{{ form.porcentaje_desc.value|default_if_none:'' }}"
+                           min="1" max="99" step="1" placeholder="0" autocomplete="off">
+                    <span class="modal-sufijo">%</span>
+                </div>
+
+                <div class="modal-nota">
+                    Este plazo rige del
+                    <strong>{{ descuento.dia_inicio|stringformat:"02d" }}/{{ descuento.mes_inicio|stringformat:"02d" }}</strong>
+                    al
+                    <strong>{{ descuento.dia_finalizacion|stringformat:"02d" }}/{{ descuento.mes_finalizacion|stringformat:"02d" }}</strong>
+                    de cada año, sobre
+                    <strong>{{ descuento.cantidad_productos }} producto{{ descuento.cantidad_productos|pluralize }}</strong>.
+                    Las fechas y los productos no se modifican.
+                </div>
+
                 <div class="modal-acciones">
-                    <button type="submit" class="btn btn-primario">Aceptar</button>
+                    <button type="submit" class="btn btn-primario">Guardar</button>
                     <button type="button" class="btn btn-secundario"
                             onclick="cerrarModal()">Cancelar</button>
                 </div>
             </form>
+            {% endif %}
 
         </div>
     </div>

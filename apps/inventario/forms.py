@@ -249,14 +249,6 @@ class ProductoEmpaquetadoForm(forms.Form):
             "invalid_choice": "El tamaño seleccionado no existe.",
         },
     )
-    cant_stock = forms.IntegerField(
-        min_value=0,
-        error_messages={
-            "required": "Ingrese la cantidad en stock.",
-            "invalid": "El stock debe ser un número entero.",
-            "min_value": "El stock no puede ser negativo.",
-        },
-    )
     precio_compra = forms.DecimalField(
         decimal_places=2,
         error_messages={
@@ -284,7 +276,6 @@ class ProductoEmpaquetadoForm(forms.Form):
                 "modelo": producto.modelo_id,
                 "categoria": producto.categoria_id,
                 "tamano": producto.tamano_id,
-                "cant_stock": int(producto.cant_stock),
                 "precio_compra": producto.precio_compra,
                 "cant_reposicion": producto.cant_reposicion,
             },
@@ -309,12 +300,9 @@ class ProductoEmpaquetadoForm(forms.Form):
 
 class ProductoFraccionadoForm(forms.Form):
     """
-    Formulario para modificar un producto fraccionado: solo el nombre y el
-    stock, completos con su información actual. El resto de sus datos los
-    hereda de su paquete de origen.
-
-    El stock es entero si el producto se mide por unidades, y admite hasta dos
-    decimales (en kilos) si se mide por peso.
+    Formulario para modificar un producto fraccionado: solo el nombre,
+    completo con su información actual. El resto de sus datos los hereda de
+    su paquete de origen, y el stock lo cambian los procesos del sistema.
     """
 
     nombre = forms.CharField(
@@ -324,30 +312,11 @@ class ProductoFraccionadoForm(forms.Form):
             "max_length": "El nombre no puede superar los 100 caracteres.",
         },
     )
-    cant_stock = forms.DecimalField(
-        decimal_places=2,
-        error_messages={
-            "required": "Ingrese la cantidad en stock.",
-            "invalid": "El stock debe ser un número.",
-            "max_decimal_places": "El stock admite hasta dos decimales.",
-        },
-    )
 
     def __init__(self, *args, producto, **kwargs):
-        """Si no se indican otros valores, el formulario muestra los datos actuales."""
-        self.producto = producto
-        kwargs.setdefault("initial", {"nombre": producto.nombre, "cant_stock": producto.cant_stock})
+        """Si no se indica otro valor, el formulario muestra el nombre actual."""
+        kwargs.setdefault("initial", {"nombre": producto.nombre})
         super().__init__(*args, **kwargs)
-
-    def clean_cant_stock(self):
-        stock = self.cleaned_data["cant_stock"]
-        if stock < 0:
-            raise forms.ValidationError("El stock no puede ser negativo.")
-        if not self.producto.admite_stock_decimal() and stock != stock.to_integral_value():
-            raise forms.ValidationError(
-                "Este producto se mide por unidades: el stock debe ser un número entero."
-            )
-        return stock
 
 
 class ProductoEmpaquetadoAltaForm(forms.Form):
