@@ -27,7 +27,7 @@ from django.views.decorators.http import require_POST
 from apps.comun.operaciones import ejecutar_operacion
 from apps.usuarios.servicios import tiene_permiso
 
-from ..forms import LoteForm
+from ..forms import CargaDeLotesForm, LoteForm, QuitarLoteForm, unidades_por_cargar
 from ..models import DescPorExpiracion
 
 PLANTILLA_VER_LOTES = "descuentos/partials/_modal_ver_lotes.html"
@@ -149,11 +149,6 @@ def leer_propuesta(request, descuento):
         for lote in guardada
     ]
     return sorted(propuesta, key=lambda lote: lote["fecha"])
-
-
-def unidades_por_cargar(producto, lotes):
-    """Las unidades del producto que la lista todavía no carga en lotes."""
-    return producto.cant_stock - sum((lote["cantidad"] for lote in lotes), Decimal("0"))
 
 
 def ventana(request, descuento, lotes, form=None, error=None):
@@ -295,7 +290,8 @@ def aceptar_propuesta(request, pk):
     # La lista reemplaza a la propuesta en la sesión, como en la carga automática.
     guardar_lista(request, descuento, lotes, siguiente, automatica=True)
 
-    if unidades_por_cargar(descuento.producto.obtener_inst_hija, lotes) > 0:
+    completa = CargaDeLotesForm({}, lotes=lotes, producto=descuento.producto.obtener_inst_hija)
+    if not completa.is_valid():
         return ventana(request, descuento, lotes)
     return aplicar_lotes(request, pk)
 
@@ -343,8 +339,10 @@ def quitar_lote(request, pk):
     lotes = leer_lista(request, descuento)
     if lotes is None:
         return sin_lista(request)
-    lotes = [lote for lote in lotes if lote["id"] != request.POST.get("quitar")]
-    guardar_lista(request, descuento, lotes)
+    form = QuitarLoteForm(request.POST, lotes=lotes)
+    if form.is_valid():
+        lotes = [lote for lote in lotes if lote["id"] != form.cleaned_data["quitar"]]
+        guardar_lista(request, descuento, lotes)
     return ventana(request, descuento, lotes)
 
 
@@ -363,12 +361,9 @@ def aplicar_lotes(request, pk):
     if lotes is None:
         return sin_lista(request)
 
-    producto = descuento.producto.obtener_inst_hija
-    por_cargar = unidades_por_cargar(producto, lotes)
-    if por_cargar > 0:
-        return ventana(
-            request, descuento, lotes, error=f"Faltan cargar {por_cargar.normalize():f} unidades."
-        )
+    form = CargaDeLotesForm({}, lotes=lotes, producto=descuento.producto.obtener_inst_hija)
+    if not form.is_valid():
+        return ventana(request, descuento, lotes, error=form.non_field_errors()[0])
 
     al_terminar = request.session[clave_de_sesion(descuento)].get("al_terminar")
     try:

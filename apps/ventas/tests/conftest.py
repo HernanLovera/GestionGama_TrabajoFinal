@@ -10,9 +10,10 @@ directamente en la base: el módulo de clientes todavía no tiene operaciones
 (D-314).
 """
 
-from datetime import datetime
-from decimal import Decimal
+from datetime import date, datetime
+from decimal import ROUND_HALF_UP, Decimal
 from types import SimpleNamespace
+from unittest.mock import patch
 
 import pytest
 from django.test import Client
@@ -88,11 +89,16 @@ def datos_item(producto, **cambios):
 
 
 def datos_reserva(cliente, **cambios):
-    """Datos válidos de una reserva pendiente de precio total 800,00."""
+    """
+    Datos válidos de una reserva pendiente: subtotal 1000,00, descuento total
+    200,00 y precio total 800,00.
+    """
     datos = {
         "cod_reserva": "RVA-00000001",
         "cliente": cliente,
         "fecha_hora": momento(26, 9),
+        "subtotal": Decimal("1000.00"),
+        "descuento_total": Decimal("200.00"),
         "precio_total": Decimal("800.00"),
         "estado": "Pendiente",
     }
@@ -341,3 +347,248 @@ def ventas_de_pantalla(ana, productos_de_pantalla):
         "Devolución", "El cliente se arrepintió", fecha=timezone.localdate(momento(28, 9, 15))
     )
     return SimpleNamespace(primera=primera, segunda=segunda, tercera=tercera, bruno=bruno)
+
+
+# ############################################################################
+# PANTALLA DE RESERVAS
+# ############################################################################
+
+
+def en_noviembre(dia, hora, minuto=0):
+    """Fecha y hora de noviembre de 2026, en la zona horaria del sistema."""
+    return timezone.make_aware(datetime(2026, 11, dia, hora, minuto))
+
+
+def nuevo_cliente(nombre, apellido, dni, baja=False):
+    """Un cliente creado directamente en la base (D-314)."""
+    return Cliente.objects.create(
+        nombre_cliente=nombre,
+        apellido_cliente=apellido,
+        dni_cliente=dni,
+        correo_cliente=f"{nombre.lower()}@correo.com",
+        telefono_cliente=f"3794{dni[-6:]}",
+        baja=baja,
+    )
+
+
+def reservar(numero, cliente, cuando, estado, cargas):
+    """
+    Guarda directamente en la base la reserva RVA-<numero> con sus items: cada
+    carga es (producto, descuento o None, cantidad), al precio de venta del
+    producto, con los datos del producto copiados y los importes que cuadran
+    (D-301, D-322, D-399). Todavía no hay una operación que cree reservas.
+    """
+    centavos = Decimal("0.01")
+    items = []
+    for producto, descuento, cantidad in cargas:
+        porcentaje = descuento.porcentaje_desc if descuento else 0
+        sub_total = (producto.precio_venta * cantidad).quantize(centavos, rounding=ROUND_HALF_UP)
+        monto = (sub_total * porcentaje / 100).quantize(centavos, rounding=ROUND_HALF_UP)
+        items.append(
+            {
+                "producto": producto,
+                "descuento": descuento,
+                "cantidad": cantidad,
+                "precio_unit": producto.precio_venta,
+                "porcentaje_desc": porcentaje,
+                "sub_total": sub_total,
+                "descuento_monto": monto,
+                "precio_total": sub_total - monto,
+                "nombre_producto": producto.nombre,
+                "cod_producto": producto.cod_producto,
+                "tipo_producto": producto.tipo_producto,
+            }
+        )
+    subtotal = sum((item["sub_total"] for item in items), Decimal("0.00"))
+    descuento_total = sum((item["descuento_monto"] for item in items), Decimal("0.00"))
+    reserva = Reserva.objects.create(
+        cod_reserva=f"RVA-{numero:08d}",
+        cliente=cliente,
+        fecha_hora=cuando,
+        subtotal=subtotal,
+        descuento_total=descuento_total,
+        precio_total=subtotal - descuento_total,
+        estado=estado,
+    )
+    for item in items:
+        ItemReserva.objects.create(reserva=reserva, **item)
+    return reserva
+
+
+@pytest.fixture
+def reservas_de_pantalla(ana, cliente, productos_de_pantalla):
+    """
+    Las reservas de la precondición común de la pestaña de reservas:
+      RVA-00000001  03/11 10:00  Juan Pérez   pendiente   2 TOR001 (Primavera)          358,40
+      RVA-00000002  04/11 18:30  María Gómez  confirmada  2,5 kg CEM001F                 224,00
+      RVA-00000003  05/11 09:15  Juan Pérez   anulada     1 TOR001 (Primavera)          179,20
+      RVA-00000004  05/11 11:00  Luis Acosta  pendiente   1 TOR001 (Primavera) + 1 kg CEM001F  268,80
+    Luis Acosta está dado de baja; Pedro Díaz no tiene reservas.
+    """
+    tornillo = productos_de_pantalla.tornillo
+    primavera = productos_de_pantalla.primavera
+    cemento = productos_de_pantalla.cemento
+    maria = nuevo_cliente("María", "Gómez", "28999888")
+    luis = nuevo_cliente("Luis", "Acosta", "25444555", baja=True)
+    pedro = nuevo_cliente("Pedro", "Díaz", "33666777")
+    primera = reservar(
+        1, cliente, en_noviembre(3, 10), "Pendiente", [(tornillo, primavera, Decimal("2"))]
+    )
+    segunda = reservar(
+        2, maria, en_noviembre(4, 18, 30), "Confirmada", [(cemento, None, Decimal("2.5"))]
+    )
+    tercera = reservar(
+        3, cliente, en_noviembre(5, 9, 15), "Anulada", [(tornillo, primavera, Decimal("1"))]
+    )
+    cuarta = reservar(
+        4,
+        luis,
+        en_noviembre(5, 11),
+        "Pendiente",
+        [(tornillo, primavera, Decimal("1")), (cemento, None, Decimal("1"))],
+    )
+    return SimpleNamespace(
+        primera=primera,
+        segunda=segunda,
+        tercera=tercera,
+        cuarta=cuarta,
+        juan=cliente,
+        maria=maria,
+        luis=luis,
+        pedro=pedro,
+    )
+
+
+# ############################################################################
+# LAS RESERVAS DE LAS PROMOCIONES (pasos 10b y 10c): los datos de CP-948 en
+# adelante. Las reservas se guardan directamente en la base, con los importes
+# que calcula el alta desde el enlace (D-479).
+# ############################################################################
+
+
+def sin_avisos_de_promocion():
+    """Las operaciones de los descuentos no piden el aviso de la promoción."""
+    return patch("apps.clientes.servicios.notificar_promocion")
+
+
+def guardar_reserva_de_promocion(numero, cliente, renglones):
+    """
+    Guarda la reserva pendiente RVA-<numero> del cliente, del 10/11/2026 a las
+    09:00: cada renglón es (producto, descuento, cantidad, fecha del lote o None).
+    """
+    items = []
+    for producto, descuento, cantidad, lote in renglones:
+        cantidad = Decimal(cantidad)
+        sub_total = (producto.precio_venta * cantidad).quantize(
+            Decimal("0.01"), rounding=ROUND_HALF_UP
+        )
+        monto = (sub_total * descuento.porcentaje_desc / 100).quantize(
+            Decimal("0.01"), rounding=ROUND_HALF_UP
+        )
+        items.append(
+            ItemReserva(
+                producto=producto,
+                descuento=descuento,
+                cantidad=cantidad,
+                precio_unit=producto.precio_venta,
+                porcentaje_desc=descuento.porcentaje_desc,
+                sub_total=sub_total,
+                descuento_monto=monto,
+                precio_total=sub_total - monto,
+                nombre_producto=producto.nombre,
+                cod_producto=producto.cod_producto,
+                tipo_producto=producto.tipo_producto,
+                fecha_expiracion_lote=lote,
+            )
+        )
+    subtotal = sum(item.sub_total for item in items)
+    descuento_total = sum(item.descuento_monto for item in items)
+    reserva = Reserva.objects.create(
+        cod_reserva=f"RVA-{numero:08d}",
+        cliente=cliente,
+        subtotal=subtotal,
+        descuento_total=descuento_total,
+        precio_total=subtotal - descuento_total,
+        fecha_hora=en_noviembre(10, 9),
+        estado=Reserva.Estado.PENDIENTE,
+    )
+    for item in items:
+        item.reserva = reserva
+        item.save()
+    return reserva
+
+
+@pytest.fixture
+def reservas_de_promociones(db):
+    """
+    Carlos Benítez; TOR001 "Caja de tornillos 6x40" (2240,00, stock 30) en el
+    plazo Verano (20 %, del 01/11 al 11/11); LAT004 "Latex interior 4 L"
+    (2240,00, stock 60) con Vencimiento latex (25 %, 10 días) y lotes de 10
+    (12/11/2026), 20 (15/11/2026) y 30 (30/12/2026); y las reservas pendientes
+    RVA-00000001 (TOR001 2), RVA-00000002 (LAT004 10 del lote del 12/11 y 5 del
+    15/11) y RVA-00000003 (LAT004 2 del lote del 15/11).
+    """
+    FormulaCalculo.obtener_formula()
+    paquete = {
+        "nombre": "Caja de tornillos 6x40",
+        "cod_producto": "TOR001",
+        "marca": Marca.objects.create(nombre="Bahco"),
+        "modelo": Modelo.objects.create(nombre="B640"),
+        "categoria": Categoria.objects.create(nombre="Fijaciones"),
+        "tamano": Tamano.objects.create(nombre="6x40 mm"),
+        "tipo_medicion": "Unidades",
+        "precio_compra": Decimal("1000.00"),
+        "es_fraccionable": False,
+        "es_expirable": False,
+        "cant_paquete": Decimal("100"),
+        "cant_reposicion": 20,
+        "cant_stock": Decimal("30"),
+        "umbral_minimo": 5,
+    }
+    carlos = Cliente.crear(
+        "Carlos", "Benítez", "28456789", "carlos.benitez@correo.com", "3758421100"
+    )
+    tornillos = ProductoEmpaquetado.crear(**paquete)
+    latex = ProductoEmpaquetado.crear(
+        **dict(
+            paquete,
+            nombre="Latex interior 4 L",
+            cod_producto="LAT004",
+            es_expirable=True,
+            cant_stock=Decimal("60"),
+        )
+    )
+    with sin_avisos_de_promocion():
+        verano = DescPorPlazo.crear([tornillos], "Verano", 20, 1, 11, 11, 11)
+        vencimiento = DescPorExpiracion.crear("Vencimiento latex", 25, 10, latex)
+        vencimiento.asociar_lotes(
+            [
+                (Decimal("10"), date(2026, 11, 12)),
+                (Decimal("20"), date(2026, 11, 15)),
+                (Decimal("30"), date(2026, 12, 30)),
+            ],
+            fecha=date(2026, 11, 10),
+        )
+    primera = guardar_reserva_de_promocion(1, carlos, [(tornillos, verano, "2", None)])
+    segunda = guardar_reserva_de_promocion(
+        2,
+        carlos,
+        [
+            (latex, vencimiento, "10", date(2026, 11, 12)),
+            (latex, vencimiento, "5", date(2026, 11, 15)),
+        ],
+    )
+    tercera = guardar_reserva_de_promocion(
+        3, carlos, [(latex, vencimiento, "2", date(2026, 11, 15))]
+    )
+    return SimpleNamespace(
+        carlos=carlos,
+        tornillos=tornillos,
+        latex=latex,
+        verano=verano,
+        vencimiento=vencimiento,
+        primera=primera,
+        segunda=segunda,
+        tercera=tercera,
+        paquete=paquete,
+    )

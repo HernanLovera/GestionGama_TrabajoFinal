@@ -1,7 +1,8 @@
 import json
 import uuid
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal
 
+from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core import signing
@@ -15,7 +16,18 @@ from apps.comun.operaciones import ejecutar_operacion
 from apps.inventario.models import formatear_decimal
 from apps.usuarios.servicios import tiene_permiso
 
-from ..models import ItemVenta, Venta
+from ..forms import (
+    FIRMA,
+    ROTO,
+    AgregarProductoForm,
+    CargasForm,
+    CobroForm,
+    ConfirmarVentaForm,
+    MetodoYComentarioForm,
+    QuitarProductoForm,
+    leer_cargas,
+)
+from ..models import CAMPOS_ITEM, ItemVenta, OrdenPago, Venta
 
 PLANTILLA_CARGA = "ventas/partials/_modal_registrar_venta.html"
 PLANTILLA_CONFIRMACION = "ventas/partials/_modal_confirmar_venta.html"
@@ -23,92 +35,108 @@ PLANTILLA_CANCELAR = "ventas/partials/_modal_cancelar_venta.html"
 # Ventana común del sistema: informa por qué no se puede seguir y solo ofrece cerrarla.
 PLANTILLA_AVISO = "partials/_modal_aviso.html"
 
-# El comprobante que se confirma viaja firmado por el servidor.
-FIRMA = "ventas.cobro"
 
-# Los datos de cada item que viajan en el comprobante firmado: los que se
-# comparan al registrar.
-CAMPOS = (
-    "producto_id",
-    "descuento_id",
-    "nombre_producto",
-    "cod_producto",
-    "tipo_producto",
-    "cantidad",
-    "precio_unit",
-    "porcentaje_desc",
-    "sub_total",
-    "descuento_monto",
-    "precio_total",
-)
-
-
-def leer_cargas(texto):
+def ventana_de_carga(
+    request,
+    cargas,
+    form_agregar_producto=None,
+    form_confirmar_venta=None,
+    errores=(),
+    aviso=None,
+    metodo_de_pago=None,
+    comentario=None,
+):
     """
-    Lo cargado que reenvía la ventana: una lista de pares [código, cantidad],
-    con la cantidad como texto. Devuelve la lista de pares (código, Decimal), o
-    None si no tiene ese formato (llegó roto o alterado).
+    La ventana de la carga con lo cargado armado de nuevo y sus dos
+    formularios. Si lo cargado ya no se puede armar (por ejemplo, otro vendió
+    el stock) o el registro lo rechazó (los errores), el formulario de
+    confirmar la venta lo informa en lo cargado. El método de pago y el
+    comentario son los que se indiquen, ya controlados (por defecto, efectivo y
+    sin comentario).
     """
-    try:
-        datos = json.loads(texto or "[]")
-    except ValueError:
-        return None
-    if not isinstance(datos, list):
-        return None
-    cargas = []
-    for renglon in datos:
-        if not (
-            isinstance(renglon, list)
-            and len(renglon) == 2
-            and all(isinstance(dato, str) for dato in renglon)
-        ):
-            return None
-        try:
-            cantidad = Decimal(renglon[1])
-        except InvalidOperation:
-            return None
-        if not cantidad.is_finite():
-            return None
-        cargas.append((renglon[0], cantidad))
-    return cargas
-
-
-def ventana_de_carga(request, cargas, errores=(), aviso=None):
-    """
-    La ventana de la carga con lo cargado armado de nuevo. Si lo cargado ya no
-    se puede armar (por ejemplo, otro vendió el stock), muestra esos errores.
-    """
-    venta, items = None, []
-    errores = list(errores)
+    if form_agregar_producto is None:
+        form_agregar_producto = AgregarProductoForm()
+    texto_cargas = json.dumps([[codigo, str(cantidad)] for codigo, cantidad in cargas])
+    venta, items, armada = None, [], True
     if cargas:
         try:
             venta, items = Venta.armar(cargas)
-        except ValidationError as error:
-            # Sin repetir el error que ya se informa (por ejemplo, el de stock).
-            errores += [mensaje for mensaje in error.messages if mensaje not in errores]
+        except ValidationError:
+            armada = False
     for item in items:
         item.cantidad_texto = formatear_decimal(item.cantidad)
+
+    if form_confirmar_venta is None:
+        datos = {
+            "cargas": texto_cargas,
+            "metodo_de_pago": metodo_de_pago or Venta.MetodoPago.EFECTIVO,
+            "comentario": comentario or "",
+        }
+        if armada and not errores:
+            form_confirmar_venta = ConfirmarVentaForm(initial=datos)
+        else:
+            # Controlarlo deja en lo cargado por qué ya no se puede armar; lo
+            # que rechazó el registro se suma sin repetir lo que ya informa.
+            form_confirmar_venta = ConfirmarVentaForm(datos)
+            form_confirmar_venta.is_valid()
+            informados = form_confirmar_venta.errors.get("cargas", [])
+            for mensaje in errores:
+                if mensaje not in informados:
+                    form_confirmar_venta.add_error("cargas", mensaje)
+
     return render(
         request,
         PLANTILLA_CARGA,
         {
-            "cargas": json.dumps([[codigo, str(cantidad)] for codigo, cantidad in cargas]),
+            "cargas": texto_cargas,
             "hay_cargas": bool(cargas),
             "venta": venta,
             "items": items,
-            "metodo_de_pago": request.POST.get("metodo_de_pago", "Efectivo"),
-            "comentario": request.POST.get("comentario", ""),
-            "errores": errores,
+            "form_agregar_producto": form_agregar_producto,
+            "form_confirmar_venta": form_confirmar_venta,
             "aviso": aviso,
         },
     )
 
 
-def ventana_de_confirmacion(request, cargas, metodo_de_pago, comentario, errores=(), aviso=None):
+def ventana_de_cobro(request, orden):
+    """
+    La espera del pago con Mercado Pago: el resumen de la orden y el QR, con la
+    consulta del estado cada 3 segundos.
+    """
+    items = orden.items_de_la_orden()
+    for item in items:
+        item.cantidad_texto = formatear_decimal(item.cantidad)
+    subtotal = sum((item.sub_total for item in items), Decimal("0"))
+    return render(
+        request,
+        PLANTILLA_CONFIRMACION,
+        {
+            # Los importes de la orden, sin guardar: solo para mostrarlos.
+            "venta": Venta(
+                subtotal=subtotal,
+                descuento_total=subtotal - orden.precio_total,
+                precio_total=orden.precio_total,
+            ),
+            "items": items,
+            "metodo_de_pago": Venta.MetodoPago.MERCADO_PAGO,
+            "comentario": orden.comentario or "",
+            "orden": orden,
+            "simulada": settings.PASARELA_SIMULADA,
+        },
+    )
+
+
+def ventana_de_confirmacion(
+    request, cargas, metodo_de_pago, comentario, form_cobro=None, aviso=None
+):
     """
     La confirmación del cobro: arma la venta, genera la clave de cobro y firma
-    el comprobante que se va a registrar.
+    el comprobante que se va a registrar. El formulario del cobro trae el
+    error de la casilla, si se envió sin marcarla.
     """
+    if form_cobro is None:
+        form_cobro = CobroForm()
     venta, items = Venta.armar(cargas)
     texto_cargas = json.dumps([[codigo, str(cantidad)] for codigo, cantidad in cargas])
     comprobante = signing.dumps(
@@ -117,7 +145,9 @@ def ventana_de_confirmacion(request, cargas, metodo_de_pago, comentario, errores
             "metodo_de_pago": metodo_de_pago,
             "comentario": comentario,
             "cargas": texto_cargas,
-            "items": [{campo: str(getattr(item, campo)) for campo in CAMPOS} for item in items],
+            "items": [
+                {campo: str(getattr(item, campo)) for campo in CAMPOS_ITEM} for item in items
+            ],
         },
         salt=FIRMA,
     )
@@ -133,7 +163,7 @@ def ventana_de_confirmacion(request, cargas, metodo_de_pago, comentario, errores
             "metodo_de_pago": metodo_de_pago,
             "comentario": comentario,
             "comprobante": comprobante,
-            "errores": list(errores),
+            "form_cobro": form_cobro,
             "aviso": aviso,
         },
     )
@@ -141,9 +171,6 @@ def ventana_de_confirmacion(request, cargas, metodo_de_pago, comentario, errores
 
 def sin_acceso(request):
     return render(request, PLANTILLA_AVISO, {"aviso": "No tiene acceso para registrar ventas."})
-
-
-ROTO = "No se pudo leer la venta en curso. Cárguela de nuevo."
 
 
 @login_required
@@ -159,34 +186,20 @@ def registrar_venta(request):
 def agregar_producto(request):
     """
     "Agregar" (o Enter en el código, que es lo que hace el escáner): suma la
-    cantidad al producto. Si no se puede agregar, informa el error y lo cargado
-    antes queda igual.
+    cantidad al producto. Si no se puede agregar, informa el error en su campo
+    y lo cargado antes queda igual.
     """
     if not tiene_permiso(request.user, "ventas.registrar_venta"):
         return sin_acceso(request)
-    cargas = leer_cargas(request.POST.get("cargas"))
-    if cargas is None:
-        return ventana_de_carga(request, [], aviso=ROTO)
-
-    codigo = request.POST.get("codigo", "").strip()
-    if not codigo:
-        return ventana_de_carga(request, cargas, ["Ingrese el código del producto."])
-    try:
-        cantidad = Decimal(request.POST.get("cantidad", "").replace(",", "."))
-    except InvalidOperation:
-        return ventana_de_carga(request, cargas, ["La cantidad debe ser un número."])
-
-    nuevas = dict(cargas)
-    nuevas[codigo] = nuevas.get(codigo, Decimal("0")) + cantidad
-    try:
-        # Primero lo que se agrega, solo (el producto y la cantidad: sumada a
-        # lo cargado, una cantidad inválida podría pasar inadvertida), y después
-        # todo junto, por el stock.
-        Venta.armar([(codigo, cantidad)])
-        Venta.armar(list(nuevas.items()))
-    except ValidationError as error:
-        return ventana_de_carga(request, cargas, error.messages)
-    return ventana_de_carga(request, list(nuevas.items()))
+    form = AgregarProductoForm(request.POST)
+    mostrados = MetodoYComentarioForm(request.POST).valores()
+    if form.has_error("cargas", "rotas"):
+        return ventana_de_carga(request, [], aviso=ROTO, **mostrados)
+    if not form.is_valid():
+        return ventana_de_carga(
+            request, form.cleaned_data["cargas"], form_agregar_producto=form, **mostrados
+        )
+    return ventana_de_carga(request, form.cleaned_data["cargas"], **mostrados)
 
 
 @login_required
@@ -195,45 +208,47 @@ def quitar_producto(request):
     """El botón de un renglón: quita el producto completo, aunque esté en dos renglones."""
     if not tiene_permiso(request.user, "ventas.registrar_venta"):
         return sin_acceso(request)
-    cargas = leer_cargas(request.POST.get("cargas"))
-    if cargas is None:
-        return ventana_de_carga(request, [], aviso=ROTO)
-    codigo = request.POST.get("codigo", "")
-    return ventana_de_carga(request, [carga for carga in cargas if carga[0] != codigo])
+    form = QuitarProductoForm(request.POST)
+    mostrados = MetodoYComentarioForm(request.POST).valores()
+    if form.has_error("cargas"):
+        return ventana_de_carga(request, [], aviso=ROTO, **mostrados)
+    # Un código que no se pudo validar no quita nada.
+    codigo = form.cleaned_data.get("codigo")
+    cargas = [carga for carga in form.cleaned_data["cargas"] if carga[0] != codigo]
+    return ventana_de_carga(request, cargas, **mostrados)
 
 
 @login_required
 @require_POST
 def confirmar_venta(request):
     """
-    "Confirmar venta": controla lo cargado, el método de pago y el comentario.
-    Si está todo bien, muestra la confirmación del cobro; si no, vuelve a la
-    carga con los errores.
+    "Confirmar venta": si lo cargado, el método de pago y el comentario están
+    bien, muestra la confirmación del cobro (con Mercado Pago, crea la orden);
+    si no, vuelve a la carga con cada error en su campo.
     """
     if not tiene_permiso(request.user, "ventas.registrar_venta"):
         return sin_acceso(request)
-    cargas = leer_cargas(request.POST.get("cargas"))
-    if cargas is None:
+    form = ConfirmarVentaForm(request.POST)
+    if form.has_error("cargas", "rotas"):
         return ventana_de_carga(request, [], aviso=ROTO)
+    if not form.is_valid():
+        # Un error en lo cargado lo saca de lo validado: se muestra lo cargado
+        # que el formulario leyó y controló.
+        return ventana_de_carga(request, form.cargas_leidas, form_confirmar_venta=form)
 
-    metodo_de_pago = request.POST.get("metodo_de_pago", "")
-    comentario = request.POST.get("comentario", "")
-    errores = []
-    if not cargas:
-        errores.append("Cargue al menos un producto.")
-    if metodo_de_pago == Venta.MetodoPago.MERCADO_PAGO:
-        errores.append("Mercado Pago todavía no está disponible.")
-    elif metodo_de_pago not in Venta.MetodoPago.values:
-        errores.append("Seleccione un método de pago.")
-    if len(comentario) > 200:
-        errores.append("El comentario admite hasta 200 caracteres.")
-    if errores:
-        return ventana_de_carga(request, cargas, errores)
-
+    cargas = form.cleaned_data["cargas"]
+    metodo_de_pago = form.cleaned_data["metodo_de_pago"]
+    comentario = form.cleaned_data["comentario"]
     try:
+        if metodo_de_pago == Venta.MetodoPago.MERCADO_PAGO:
+            # Con Mercado Pago, confirmar crea la orden de pago y aparta el stock.
+            return ventana_de_cobro(request, OrdenPago.crear(request.user, cargas, comentario))
         return ventana_de_confirmacion(request, cargas, metodo_de_pago, comentario)
     except ValidationError as error:
-        return ventana_de_carga(request, cargas, error.messages)
+        # Otro vendió el stock entre el control y la operación.
+        for mensaje in error.messages:
+            form.add_error("cargas", mensaje)
+        return ventana_de_carga(request, cargas, form_confirmar_venta=form)
 
 
 @login_required
@@ -242,10 +257,11 @@ def volver_venta(request):
     """ "Volver" (desde la confirmación o desde cancelar): regresa a la carga."""
     if not tiene_permiso(request.user, "ventas.registrar_venta"):
         return sin_acceso(request)
-    cargas = leer_cargas(request.POST.get("cargas"))
-    if cargas is None:
-        return ventana_de_carga(request, [], aviso=ROTO)
-    return ventana_de_carga(request, cargas)
+    form = CargasForm(request.POST)
+    mostrados = MetodoYComentarioForm(request.POST).valores()
+    if not form.is_valid():
+        return ventana_de_carga(request, [], aviso=ROTO, **mostrados)
+    return ventana_de_carga(request, form.cleaned_data["cargas"], **mostrados)
 
 
 @login_required
@@ -254,16 +270,17 @@ def cancelar_venta(request):
     """ "Cancelar" con productos cargados: pregunta, porque se van a perder."""
     if not tiene_permiso(request.user, "ventas.registrar_venta"):
         return sin_acceso(request)
-    cargas = leer_cargas(request.POST.get("cargas"))
-    if cargas is None:
-        return ventana_de_carga(request, [], aviso=ROTO)
+    form = CargasForm(request.POST)
+    mostrados = MetodoYComentarioForm(request.POST).valores()
+    if not form.is_valid():
+        return ventana_de_carga(request, [], aviso=ROTO, **mostrados)
+    cargas = form.cleaned_data["cargas"]
     return render(
         request,
         PLANTILLA_CANCELAR,
         {
             "cargas": json.dumps([[codigo, str(cantidad)] for codigo, cantidad in cargas]),
-            "metodo_de_pago": request.POST.get("metodo_de_pago", "Efectivo"),
-            "comentario": request.POST.get("comentario", ""),
+            **mostrados,
         },
     )
 
@@ -279,20 +296,22 @@ def cobrar_venta(request):
     """
     if not tiene_permiso(request.user, "ventas.registrar_venta"):
         return sin_acceso(request)
-    firmado = request.POST.get("comprobante", "")
-    try:
-        # El comprobante vence a la hora de mostrarse la confirmación.
-        datos = signing.loads(firmado, salt=FIRMA, max_age=3600)
-    except signing.SignatureExpired:
-        datos = signing.loads(firmado, salt=FIRMA)
+    form = CobroForm(request.POST)
+    if form.has_error("comprobante", "rotas"):
+        return ventana_de_carga(request, [], aviso=ROTO)
+    if form.has_error("comprobante", "vencida"):
+        # La firma es del servidor pero pasó la hora: se vuelve a la carga con
+        # lo cargado y el comentario del comprobante, que el formulario guardó
+        # aparte. El método es efectivo: el comprobante es solo de ese cobro.
+        vencido = form.comprobante_vencido
         return ventana_de_carga(
             request,
-            leer_cargas(datos["cargas"]) or [],
-            aviso="La confirmación venció. Confírmela de nuevo.",
+            leer_cargas(vencido["cargas"]) or [],
+            aviso=form.errors["comprobante"][0],
+            comentario=vencido["comentario"],
         )
-    except signing.BadSignature:
-        return ventana_de_carga(request, [], aviso=ROTO)
 
+    datos = form.cleaned_data["comprobante"]
     cargas = leer_cargas(datos["cargas"]) or []
     metodo_de_pago, comentario = datos["metodo_de_pago"], datos["comentario"]
     clave_cobro = uuid.UUID(datos["clave_cobro"])
@@ -304,10 +323,8 @@ def cobrar_venta(request):
         respuesta["HX-Refresh"] = "true"
         return respuesta
 
-    if not request.POST.get("cobro_efectuado"):
-        return ventana_de_confirmacion(
-            request, cargas, metodo_de_pago, comentario, ["Confirme que el cobro fue efectuado."]
-        )
+    if not form.is_valid():
+        return ventana_de_confirmacion(request, cargas, metodo_de_pago, comentario, form_cobro=form)
 
     items = [
         ItemVenta(
@@ -341,7 +358,8 @@ def cobrar_venta(request):
         )
     except ValidationError as error:
         # La venta cambió: un error general con su código. Los errores de un
-        # producto (por ejemplo, el stock) vienen por su código de producto.
+        # producto (por ejemplo, el stock) vienen por su código de producto y
+        # se informan en lo cargado.
         if not hasattr(error, "error_dict") and [e.code for e in error.error_list] == [
             "venta_cambiada"
         ]:
@@ -350,8 +368,8 @@ def cobrar_venta(request):
                     request, cargas, metodo_de_pago, comentario, aviso=error.messages[0]
                 )
             except ValidationError as cambio:
-                return ventana_de_carga(request, cargas, cambio.messages)
-        return ventana_de_carga(request, cargas, error.messages)
+                return ventana_de_carga(request, cargas, errores=cambio.messages)
+        return ventana_de_carga(request, cargas, errores=error.messages)
     except Exception:
         messages.error(request, "No se pudo registrar la venta. Intente nuevamente.")
     else:

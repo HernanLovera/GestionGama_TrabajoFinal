@@ -1,0 +1,651 @@
+"""
+Pruebas de la cancelación automática de las reservas y del correo de la
+cancelación (paso 10b de ventas) — Gestión Gama.
+
+Pruebas de integración de la revisión de las reservas con los modelos de
+ventas, descuentos, inventario y clientes: cuándo una reserva queda obsoleta,
+las operaciones que la revisan, el anuncio, el correo al cliente y su falla, y
+las operaciones simultáneas. También el correo de la cancelación a mano.
+
+Fuentes: CU-126, CU-81 paso 5, RNF-17 y las decisiones del autor D-494 a D-501
+(con D-312, D-463, D-479 y D-480).
+
+Del código existente no se toma nada nuevo: el nombre de la revisión
+(cancelar_reservas_obsoletas) es el de D-496; las operaciones que la llaman son
+las que ya existen (registrar una venta, cargar lotes, modificar un descuento
+por expiración, fraccionar, aprobar una orden de Mercado Pago y la tarea
+diaria), y las direcciones de la cancelación a mano, las del paso 10a.
+
+Fronteras simuladas (D-501): la reposición automática y el aviso de las
+promociones; los correos quedan guardados en memoria y la falla del correo se
+simula con un envío que falla para esa dirección; la pasarela es la simulada.
+"""
+
+import threading
+from datetime import date, datetime
+from decimal import ROUND_HALF_UP, Decimal
+from smtplib import SMTPException
+from unittest.mock import patch
+
+import pytest
+from django.core import mail
+from django.core.mail.backends.locmem import EmailBackend
+from django.db import connection, transaction
+from django.urls import reverse
+from django.utils import timezone
+from freezegun import freeze_time
+
+from apps.clientes.models import Cliente
+from apps.comun.operaciones import operacion_realizada
+from apps.descuentos.models import DescPorExpiracion, DescPorPlazo
+from apps.descuentos.tasks import revisar_descuentos
+from apps.inventario.models import (
+    Categoria,
+    FormulaCalculo,
+    Marca,
+    Modelo,
+    ProductoEmpaquetado,
+    Tamano,
+)
+from apps.usuarios.models import Usuario
+from apps.ventas.models import HistorialDescuento, ItemReserva, OrdenPago, Reserva, Venta
+from apps.ventas.servicios import cancelar_reservas_obsoletas
+
+from .conftest import vender
+
+CENTAVOS = Decimal("0.01")
+CANCELA = "Cancelación automática de reserva"
+ASUNTO = "Cancelación de reserva RVA-00000001"
+CUERPO_AUTO = (
+    'Hola Carlos:\n\nTu reserva RVA-00000001 fue cancelada porque el descuento "Verano" '
+    "dejó de estar vigente.\n\n-Gama"
+)
+CUERPO_MANUAL = "Hola Carlos:\n\nTe informamos que tu reserva RVA-00000001 fue cancelada.\n\n-Gama"
+AVISO_FALLA = {
+    "usuario": None,
+    "operacion": "Correo no enviado",
+    "detalle": "RVA-00000001: contactar a Carlos Benítez (3758421100) de forma manual",
+    "exito": True,
+    "error": None,
+    "solo_gerente": True,
+}
+
+
+# ---------------------------------------------------------------------------- ayudas
+
+
+def en_hora(anio, mes, dia, hora, minuto=0):
+    return timezone.make_aware(datetime(anio, mes, dia, hora, minuto))
+
+
+def importes(precio, cantidad, porcentaje):
+    sub_total = (precio * cantidad).quantize(CENTAVOS, rounding=ROUND_HALF_UP)
+    monto = (sub_total * porcentaje / 100).quantize(CENTAVOS, rounding=ROUND_HALF_UP)
+    return sub_total, monto, sub_total - monto
+
+
+def guardar_reserva(numero, cliente, renglones):
+    """
+    Guarda en la base la reserva pendiente RVA-<numero> del cliente, con los
+    importes que calcula el alta: cada renglón es (producto, descuento, cantidad,
+    fecha del lote o None).
+    """
+    items = []
+    for producto, descuento, cantidad, lote in renglones:
+        sub_total, monto, total = importes(
+            producto.precio_venta, Decimal(cantidad), descuento.porcentaje_desc
+        )
+        items.append(
+            ItemReserva(
+                producto=producto,
+                descuento=descuento,
+                cantidad=Decimal(cantidad),
+                precio_unit=producto.precio_venta,
+                porcentaje_desc=descuento.porcentaje_desc,
+                sub_total=sub_total,
+                descuento_monto=monto,
+                precio_total=total,
+                nombre_producto=producto.nombre,
+                cod_producto=producto.cod_producto,
+                tipo_producto=producto.tipo_producto,
+                fecha_expiracion_lote=lote,
+            )
+        )
+    subtotal = sum(item.sub_total for item in items)
+    descuento_total = sum(item.descuento_monto for item in items)
+    reserva = Reserva.objects.create(
+        cod_reserva=f"RVA-{numero:08d}",
+        cliente=cliente,
+        subtotal=subtotal,
+        descuento_total=descuento_total,
+        precio_total=subtotal - descuento_total,
+        fecha_hora=en_hora(2026, 11, 10, 9),
+        estado=Reserva.Estado.PENDIENTE,
+    )
+    for item in items:
+        item.reserva = reserva
+        item.save()
+    return reserva
+
+
+def estados():
+    return dict(Reserva.objects.values_list("cod_reserva", "estado"))
+
+
+def cancelaciones(anuncios):
+    return [a for a in anuncios if a["operacion"] == CANCELA]
+
+
+def sin_avisos():
+    """Las operaciones de los descuentos no piden el aviso de la promoción."""
+    return patch("apps.clientes.servicios.notificar_promocion")
+
+
+def en_otra_conexion(funcion):
+    """Ejecuta la función en otro hilo, con su propia conexión a la base."""
+    salida = {}
+
+    def correr():
+        try:
+            salida["resultado"] = funcion()
+        except Exception as error:  # noqa: BLE001
+            salida["error"] = error
+        finally:
+            connection.close()
+
+    hilo = threading.Thread(target=correr)
+    hilo.start()
+    return hilo, salida
+
+
+class EnvioQueFallaPara(EmailBackend):
+    """Guarda los correos en memoria, salvo los dirigidos a FALLAN, que fallan."""
+
+    FALLAN = set()
+
+    def send_messages(self, messages):
+        for mensaje in messages:
+            if set(mensaje.to) & self.FALLAN:
+                raise SMTPException("el servidor de correo no responde")
+        return super().send_messages(messages)
+
+
+# ---------------------------------------------------------------------------- fixtures
+
+
+@pytest.fixture(autouse=True)
+def reposicion():
+    """La reposición automática (módulo de pedidos), simulada."""
+    with patch("apps.inventario.models.iniciar_reposicion_automatica"):
+        yield
+
+
+@pytest.fixture
+def anuncios():
+    recibidos = []
+
+    def oyente(sender, signal, **datos):
+        recibidos.append(datos)
+
+    operacion_realizada.connect(oyente)
+    yield recibidos
+    operacion_realizada.disconnect(oyente)
+
+
+@pytest.fixture
+def correo_que_falla(settings):
+    settings.EMAIL_BACKEND = f"{__name__}.EnvioQueFallaPara"
+    EnvioQueFallaPara.FALLAN = {"carlos.benitez@correo.com"}
+    yield
+    EnvioQueFallaPara.FALLAN = set()
+
+
+@pytest.fixture
+def pasarela(settings):
+    settings.PASARELA_SIMULADA = True
+    settings.MERCADOPAGO_WEBHOOK_SECRET = "secreto-de-prueba"
+    settings.MERCADOPAGO_PLAZO_MINUTOS = 5
+    return settings
+
+
+@pytest.fixture
+def datos_paquete(db):
+    """Datos de un empaquetado: precio de compra 1000, venta 2240,00 (factor 2,24)."""
+    FormulaCalculo.obtener_formula()
+    return {
+        "nombre": "Caja de tornillos 6x40",
+        "cod_producto": "TOR001",
+        "marca": Marca.objects.create(nombre="Bahco"),
+        "modelo": Modelo.objects.create(nombre="B640"),
+        "categoria": Categoria.objects.create(nombre="Fijaciones"),
+        "tamano": Tamano.objects.create(nombre="6x40 mm"),
+        "tipo_medicion": "Unidades",
+        "precio_compra": Decimal("1000.00"),
+        "es_fraccionable": False,
+        "es_expirable": False,
+        "cant_paquete": Decimal("100"),
+        "cant_reposicion": 20,
+        "cant_stock": Decimal("30"),
+        "umbral_minimo": 5,
+    }
+
+
+@pytest.fixture
+def datos(datos_paquete):
+    """
+    Carlos Benítez, el gerente, Verano (TOR001, del 01/11 al 11/11), Vencimiento
+    latex (LAT004, lotes del 12/11, 15/11 y 30/12) y las reservas RVA-00000001
+    (TOR001 2), RVA-00000002 (LAT004 10 del lote del 12/11 y 5 del 15/11) y
+    RVA-00000003 (LAT004 2 del lote del 15/11).
+    """
+
+    class Datos:
+        pass
+
+    d = Datos()
+    d.carlos = Cliente.crear(
+        "Carlos", "Benítez", "28456789", "carlos.benitez@correo.com", "3758421100"
+    )
+    d.gerente = Usuario.objects.create(email="gerente@gama.com", rol="gerente", is_active=True)
+    d.cajero = Usuario.objects.create(email="cajero1@gama.com", rol="empleado", is_active=True)
+    d.tornillos = ProductoEmpaquetado.crear(**datos_paquete)
+    d.latex = ProductoEmpaquetado.crear(
+        **dict(
+            datos_paquete,
+            nombre="Latex interior 4 L",
+            cod_producto="LAT004",
+            es_expirable=True,
+            cant_stock=Decimal("60"),
+        )
+    )
+    with sin_avisos():
+        d.verano = DescPorPlazo.crear([d.tornillos], "Verano", 20, 1, 11, 11, 11)
+        d.vencimiento = DescPorExpiracion.crear("Vencimiento latex", 25, 10, d.latex)
+        d.vencimiento.asociar_lotes(
+            [
+                (Decimal("10"), date(2026, 11, 12)),
+                (Decimal("20"), date(2026, 11, 15)),
+                (Decimal("30"), date(2026, 12, 30)),
+            ],
+            fecha=date(2026, 11, 10),
+        )
+    d.primera = guardar_reserva(1, d.carlos, [(d.tornillos, d.verano, "2", None)])
+    d.segunda = guardar_reserva(
+        2,
+        d.carlos,
+        [
+            (d.latex, d.vencimiento, "10", date(2026, 11, 12)),
+            (d.latex, d.vencimiento, "5", date(2026, 11, 15)),
+        ],
+    )
+    d.tercera = guardar_reserva(3, d.carlos, [(d.latex, d.vencimiento, "2", date(2026, 11, 15))])
+    return d
+
+
+PENDIENTES = {
+    "RVA-00000001": "Pendiente",
+    "RVA-00000002": "Pendiente",
+    "RVA-00000003": "Pendiente",
+}
+
+
+# ############################################################################
+# 20. CANCELACIÓN AUTOMÁTICA DE LAS RESERVAS — CU-126, D-495 a D-498
+# ############################################################################
+
+
+@pytest.mark.django_db
+class TestCancelacionAutomatica:
+    def test_una_reserva_vigente_no_se_cancela(
+        self, datos, anuncios, django_capture_on_commit_callbacks
+    ):
+        """[CP-948]"""
+        with django_capture_on_commit_callbacks(execute=True):
+            assert cancelar_reservas_obsoletas(date(2026, 11, 10)) == []
+        assert estados() == PENDIENTES
+
+        with django_capture_on_commit_callbacks(execute=True), sin_avisos():
+            datos.vencimiento.asociar_lotes(
+                [
+                    (Decimal("8"), date(2026, 11, 12)),
+                    (Decimal("20"), date(2026, 11, 15)),
+                    (Decimal("32"), date(2026, 12, 30)),
+                ],
+                fecha=date(2026, 11, 10),
+            )
+            assert cancelar_reservas_obsoletas(date(2026, 11, 10)) == []
+
+        assert estados() == PENDIENTES
+        assert cancelaciones(anuncios) == []
+        assert mail.outbox == []
+
+    def test_termina_el_periodo_de_un_plazo(
+        self, datos, anuncios, django_capture_on_commit_callbacks
+    ):
+        """[CP-949]"""
+        items = list(datos.primera.items.values())
+
+        with django_capture_on_commit_callbacks(execute=True):
+            canceladas = cancelar_reservas_obsoletas(date(2026, 11, 12))
+
+        assert [reserva.cod_reserva for reserva in canceladas] == ["RVA-00000001"]
+        assert estados() == dict(PENDIENTES, **{"RVA-00000001": "Anulada"})
+        primera = Reserva.objects.get(pk=datos.primera.pk)
+        assert (primera.subtotal, primera.descuento_total, primera.precio_total) == (
+            Decimal("4480.00"),
+            Decimal("896.00"),
+            Decimal("3584.00"),
+        )
+        assert list(primera.items.values()) == items
+        assert cancelaciones(anuncios) == [
+            {
+                "usuario": None,
+                "operacion": CANCELA,
+                "detalle": 'RVA-00000001 (el descuento "Verano" dejó de estar vigente)',
+                "exito": True,
+                "error": None,
+            }
+        ]
+
+    def test_un_lote_se_termina_con_una_venta(
+        self, datos, anuncios, django_capture_on_commit_callbacks
+    ):
+        """[CP-950]"""
+        with freeze_time(en_hora(2026, 11, 10, 10)):
+            with patch.object(
+                HistorialDescuento, "registrar_entrada_desc", side_effect=RuntimeError("falla")
+            ):
+                with pytest.raises(RuntimeError):
+                    vender(datos.cajero, [("LAT004", Decimal("10"))], en_hora(2026, 11, 10, 10))
+            assert estados() == PENDIENTES
+
+            with django_capture_on_commit_callbacks(execute=True):
+                vender(datos.cajero, [("LAT004", Decimal("10"))], en_hora(2026, 11, 10, 10))
+
+        assert estados() == dict(PENDIENTES, **{"RVA-00000002": "Anulada"})
+        assert [a["detalle"] for a in cancelaciones(anuncios)] == [
+            'RVA-00000002 (el descuento "Vencimiento latex" dejó de estar vigente)'
+        ]
+
+    def test_un_lote_queda_fuera_de_la_anticipacion(
+        self, datos, django_capture_on_commit_callbacks
+    ):
+        """[CP-951]"""
+        with django_capture_on_commit_callbacks(execute=True), sin_avisos():
+            datos.vencimiento.modificar("Vencimiento latex", 25, 3, fecha=date(2026, 11, 10))
+
+        assert estados() == {
+            "RVA-00000001": "Pendiente",
+            "RVA-00000002": "Anulada",
+            "RVA-00000003": "Anulada",
+        }
+
+    def test_otras_operaciones_que_quitan_un_lote(
+        self, datos, datos_paquete, django_capture_on_commit_callbacks
+    ):
+        """[CP-952]"""
+        with django_capture_on_commit_callbacks(execute=True), sin_avisos():
+            datos.vencimiento.asociar_lotes(
+                [(Decimal("20"), date(2026, 11, 15)), (Decimal("40"), date(2026, 12, 30))],
+                fecha=date(2026, 11, 10),
+            )
+        assert estados()["RVA-00000002"] == "Anulada"
+
+        bolsa = ProductoEmpaquetado.crear(
+            **dict(
+                datos_paquete,
+                nombre="Bolsa de cemento 25 kg",
+                cod_producto="CEM001",
+                tipo_medicion="Peso",
+                cant_paquete=Decimal("25"),
+                es_expirable=True,
+                es_fraccionable=True,
+                cod_fraccionable="CEM001F",
+                cant_stock=Decimal("2"),
+            )
+        )
+        with sin_avisos():
+            vto_cemento = DescPorExpiracion.crear("Vto cemento", 10, 10, bolsa)
+            vto_cemento.asociar_lotes(
+                [(Decimal("2"), date(2026, 11, 13))], fecha=date(2026, 11, 10)
+            )
+        guardar_reserva(4, datos.carlos, [(bolsa, vto_cemento, "1", date(2026, 11, 13))])
+
+        with freeze_time(en_hora(2026, 11, 10, 10)):
+            with django_capture_on_commit_callbacks(execute=True):
+                ProductoEmpaquetado.objects.get(pk=bolsa.pk).fraccionar(1)
+            assert estados()["RVA-00000004"] == "Pendiente"
+
+            with django_capture_on_commit_callbacks(execute=True):
+                ProductoEmpaquetado.objects.get(pk=bolsa.pk).fraccionar(1)
+        assert estados()["RVA-00000004"] == "Anulada"
+
+    def test_un_lote_apartado_por_una_orden_de_mercado_pago(
+        self, datos, pasarela, django_capture_on_commit_callbacks
+    ):
+        """[CP-953]"""
+        with freeze_time(en_hora(2026, 11, 10, 10)):
+            with django_capture_on_commit_callbacks(execute=True):
+                orden = OrdenPago.crear(datos.cajero, [("LAT004", Decimal("10"))], "")
+                cancelar_reservas_obsoletas(date(2026, 11, 10))
+            assert estados() == PENDIENTES
+
+            with django_capture_on_commit_callbacks(execute=True):
+                orden.terminar(OrdenPago.Estado.CANCELADA)
+            assert estados() == PENDIENTES
+
+            with django_capture_on_commit_callbacks(execute=True):
+                otra = OrdenPago.crear(datos.cajero, [("LAT004", Decimal("10"))], "")
+                otra.aprobar()
+        assert estados() == dict(PENDIENTES, **{"RVA-00000002": "Anulada"})
+
+    def test_la_tarea_diaria(self, datos, django_capture_on_commit_callbacks):
+        """[CP-954] pasos 1 y 2"""
+        with django_capture_on_commit_callbacks(execute=True), sin_avisos():
+            revisar_descuentos(fecha=date(2026, 11, 12))
+        assert estados() == dict(PENDIENTES, **{"RVA-00000001": "Anulada"})
+
+        with django_capture_on_commit_callbacks(execute=True), sin_avisos():
+            revisar_descuentos(fecha=date(2026, 11, 13))
+        assert estados() == {
+            "RVA-00000001": "Anulada",
+            "RVA-00000002": "Anulada",
+            "RVA-00000003": "Pendiente",
+        }
+
+    def test_la_tarea_diaria_y_una_orden_pendiente(
+        self, datos, pasarela, django_capture_on_commit_callbacks
+    ):
+        """[CP-954] paso 3"""
+        with freeze_time(en_hora(2026, 11, 10, 23, 58)):
+            OrdenPago.crear(datos.cajero, [("LAT004", Decimal("10"))], "")
+
+        with freeze_time(en_hora(2026, 11, 11, 0, 0)):
+            with django_capture_on_commit_callbacks(execute=True), sin_avisos():
+                revisar_descuentos(fecha=date(2026, 11, 11))
+
+        assert OrdenPago.objects.get().estado == OrdenPago.Estado.PENDIENTE
+        assert estados()["RVA-00000002"] == "Pendiente"
+
+    def test_la_venta_de_un_fraccionado_que_termina_un_lote(
+        self, datos, datos_paquete, django_capture_on_commit_callbacks
+    ):
+        """[CP-963]"""
+        bolsa = ProductoEmpaquetado.crear(
+            **dict(
+                datos_paquete,
+                nombre="Bolsa de cemento 25 kg",
+                cod_producto="CEM001",
+                tipo_medicion="Peso",
+                cant_paquete=Decimal("25"),
+                es_expirable=True,
+                es_fraccionable=True,
+                cod_fraccionable="CEM001F",
+                cant_stock=Decimal("0"),
+            )
+        )
+        suelto = bolsa.producto_fraccionado
+        type(suelto).objects.filter(pk=suelto.pk).update(cant_stock=Decimal("100"))
+        suelto.refresh_from_db()
+        with sin_avisos():
+            vto_suelto = DescPorExpiracion.crear("Vto cemento suelto", 40, 5, suelto)
+            vto_suelto.asociar_lotes(
+                [(Decimal("37.5"), date(2026, 11, 12)), (Decimal("62.5"), date(2026, 12, 30))],
+                fecha=date(2026, 11, 10),
+            )
+        guardar_reserva(5, datos.carlos, [(suelto, vto_suelto, "20.5", date(2026, 11, 12))])
+
+        with freeze_time(en_hora(2026, 11, 10, 10)):
+            with django_capture_on_commit_callbacks(execute=True):
+                vender(datos.cajero, [("CEM001F", Decimal("30"))], en_hora(2026, 11, 10, 10))
+            assert estados()["RVA-00000005"] == "Pendiente"
+
+            with django_capture_on_commit_callbacks(execute=True):
+                vender(datos.cajero, [("CEM001F", Decimal("7.5"))], en_hora(2026, 11, 10, 10, 5))
+        assert estados()["RVA-00000005"] == "Anulada"
+
+    def test_los_lotes_vencidos_que_quita_una_venta(
+        self, datos, django_capture_on_commit_callbacks
+    ):
+        """[CP-964]"""
+        with freeze_time(en_hora(2026, 11, 13, 10)):
+            with django_capture_on_commit_callbacks(execute=True):
+                Venta.armar([("LAT004", Decimal("1"))], fecha=date(2026, 11, 13))
+
+        assert estados() == {
+            "RVA-00000001": "Anulada",
+            "RVA-00000002": "Anulada",
+            "RVA-00000003": "Pendiente",
+        }
+
+    def test_revisar_dos_veces_no_repite_la_cancelacion(
+        self, datos, anuncios, django_capture_on_commit_callbacks
+    ):
+        """[CP-955]"""
+        with django_capture_on_commit_callbacks(execute=True):
+            cancelar_reservas_obsoletas(date(2026, 11, 12))
+        with django_capture_on_commit_callbacks(execute=True):
+            assert cancelar_reservas_obsoletas(date(2026, 11, 12)) == []
+
+        assert len(cancelaciones(anuncios)) == 1
+        assert len(mail.outbox) == 1
+
+    @pytest.mark.parametrize("estado", ["Anulada", "Confirmada"])
+    def test_una_reserva_anulada_o_confirmada(
+        self, datos, anuncios, django_capture_on_commit_callbacks, estado
+    ):
+        """[CP-960] pasos 1 y 2"""
+        Reserva.objects.filter(pk=datos.primera.pk).update(estado=estado)
+
+        with django_capture_on_commit_callbacks(execute=True):
+            assert cancelar_reservas_obsoletas(date(2026, 11, 12)) == []
+
+        assert estados()["RVA-00000001"] == estado
+        assert cancelaciones(anuncios) == []
+        assert mail.outbox == []
+
+
+@pytest.mark.django_db(transaction=True)
+class TestCancelacionSimultanea:
+    def test_la_revision_espera_a_una_cancelacion_en_curso(self, datos, anuncios):
+        """[CP-960] paso 3"""
+        with transaction.atomic():
+            Reserva.objects.get(pk=datos.primera.pk).cancelar()
+            hilo, salida = en_otra_conexion(lambda: cancelar_reservas_obsoletas(date(2026, 11, 12)))
+            hilo.join(timeout=2)
+            esperaba = hilo.is_alive()
+        hilo.join(timeout=30)
+
+        assert esperaba
+        assert salida.get("resultado") == []
+        assert estados()["RVA-00000001"] == "Anulada"
+        assert cancelaciones(anuncios) == []
+        assert mail.outbox == []
+
+
+# ############################################################################
+# 21. EL CORREO DE LA CANCELACIÓN — CU-126 paso 3 y excepción 3, D-499, D-500
+# ############################################################################
+
+
+@pytest.mark.django_db
+class TestCorreoDeLaCancelacion:
+    def test_el_correo_de_la_cancelacion_automatica(
+        self, datos, django_capture_on_commit_callbacks
+    ):
+        """[CP-956]"""
+        with django_capture_on_commit_callbacks(execute=False) as pendientes:
+            cancelar_reservas_obsoletas(date(2026, 11, 12))
+            assert mail.outbox == []
+        for pendiente in pendientes:
+            pendiente()
+
+        [correo] = mail.outbox
+        assert correo.to == ["carlos.benitez@correo.com"]
+        assert correo.subject == ASUNTO
+        assert correo.body.strip() == CUERPO_AUTO
+        assert not any("razon" in campo.name for campo in Reserva._meta.get_fields())
+
+    def test_si_la_operacion_se_deshace_no_hay_correo(
+        self, datos, django_capture_on_commit_callbacks
+    ):
+        """[CP-956] paso 2"""
+        with django_capture_on_commit_callbacks(execute=True):
+            with pytest.raises(RuntimeError), transaction.atomic():
+                cancelar_reservas_obsoletas(date(2026, 11, 12))
+                raise RuntimeError("la operación se deshace")
+
+        assert estados() == PENDIENTES
+        assert mail.outbox == []
+
+    def test_falla_del_correo_de_la_cancelacion_automatica(
+        self, datos, anuncios, correo_que_falla, django_capture_on_commit_callbacks
+    ):
+        """[CP-957]"""
+        with django_capture_on_commit_callbacks(execute=True):
+            cancelar_reservas_obsoletas(date(2026, 11, 12))
+
+        assert estados()["RVA-00000001"] == "Anulada"
+        assert len(cancelaciones(anuncios)) == 1
+        assert [a for a in anuncios if a["operacion"] == "Correo no enviado"] == [AVISO_FALLA]
+
+
+# ############################################################################
+# 14 (PANTALLAS). EL CORREO DE LA CANCELACIÓN DE UNA RESERVA — CU-81 paso 5, D-499
+# ############################################################################
+
+
+@pytest.mark.django_db
+class TestCorreoDeLaCancelacionAMano:
+    def cancelar(self, navegador, reserva):
+        return navegador.post(
+            reverse("ventas:aplicar_cancelacion_reserva", args=[reserva.pk]),
+            HTTP_HX_REQUEST="true",
+        )
+
+    def test_cancelar_una_reserva_envia_el_correo(
+        self, navegador, datos, django_capture_on_commit_callbacks
+    ):
+        """[CP-958]"""
+        with django_capture_on_commit_callbacks(execute=True):
+            respuesta = self.cancelar(navegador, datos.primera)
+
+        assert respuesta.headers.get("HX-Refresh") == "true"
+        assert estados()["RVA-00000001"] == "Anulada"
+        [correo] = mail.outbox
+        assert correo.to == ["carlos.benitez@correo.com"]
+        assert correo.subject == ASUNTO
+        assert correo.body.strip() == CUERPO_MANUAL
+
+    def test_falla_del_correo_de_la_cancelacion_a_mano(
+        self, navegador, datos, anuncios, correo_que_falla, django_capture_on_commit_callbacks
+    ):
+        """[CP-959]"""
+        with django_capture_on_commit_callbacks(execute=True):
+            respuesta = self.cancelar(navegador, datos.primera)
+
+        assert respuesta.headers.get("HX-Refresh") == "true"
+        assert estados()["RVA-00000001"] == "Anulada"
+        assert [a for a in anuncios if a["operacion"] == "Correo no enviado"] == [AVISO_FALLA]
+        recargada = navegador.get(reverse("ventas:ventas"), {"pestana": "reservas"})
+        assert "reserva rva-00000001 cancelada con éxito." in recargada.content.decode().lower()

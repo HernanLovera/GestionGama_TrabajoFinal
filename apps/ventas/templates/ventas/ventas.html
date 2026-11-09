@@ -5,8 +5,8 @@
   PANTALLA DE VENTAS - Gestion Gama
   ----------------------------------------------------------------------------
   Dos pestanias: "Ventas", con la lista de las ventas registradas, sus filtros
-  y la busqueda por codigo, y "Reservas", que todavia solo avisa que no esta
-  disponible.
+  y la busqueda por codigo, y "Reservas", con la lista de las reservas de los
+  clientes, sus filtros (estado y cliente) y la busqueda por codigo.
 
   La barra superior, los filtros, la tabla con sus filas desplegables y las
   pestanias son los de todas las pantallas (pantallas.css, que carga
@@ -43,7 +43,15 @@
                 <circle cx="20" cy="21" r="1"></circle>
                 <path d="M1 1h4l2.68 13.39a2 2 0 002 1.61h9.72a2 2 0 002-1.61L23 6H6"></path>
             </svg>
+            {% if pestana == "reservas" %}
+            <h1>Reservas</h1>
+            {# Se actualiza con la lista, como el de las ventas. #}
+            <span class="contador" id="contador-reservas">
+                {{ total_resultados }} reserva{% if total_resultados != 1 %}s{% endif %}
+            </span>
+            {% else %}
             <h1>Ventas</h1>
+            {% endif %}
             {% if pestana == "ventas" %}
             {% comment %}
               El contador se actualiza junto con la lista: al estar fuera del
@@ -103,11 +111,108 @@
 
 {% if pestana == "reservas" %}
 
+{% comment %}
+  ---------- Filtros y busqueda de las reservas ----------
+
+  Como los de las ventas: HTMX envia el formulario al cambiar un control o al
+  escribir en la busqueda y reemplaza solo la lista. Lo elegido se vuelve a
+  marcar con lo que valido el servidor (filtros). La pestania viaja oculta
+  para que el servidor responda con la lista de reservas.
+{% endcomment %}
+<form method="get"
+      id="form-filtros-reservas"
+      action="{% url 'ventas:ventas' %}"
+      hx-get="{% url 'ventas:ventas' %}"
+      hx-target="#tabla-reservas"
+      hx-swap="outerHTML"
+      hx-push-url="true"
+      hx-trigger="change, submit, keyup changed delay:400ms from:#f-buscar-reserva"
+      data-sin-carga>
+<input type="hidden" name="pestana" value="reservas">
+
 <div class="panel">
-    <div class="estado-vacio">
-        <p>La consulta de reservas todavía no está disponible.</p>
+    <div class="panel-cuerpo">
+        <div class="filtros-layout">
+
+            <div class="filtros-izquierda">
+                <div class="filtro-tipo" role="radiogroup" aria-label="Estado de la reserva">
+                    {% for valor, etiqueta in form_filtro_reservas.fields.estado.choices %}
+                    <label class="opcion-tipo">
+                        <input type="radio" name="estado" value="{{ valor }}"
+                               {% if filtros.estado|default:"" == valor %}checked{% endif %}>
+                        <span class="marca" aria-hidden="true"></span>
+                        <span class="texto">{{ etiqueta }}</span>
+                    </label>
+                    {% endfor %}
+                </div>
+
+                <div class="fila-busqueda">
+                    <div class="campo-filtro campo-buscar">
+                        <label for="f-buscar-reserva">Buscar</label>
+                        <div class="buscar-envoltorio">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                                 stroke-width="2" aria-hidden="true">
+                                <circle cx="11" cy="11" r="8"></circle>
+                                <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+                            </svg>
+                            <input type="search" id="f-buscar-reserva" name="q"
+                                   value="{{ filtros.q|default:'' }}"
+                                   placeholder="Código de reserva...">
+                        </div>
+                    </div>
+                    <button type="button" class="btn-limpiar"
+                            onclick="limpiarFiltrosReservas()">Limpiar filtros</button>
+                </div>
+            </div>
+
+            <div class="filtros-derecha">
+                <div class="campo-filtro">
+                    <label for="f-cliente">Cliente</label>
+                    {% comment %}
+                      Todos los clientes, tambien los dados de baja, como
+                      "Apellido, Nombre". El valor es la clave del cliente y no
+                      su nombre: dos clientes pueden llamarse igual.
+                    {% endcomment %}
+                    <select id="f-cliente" name="cliente">
+                        <option value="">{{ form_filtro_reservas.fields.cliente.empty_label }}</option>
+                        {% for cliente in form_filtro_reservas.fields.cliente.queryset %}
+                        <option value="{{ cliente.pk }}"
+                                {% if filtros.cliente == cliente %}selected{% endif %}>{{ cliente }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+            </div>
+
+        </div>
     </div>
 </div>
+</form>
+
+{% comment %}
+  Mensajes de las operaciones que terminan recargando la pantalla (por ejemplo,
+  la cancelacion de una reserva), como en la pestaña de ventas.
+{% endcomment %}
+{% for mensaje in messages %}
+<div class="{% if mensaje.level_tag == 'success' %}modal-exito{% else %}modal-error{% endif %}"
+     role="{% if mensaje.level_tag == 'success' %}status{% else %}alert{% endif %}">
+    <p>{{ mensaje }}</p>
+</div>
+{% endfor %}
+
+{# ---------- Lista de reservas ---------- #}
+{% include "ventas/partials/_tabla_reservas.html" %}
+
+<script>
+    /** Vacia todos los filtros de las reservas y pide la lista completa, sin recargar la pagina. */
+    function limpiarFiltrosReservas() {
+        const formulario = document.getElementById("form-filtros-reservas");
+        if (!formulario) return;
+        formulario.querySelector('input[name="estado"][value=""]').checked = true;
+        formulario.querySelector("#f-buscar-reserva").value = "";
+        formulario.querySelector("#f-cliente").value = "";
+        htmx.trigger(formulario, "submit");
+    }
+</script>
 
 {% else %}
 
@@ -259,10 +364,11 @@
     {% comment %}
       Delegacion de eventos para el despliegue de filas: se escucha en el
       documento y no en cada fila porque HTMX reemplaza la lista entera al
-      filtrar. Un clic en el boton de los productos no despliega la fila.
+      filtrar. Un clic en un boton de la fila (los productos o anular) no
+      despliega la fila.
     {% endcomment %}
     document.addEventListener("click", function (evento) {
-        if (evento.target.closest(".btn-lista-productos")) return;
+        if (evento.target.closest("button")) return;
 
         const fila = evento.target.closest(".fila-venta");
         if (!fila) return;

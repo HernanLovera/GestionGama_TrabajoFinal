@@ -13,6 +13,13 @@
   EL COMPROBANTE FIRMADO
   Lo que se registra viaja firmado por el servidor, con su clave de cobro: si
   la confirmacion llega dos veces, la venta se registra una sola vez.
+
+  MERCADO PAGO
+  Con Mercado Pago la orden ya se creo y su stock esta apartado: en lugar de la
+  casilla aparece el QR que paga el cliente. La ventana consulta el estado de
+  la orden cada 3 segundos; mientras sigue pendiente, el servidor no responde
+  nada y la ventana queda igual. Con la pasarela simulada, el QR es un recuadro
+  con el total y dos botones simulan el resultado del pago.
 {% endcomment %}
 
 <div class="modal-fondo">
@@ -27,9 +34,6 @@
             {% if aviso %}
             <div class="modal-error" role="alert"><p>{{ aviso }}</p></div>
             {% endif %}
-            {% for error in errores %}
-            <div class="modal-error" role="alert"><p>{{ error }}</p></div>
-            {% endfor %}
 
             <div class="confirmar-items">
                 <table class="tabla tabla-venta-items">
@@ -76,6 +80,50 @@
             <p class="modal-detalle">Comentario: {{ comentario }}</p>
             {% endif %}
 
+            {% if orden %}
+            {# La consulta del estado: cada 3 segundos, con la clave de la orden, sin la pantalla de carga. #}
+            <div class="cobro-qr" data-sin-carga
+                 hx-post="{% url 'ventas:estado_cobro' %}"
+                 hx-trigger="every 3s"
+                 hx-vals='{"orden": "{{ orden.clave_cobro }}"}'
+                 hx-target="#modal-contenedor" hx-swap="innerHTML">
+                <div class="qr-simulado">
+                    <span class="qr-simulado-titulo">QR simulado</span>
+                    <span class="qr-simulado-total">$ {{ orden.precio_total|floatformat:"2g" }}</span>
+                </div>
+                <p class="cobro-vence">Vence a las {{ orden.fecha_hora_vencimiento|time:"H:i" }}</p>
+                <p class="cobro-esperando">Esperando el pago…</p>
+            </div>
+
+            <div class="modal-acciones">
+                {% if simulada %}
+                <button type="button" class="btn btn-primario"
+                        hx-post="{% url 'ventas:simular_pago' %}"
+                        hx-vals='{"orden": "{{ orden.clave_cobro }}", "resultado": "aprobado"}'
+                        hx-target="#modal-contenedor" hx-swap="innerHTML"
+                        hx-disabled-elt="this"
+                        data-sin-carga>
+                    Simular pago aprobado
+                </button>
+                <button type="button" class="btn btn-secundario"
+                        hx-post="{% url 'ventas:simular_pago' %}"
+                        hx-vals='{"orden": "{{ orden.clave_cobro }}", "resultado": "rechazado"}'
+                        hx-target="#modal-contenedor" hx-swap="innerHTML"
+                        hx-disabled-elt="this"
+                        data-sin-carga>
+                    Simular pago rechazado
+                </button>
+                {% endif %}
+                <button type="button" class="btn btn-secundario"
+                        hx-post="{% url 'ventas:cancelar_cobro' %}"
+                        hx-vals='{"orden": "{{ orden.clave_cobro }}"}'
+                        hx-target="#modal-contenedor" hx-swap="innerHTML"
+                        hx-disabled-elt="this"
+                        data-sin-carga>
+                    Cancelar el cobro
+                </button>
+            </div>
+            {% else %}
             <form id="form-cobro" data-sin-carga>
                 {% csrf_token %}
                 <input type="hidden" name="comprobante" value="{{ comprobante }}">
@@ -89,6 +137,9 @@
                                onchange="document.getElementById('confirmar-cobro').disabled = !this.checked">
                         El cobro fue efectuado
                     </label>
+                    {% for error in form_cobro.cobro_efectuado.errors %}
+                    <div class="modal-error" role="alert"><p>{{ error }}</p></div>
+                    {% endfor %}
                 </div>
 
                 <div class="modal-acciones">
@@ -110,6 +161,7 @@
                     </button>
                 </div>
             </form>
+            {% endif %}
 
         </div>
     </div>

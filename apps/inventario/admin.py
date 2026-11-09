@@ -152,6 +152,33 @@ class ProductoEmpaquetadoAdmin(BajaLogicaAdmin):
             "cant_stock",
         )
 
+    def has_change_permission(self, request, obj=None):
+        """Un producto dado de baja solo se consulta."""
+        if obj is not None and obj.baja:
+            return False
+        return super().has_change_permission(request, obj)
+
+    def save_model(self, request, obj, form, change):
+        """
+        El alta guarda como siempre. La modificación usa las operaciones del
+        modelo, como la pantalla: guardan el stock de la base y rechazan un
+        producto dado de baja mientras tanto.
+        """
+        if not change:
+            super().save_model(request, obj, form, change)
+            return
+        datos = form.cleaned_data
+        obj.modificar(
+            nombre=datos["nombre"],
+            marca=datos["marca"],
+            modelo=datos["modelo"],
+            categoria=datos["categoria"],
+            tamano=datos["tamano"],
+            precio_compra=datos["precio_compra"],
+            cant_reposicion=datos["cant_reposicion"],
+        )
+        obj.modificar_umbral(datos["umbral_minimo"])
+
     fieldsets = (
         (
             "Identificación",
@@ -253,6 +280,22 @@ class ProductoFraccionadoAdmin(admin.ModelAdmin):
         if obj is None:
             return self.readonly_fields
         return (*self.readonly_fields, "cod_producto", "producto_origen")
+
+    def has_change_permission(self, request, obj=None):
+        """Un producto dado de baja solo se consulta."""
+        if obj is not None and obj.baja:
+            return False
+        return super().has_change_permission(request, obj)
+
+    def save_model(self, request, obj, form, change):
+        """
+        El alta guarda como siempre. La modificación usa la operación del
+        modelo, como la pantalla.
+        """
+        if not change:
+            super().save_model(request, obj, form, change)
+            return
+        obj.modificar(form.cleaned_data["nombre"])
 
     # El paquete de origen se muestra como cuadro de búsqueda en vez de un
     # desplegable: con cientos de productos en el inventario, una lista con

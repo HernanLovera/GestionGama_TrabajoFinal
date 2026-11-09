@@ -7,11 +7,12 @@ cada producto), registrarla (la venta, sus items, el stock, los lotes, la
 ganancia o la pérdida y la reposición), la comparación con lo mostrado al
 confirmar, los lotes vencidos y dos registros simultáneos. Paso 3: el historial
 de descuentos que se registra con la venta. Paso 4: anular la venta. Paso 7:
-la clave de cobro.
+la clave de cobro. Paso 9: si el plazo de anulación sigue vigente.
 
 Fuentes: CU-76, CU-77, CU-100, CO-84 a CO-88, RF-12, RF-13, RNF-04, RNF-05 y
 las decisiones del autor D-41, D-295, D-298, D-300 a D-308, D-310, D-313,
-D-315, D-318, D-319, D-324, D-325, D-330 a D-339, D-343 a D-347 y D-359.
+D-315, D-318, D-319, D-324, D-325, D-330 a D-339, D-343 a D-347, D-359 y
+D-398.
 
 Las fechas y las horas se pasan como dato. Los errores se verifican por el dato
 en el que se informan (el código del producto, "productos", "metodo_de_pago" o
@@ -935,7 +936,8 @@ class TestHistorialDeDescuentos:
 
 
 # ############################################################################
-# 12. ANULAR LA VENTA — CU-77, CO-87, CO-88, RF-13, D-304 a D-307, D-346, D-347
+# 12. ANULAR LA VENTA — CU-77, CO-87, CO-88, RF-13, D-304 a D-307, D-346, D-347,
+#     D-398
 # ############################################################################
 
 MANANA = date(2026, 10, 28)
@@ -1160,6 +1162,37 @@ class TestAnularLaVenta:
         assert en_memoria == importes(venta)
         if rechazada in ("razon", "notas", "plazo"):
             assert en_memoria == ("Exitosa", None, None, d("158.40"), d("0.00"))
+
+    def test_si_el_plazo_sigue_vigente(self, vender):
+        """[CP-775] pasos 1 y 4"""
+        venta = vender()
+        dias = (HOY, date(2026, 12, 1), date(2026, 12, 2))
+
+        respuestas = [venta.plazo_anulacion_vigente(dia) for dia in dias]
+
+        assert respuestas == [True, True, False]
+        assert all(isinstance(respuesta, bool) for respuesta in respuestas)
+        assert importes(venta) == ("Exitosa", None, None, d("158.40"), d("0.00"))
+
+        venta.anular("Devolución", None, fecha=HOY)
+
+        assert [venta.plazo_anulacion_vigente(dia) for dia in (HOY, date(2026, 12, 2))] == [
+            True,
+            False,
+        ]
+        assert importes(venta) == ("Anulada", "Devolución", None, d("0.00"), d("0.00"))
+
+    @freeze_time("2026-10-27 13:30:00")  # 10:30 en la hora local
+    def test_sin_indicar_el_dia_es_hoy(self, vender):
+        """[CP-775] paso 2"""
+        assert vender().plazo_anulacion_vigente() is True
+
+    def test_el_plazo_vigente_se_cuenta_desde_la_fecha_local(self, vender):
+        """[CP-775] paso 3"""
+        venta = vender(fecha_hora=momento(27, 23, 30))
+
+        assert venta.plazo_anulacion_vigente(date(2026, 12, 1)) is True
+        assert venta.plazo_anulacion_vigente(date(2026, 12, 2)) is False
 
 
 # ############################################################################

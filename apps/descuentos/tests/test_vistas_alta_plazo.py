@@ -32,6 +32,7 @@ Puntos de contacto simulados (D-43: solo en las fronteras):
   - base de datos: para simular una falla inesperada, el guardado lanza DatabaseError.
 """
 
+import html
 import re
 from decimal import Decimal
 from unittest.mock import patch
@@ -218,6 +219,7 @@ class TestProductosDelAltaPlazo:
             ("tor00", {"tor001", "tor002"}),  # por código, contiene el texto
             ("cemento", {"cem001", "cem001f"}),  # los dos tipos de producto
             ("", set()),  # sin texto no sugiere nada
+            ("  tornillos  ", {"tor001", "tor002"}),  # sin los espacios de los extremos
         ],
     )
     def test_buscar_productos(
@@ -454,3 +456,101 @@ class TestAltaPlazo:
         contenido = pagina(cliente.get(reverse(URL_DESCUENTOS)))
         assert "no se pudo" in contenido
         assert contenido.index("no se pudo") < contenido.index('id="tabla-descuentos"')
+
+
+# ############################################################################
+# 21. DATOS ENVIADOS CONTROLADOS CON FORMULARIOS — D-413, D-415, D-416
+# ############################################################################
+
+
+def ocultos(respuesta):
+    """
+    Los datos que la confirmación reenvía ocultos hasta "Confirmar", leídos del
+    HTML, como {nombre: [valores]} (sin el token de seguridad).
+    """
+    encontrados = {}
+    for nombre, valor in re.findall(
+        r'<input type="hidden" name="([^"]+)" value="([^"]*)">', respuesta.content.decode()
+    ):
+        if nombre != "csrfmiddlewaretoken":
+            encontrados.setdefault(nombre, []).append(html.unescape(valor))
+    return encontrados
+
+
+class TestDatosControladosAltaPlazo:
+    def test_cancelar_con_los_datos_validados(self, cliente, paquete, otro_paquete, anuncios):
+        """[CP-810] paso 1"""
+        enviados = formulario([otro_paquete, paquete, otro_paquete], fecha_inicio="1/1")
+
+        respuesta = enviar(cliente, URL_CANCELAR, enviados)
+
+        form = respuesta.context["form"]
+        assert not form.errors
+        assert form["nombre_desc"].value() == "Verano"
+        assert str(form["porcentaje_desc"].value()) == "20"
+        assert form["fecha_inicio"].value() == "01/01"
+        assert form["fecha_finalizacion"].value() == "31/03"
+        assert lista(respuesta) == [otro_paquete.pk, paquete.pk]
+        assert "está seguro" not in pagina(respuesta)
+        assert not DescPorPlazo.objects.exists()
+        assert anuncios == []
+
+    @pytest.mark.parametrize(
+        "cambios, campo",
+        [
+            ({"porcentaje_desc": "abc"}, "porcentaje_desc"),
+            ({"fecha_finalizacion": "31/13"}, "fecha_finalizacion"),
+            ({}, "productos"),
+        ],
+        ids=["porcentaje", "fecha", "producto_inexistente"],
+    )
+    def test_cancelar_con_datos_alterados(self, cliente, paquete, anuncios, cambios, campo):
+        """[CP-810] paso 2"""
+        enviados = formulario([paquete], **cambios)
+        if campo == "productos":
+            enviados["productos"] = [paquete.pk, 999999]
+
+        respuesta = enviar(cliente, URL_CANCELAR, enviados)
+
+        assert campo in errores(respuesta)
+        assert lista(respuesta) == [paquete.pk]
+        assert "está seguro" not in pagina(respuesta)
+        assert not DescPorPlazo.objects.exists()
+        assert anuncios == []
+
+    def test_la_confirmacion_lleva_los_datos_validados(
+        self, cliente, paquete, otro_paquete, anuncios
+    ):
+        """[CP-813]"""
+        enviados = formulario(
+            [otro_paquete, paquete, otro_paquete],
+            nombre_desc="  Verano  ",
+            porcentaje_desc="020",
+            fecha_inicio="1/1",
+            fecha_finalizacion="31/3",
+        )
+        enviados["baja"] = "1"
+
+        respuesta = enviar(cliente, URL_GUARDAR, enviados)
+
+        assert "está seguro" in pagina(respuesta)
+        assert ocultos(respuesta) == {
+            "nombre_desc": ["Verano"],
+            "porcentaje_desc": ["20"],
+            "fecha_inicio": ["01/01"],
+            "fecha_finalizacion": ["31/03"],
+            "productos": [str(otro_paquete.pk), str(paquete.pk)],
+        }
+        assert not DescPorPlazo.objects.exists()
+        assert anuncios == []
+
+    def test_agregar_un_producto_con_la_lista_alterada(self, cliente, paquete, otro_paquete):
+        """[CP-815]"""
+        datos = {"cod_producto": "TOR002", "productos": [paquete.pk, "abc", 999999, paquete.pk]}
+
+        respuesta = enviar(cliente, URL_SELECCIONAR, datos)
+
+        assert lista(respuesta) == [paquete.pk, otro_paquete.pk]
+        contenido = pagina(respuesta)
+        assert "no existe" not in contenido
+        assert "ya está en la lista" not in contenido

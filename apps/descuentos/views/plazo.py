@@ -9,10 +9,15 @@ from django.utils import timezone
 from django.views.decorators.http import require_POST
 
 from apps.comun.operaciones import ejecutar_operacion
-from apps.inventario.models import Producto
 from apps.usuarios.servicios import tiene_permiso
 
-from ..forms import DescPorPlazoForm, DescPorPlazoModificarForm, buscar_productos
+from ..forms import (
+    AgregarProductoPlazoForm,
+    BuscarProductoForm,
+    DescPorPlazoForm,
+    DescPorPlazoModificarForm,
+    buscar_productos,
+)
 from ..models import DescPorPlazo
 
 PLANTILLA_PRODUCTOS_PLAZO = "descuentos/partials/_modal_productos_plazo.html"
@@ -23,22 +28,6 @@ PLANTILLA_SUGERENCIAS_PLZ = "descuentos/partials/_sugerencias_productos.html"
 PLANTILLA_EDITAR_PLAZO = "descuentos/partials/_modal_editar_plazo.html"
 # Ventana común del sistema: informa por qué no se puede seguir y solo ofrece cerrarla.
 PLANTILLA_AVISO = "partials/_modal_aviso.html"
-
-
-def _productos_elegidos(identificadores):
-    """
-    Los productos de la lista del alta (sus ids, como los envía la pantalla),
-    en el orden en que el usuario los agregó y sin repetir. Los ids que no
-    corresponden a ningún producto se descartan.
-    """
-    claves = [int(clave) for clave in identificadores if str(clave).isdigit()]
-    encontrados = Producto.objects.in_bulk(claves)
-    return [encontrados[clave] for clave in dict.fromkeys(claves) if clave in encontrados]
-
-
-def _contexto_plazo(request, form):
-    """El formulario de alta, con la lista de productos que el usuario había cargado."""
-    return {"form": form, "elegidos": _productos_elegidos(request.POST.getlist("productos"))}
 
 
 @login_required
@@ -86,7 +75,8 @@ def buscar_producto_plazo(request):
     """
     if not tiene_permiso(request.user, "descuentos.alta_descuento_plazo"):
         return render(request, PLANTILLA_SUGERENCIAS_PLZ, {"sin_acceso": True})
-    termino = request.GET.get("busqueda", "").strip()
+    form = BuscarProductoForm(request.GET)
+    termino = form.cleaned_data["busqueda"] if form.is_valid() else ""
     return render(
         request,
         PLANTILLA_SUGERENCIAS_PLZ,
@@ -106,18 +96,13 @@ def seleccionar_producto_plazo(request):
     if not tiene_permiso(request.user, "descuentos.alta_descuento_plazo"):
         return render(request, PLANTILLA_LISTA_PRODUCTOS, {"sin_acceso": True})
 
-    elegidos = _productos_elegidos(request.POST.getlist("productos"))
-    producto = Producto.objects.filter(
-        cod_producto=request.POST.get("cod_producto", ""), baja=False
-    ).first()
-    error = None
-    if producto is None:
-        error = "El producto no existe."
-    elif producto in elegidos:
-        error = "El producto ya está en la lista."
-    else:
-        elegidos.append(producto)
-    return render(request, PLANTILLA_LISTA_PRODUCTOS, {"elegidos": elegidos, "error": error})
+    form = AgregarProductoPlazoForm(request.POST)
+    error = None if form.is_valid() else form.non_field_errors()[0]
+    return render(
+        request,
+        PLANTILLA_LISTA_PRODUCTOS,
+        {"elegidos": form.cleaned_data.get("productos", []), "error": error},
+    )
 
 
 @login_required
@@ -135,7 +120,9 @@ def confirmar_plazo(request):
 
     form = DescPorPlazoForm(request.POST)
     if not form.is_valid():
-        return render(request, PLANTILLA_ALTA_PLAZO, _contexto_plazo(request, form))
+        return render(
+            request, PLANTILLA_ALTA_PLAZO, {"form": form, "elegidos": form.productos_elegidos()}
+        )
 
     datos = form.cleaned_data
     (dia_i, mes_i), (dia_f, mes_f) = datos["fecha_inicio"], datos["fecha_finalizacion"]
@@ -154,13 +141,12 @@ def confirmar_plazo(request):
             ),
             "url_aplicar": reverse("descuentos:aplicar_plazo"),
             "url_volver": reverse("descuentos:volver_plazo"),
-            # Los datos viajan como campos ocultos hasta la confirmación; los
-            # productos, uno por cada producto de la lista.
+            # Los datos validados viajan como campos ocultos hasta la
+            # confirmación; los productos, uno por cada producto de la lista.
             "datos": [
                 (campo, valor)
-                for campo, valores in request.POST.lists()
-                if campo in form.fields
-                for valor in valores
+                for campo, valores in form.datos_validados().items()
+                for valor in (valores if campo == "productos" else [valores])
             ],
         },
     )
@@ -174,13 +160,18 @@ def volver_plazo(request):
     datos y los productos que el usuario había cargado, para que pueda
     corregir algo antes de crear el descuento.
 
-    Se usan como valores iniciales y no como datos enviados, para no volver a
-    validarlos: ya se validaron al presionar "Guardar".
+    Como cualquier dato recibido, se validan: si están bien, vuelven como
+    valores iniciales, sin errores; si llegan alterados, el formulario muestra
+    el error en el dato.
     """
     if not tiene_permiso(request.user, "descuentos.alta_descuento_plazo"):
         return render(request, PLANTILLA_ALTA_PLAZO, {"sin_acceso": True})
-    form = DescPorPlazoForm(initial=request.POST.dict())
-    return render(request, PLANTILLA_ALTA_PLAZO, _contexto_plazo(request, form))
+    form = DescPorPlazoForm(request.POST)
+    if form.is_valid():
+        form = DescPorPlazoForm(initial=form.datos_validados())
+    return render(
+        request, PLANTILLA_ALTA_PLAZO, {"form": form, "elegidos": form.productos_elegidos()}
+    )
 
 
 @login_required
@@ -203,7 +194,9 @@ def aplicar_plazo(request):
     # cambiar o volverse inválidos.
     form = DescPorPlazoForm(request.POST)
     if not form.is_valid():
-        return render(request, PLANTILLA_ALTA_PLAZO, _contexto_plazo(request, form))
+        return render(
+            request, PLANTILLA_ALTA_PLAZO, {"form": form, "elegidos": form.productos_elegidos()}
+        )
 
     datos = form.cleaned_data
     nombre = datos["nombre_desc"]
@@ -223,7 +216,9 @@ def aplicar_plazo(request):
         )
     except ValidationError as error:
         form.agregar_errores(error)
-        return render(request, PLANTILLA_ALTA_PLAZO, _contexto_plazo(request, form))
+        return render(
+            request, PLANTILLA_ALTA_PLAZO, {"form": form, "elegidos": form.productos_elegidos()}
+        )
     except Exception:
         messages.error(request, "No se pudo crear el descuento. Intente nuevamente.")
     else:
@@ -305,10 +300,8 @@ def confirmar_editar_plazo(request, pk):
             ),
             "url_aplicar": reverse("descuentos:aplicar_editar_plazo", args=[pk]),
             "url_volver": reverse("descuentos:volver_editar_plazo", args=[pk]),
-            # Los datos viajan como campos ocultos hasta la confirmación.
-            "datos": [
-                (campo, request.POST[campo]) for campo in form.fields if campo in request.POST
-            ],
+            # Los datos validados viajan como campos ocultos hasta la confirmación.
+            "datos": [(campo, form.cleaned_data[campo]) for campo in form.fields],
         },
     )
 
@@ -320,13 +313,16 @@ def volver_editar_plazo(request, pk):
     Botón "Cancelar" de la confirmación: vuelve al formulario con lo que el
     usuario había cambiado, para que pueda corregirlo.
 
-    Se usan como valores iniciales y no como datos enviados, para no volver a
-    validarlos: ya se validaron al presionar "Guardar".
+    Como cualquier dato recibido, se validan: si están bien, vuelven como
+    valores iniciales, sin errores; si llegan alterados, el formulario muestra
+    el error en el dato.
     """
     descuento, aviso = plazo_a_modificar(request, pk)
     if aviso:
         return aviso
-    form = DescPorPlazoModificarForm(initial=request.POST.dict())
+    form = DescPorPlazoModificarForm(request.POST)
+    if form.is_valid():
+        form = DescPorPlazoModificarForm(initial=form.cleaned_data)
     return render(request, PLANTILLA_EDITAR_PLAZO, {"descuento": descuento, "form": form})
 
 
@@ -409,6 +405,11 @@ def baja_plazo(request, pk):
     descuento, aviso = plazo_a_dar_de_baja(request, pk)
     if aviso:
         return aviso
+    try:
+        descuento.controlar_baja()
+    except ValidationError as error:
+        # Por ejemplo, está aplicado en una reserva pendiente: no se pregunta.
+        return render(request, PLANTILLA_AVISO, {"aviso": error.messages[0]})
 
     cantidad = descuento.cantidad_productos
     return render(
@@ -443,6 +444,10 @@ def aplicar_baja_plazo(request, pk):
     nombre = descuento.nombre_desc
     try:
         ejecutar_operacion(request.user, "Baja de descuento por plazo", nombre, descuento.dar_baja)
+    except ValidationError as error:
+        # Un rechazo, no una falla: por ejemplo, mientras tanto se hizo una
+        # reserva con el descuento.
+        messages.error(request, error.messages[0])
     except Exception:
         messages.error(request, "No se pudo dar de baja el descuento. Intente nuevamente.")
     else:

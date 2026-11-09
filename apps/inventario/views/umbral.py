@@ -76,8 +76,8 @@ def confirmar_umbral(request, pk):
             ),
             "url_aplicar": reverse("inventario:aplicar_umbral", args=[pk]),
             "url_volver": reverse("inventario:volver_umbral", args=[pk]),
-            # El valor viaja como campo oculto hasta la confirmación.
-            "datos": [("umbral_minimo", request.POST["umbral_minimo"])],
+            # El valor validado viaja como campo oculto hasta la confirmación.
+            "datos": [("umbral_minimo", form.cleaned_data["umbral_minimo"])],
         },
     )
 
@@ -87,12 +87,16 @@ def confirmar_umbral(request, pk):
 def volver_umbral(request, pk):
     """
     Botón "Cancelar" de la confirmación: vuelve al formulario con el valor que
-    el usuario había cargado. Se usa como valor inicial, sin volver a validarlo.
+    el usuario había cargado. El valor se vuelve a validar, porque viajó oculto
+    y pudo cambiar: si es válido, el formulario lo muestra validado; si no, con
+    el error.
     """
     producto, aviso = validar_pedido_de_umbral(request, pk)
     if aviso:
         return aviso
-    form = UmbralForm(producto=producto, initial=request.POST.dict())
+    form = UmbralForm(request.POST, producto=producto)
+    if form.is_valid():
+        form = UmbralForm(producto=producto, initial=form.cleaned_data)
     return render(request, PLANTILLA_UMBRAL, {"producto": producto, "form": form})
 
 
@@ -125,8 +129,9 @@ def aplicar_umbral(request, pk):
             form.cleaned_data["umbral_minimo"],
         )
     except ValidationError as error:
-        # Lo que informe el modelo al guardar, en su campo.
-        for campo, mensajes in error.message_dict.items():
+        # Lo que informe el modelo al guardar, en su campo si lo tiene.
+        errores = error.message_dict if hasattr(error, "error_dict") else {None: error.messages}
+        for campo, mensajes in errores.items():
             for mensaje in mensajes:
                 form.add_error(campo if campo in form.fields else None, mensaje)
         return render(request, PLANTILLA_UMBRAL, {"producto": producto, "form": form})

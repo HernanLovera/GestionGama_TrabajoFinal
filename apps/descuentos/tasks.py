@@ -13,7 +13,12 @@ from django.utils import timezone
 
 from apps.comun.operaciones import ejecutar_operacion, operacion_realizada
 
-from .models import DescPorExpiracion, DescPorPlazo
+from .models import (
+    DescPorExpiracion,
+    DescPorPlazo,
+    cancelar_reservas_obsoletas,
+    pedir_notificacion,
+)
 
 # El registro va al log de la aplicación y no a print(): la salida del worker
 # puede no ser visible en producción, mientras que el log queda archivado y
@@ -35,9 +40,11 @@ def revisar_expiracion(descuento, fecha):
     """
     Quita los lotes vencidos del descuento (descontando sus unidades del stock)
     y recalcula su estado. Anuncia el vencimiento, si hubo, y el inicio o el
-    fin del descuento, si su estado cambió.
+    fin del descuento, si su estado cambió. Si al pasar el día entró un lote en
+    la anticipación, pide la notificación de la promoción.
     """
     estado_anterior = descuento.estado_desc
+    antes = descuento.lotes_en_anticipacion(fecha - timedelta(days=1))
     vencidas = sum(
         lote.cant_unidades for lote in descuento.lotes.filter(fecha_expiracion__lt=fecha)
     )
@@ -59,6 +66,7 @@ def revisar_expiracion(descuento, fecha):
             anunciar("Inicio de descuento por expiración", descuento.nombre_desc)
         else:
             anunciar("Fin de descuento por expiración", descuento.nombre_desc)
+    descuento.pedir_notificacion_si_suma(antes, fecha)
 
 
 @shared_task(name="apps.descuentos.tasks.revisar_descuentos")
@@ -88,5 +96,13 @@ def revisar_descuentos(fecha=None):
     for plazo in DescPorPlazo.objects.filter(baja=False):
         if plazo.aplica_en(fecha) and not plazo.aplica_en(ayer):
             anunciar("Inicio de descuento por plazo", plazo.nombre_desc)
+            pedir_notificacion(plazo)
         elif plazo.aplica_en(ayer) and not plazo.aplica_en(fecha):
             anunciar("Fin de descuento por plazo", plazo.nombre_desc)
+
+    # Las reservas de los plazos que terminaron (las de los lotes vencidos ya
+    # se cancelaron al quitarlos).
+    try:
+        cancelar_reservas_obsoletas(fecha)
+    except Exception:
+        registro.exception("No se pudieron revisar las reservas.")

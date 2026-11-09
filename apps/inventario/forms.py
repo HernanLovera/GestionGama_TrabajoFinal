@@ -586,3 +586,83 @@ class FraccionarForm(forms.Form):
                 f"La cantidad a fraccionar supera el stock disponible. ({paqt_disp})."
             )
         return cantidad
+
+
+class FiltroInventarioForm(forms.Form):
+    """
+    Los filtros de la lista del inventario. Llegan en la dirección y pueden
+    escribirse a mano, así que ningún valor da error:
+
+      - un tipo o un estado desconocidos se usan igual: no encuentran ningún
+        producto;
+      - un campo de búsqueda desconocido busca por nombre;
+      - la búsqueda se toma sin los espacios de los extremos;
+      - una marca, un modelo o un tamaño que no es un número, que no existe o
+        que está dado de baja se ignora, como "Todas";
+      - en la cascada de categorías, cada nivel solo se toma si es una
+        categoría activa hija del nivel anterior. Así, al cambiar la
+        categoría, la subcategoría que el navegador todavía envía (la de la
+        categoría anterior) se descarta.
+    """
+
+    tipo = forms.CharField(required=False)
+    marca = forms.CharField(required=False)
+    modelo = forms.CharField(required=False)
+    tamano = forms.CharField(required=False)
+    estado = forms.CharField(required=False)
+    q = forms.CharField(required=False)
+    campo = forms.CharField(required=False)
+    categoria = forms.CharField(required=False)
+    subcategoria = forms.CharField(required=False)
+    subcategoria_2 = forms.CharField(required=False)
+
+    def clean_campo(self):
+        return "codigo" if self.cleaned_data["campo"] == "codigo" else "nombre"
+
+    def clean(self):
+        """
+        Marca, modelo y tamaño quedan como su id si son de una clasificación
+        activa, o vacíos. Las categorías quedan como la categoría elegida en
+        cada nivel, o None.
+        """
+        datos = super().clean()
+
+        for campo, clase in [("marca", Marca), ("modelo", Modelo), ("tamano", Tamano)]:
+            valor = datos.get(campo, "")
+            if not (valor.isdigit() and clase.objects.filter(pk=valor, baja=False).exists()):
+                datos[campo] = ""
+
+        padre = None
+        for nivel in ("categoria", "subcategoria", "subcategoria_2"):
+            valor = datos.get(nivel, "")
+            elegida = None
+            if valor.isdigit() and (nivel == "categoria" or padre):
+                elegida = Categoria.objects.filter(pk=valor, padre=padre, baja=False).first()
+            datos[nivel] = elegida
+            padre = elegida
+        return datos
+
+    def filtros(self):
+        """Los filtros validados; el que no se pudo validar, con su valor por defecto."""
+        self.is_valid()
+        return {"tipo": "", "estado": "", "q": "", "campo": "nombre", **self.cleaned_data}
+
+
+def datos_ocultos(form):
+    """
+    Los datos validados de un formulario de producto, como viajan ocultos
+    hasta "Confirmar": la marca, el modelo, la categoría y el tamaño por su
+    id; las casillas marcadas como las envía el navegador, y los números como
+    texto, sin el formato del idioma. Las casillas sin marcar y los datos
+    vacíos no viajan, igual que en el formulario.
+    """
+    datos = []
+    for campo, valor in form.cleaned_data.items():
+        if valor is None or valor is False or valor == "":
+            continue
+        if valor is True:
+            valor = "on"
+        elif hasattr(valor, "pk"):
+            valor = valor.pk
+        datos.append((campo, str(valor)))
+    return datos

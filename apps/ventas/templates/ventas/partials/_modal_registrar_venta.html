@@ -9,6 +9,13 @@
   servidor arma la venta de nuevo en cada paso: los precios nunca salen del
   navegador.
 
+  DOS FORMULARIOS, UN SOLO ENVIO
+  "Agregar" y "Confirmar venta" se controlan con formularios distintos
+  (form_agregar_producto y form_confirmar_venta), pero los dos botones envian
+  todos los campos: asi, al agregar un producto, el metodo de pago y el
+  comentario vuelven como estaban. Cada error se muestra debajo de su campo;
+  los de lo cargado, arriba de la lista del comprobante.
+
   EL ESCANER ESCRIBE Y PULSA ENTER
   Enter en el codigo envia el formulario, que agrega el producto con la
   cantidad del campo: escanear tres veces el mismo producto suma tres unidades
@@ -45,31 +52,46 @@
                         <button type="submit" class="btn-agregar-producto">Agregar</button>
                     </div>
 
-                    {% if aviso %}
-                    <p class="venta-aviso error" role="alert">{{ aviso }}</p>
-                    {% endif %}
-                    {% for error in errores %}
+                    {% for error in form_agregar_producto.cantidad.errors %}
+                    <p class="venta-aviso error" role="alert">{{ error }}</p>
+                    {% endfor %}
+                    {% for error in form_agregar_producto.codigo.errors %}
                     <p class="venta-aviso error" role="alert">{{ error }}</p>
                     {% endfor %}
 
+                    {% if aviso %}
+                    <p class="venta-aviso error" role="alert">{{ aviso }}</p>
+                    {% endif %}
+
                     <div class="venta-campo-bloque">
                         <label for="id_metodo_de_pago">Método de pago</label>
-                        {# Mercado Pago se ve, pero todavia no se puede elegir. #}
                         <select name="metodo_de_pago" id="id_metodo_de_pago">
-                            <option value="Efectivo" {% if metodo_de_pago == "Efectivo" %}selected{% endif %}>Efectivo</option>
-                            <option value="Mercado Pago" disabled>Mercado Pago</option>
+                            {% with metodo=form_confirmar_venta.metodo_de_pago.value %}
+                            <option value="Efectivo" {% if metodo == "Efectivo" %}selected{% endif %}>Efectivo</option>
+                            <option value="Mercado Pago" {% if metodo == "Mercado Pago" %}selected{% endif %}>Mercado Pago</option>
+                            {% endwith %}
                         </select>
+                        {% for error in form_confirmar_venta.metodo_de_pago.errors %}
+                        <p class="venta-aviso error" role="alert">{{ error }}</p>
+                        {% endfor %}
                     </div>
 
                     <div class="venta-campo-bloque">
                         <label for="id_comentario">Comentario</label>
                         <textarea name="comentario" id="id_comentario" rows="5"
-                                  maxlength="200">{{ comentario }}</textarea>
+                                  maxlength="200">{{ form_confirmar_venta.comentario.value|default_if_none:"" }}</textarea>
+                        {% for error in form_confirmar_venta.comentario.errors %}
+                        <p class="venta-aviso error" role="alert">{{ error }}</p>
+                        {% endfor %}
                     </div>
                 </div>
 
                 {# ---- Columna derecha: comprobante ---- #}
                 <div class="venta-registro-detalle">
+                    {% for error in form_confirmar_venta.cargas.errors %}
+                    <p class="venta-aviso error" role="alert">{{ error }}</p>
+                    {% endfor %}
+
                     <div class="venta-items-envoltorio">
                         <table class="tabla tabla-venta-items">
                             <thead>

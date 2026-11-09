@@ -23,14 +23,17 @@ sin ese permiso.
 
 import re
 from decimal import Decimal
+from unittest.mock import patch
 
 import pytest
 from django.test import Client
 from django.urls import reverse
+from freezegun import freeze_time
 
 from apps.comun.operaciones import operacion_realizada
 from apps.inventario.models import Categoria, Marca, Modelo, ProductoEmpaquetado, Tamano
 from apps.usuarios.models import Usuario
+from apps.ventas.models import OrdenPago
 
 URL = "inventario:inventario"
 
@@ -375,6 +378,7 @@ class TestFiltrosInventario:
             ("martillo", {"MAR001"}),
             ("", ACTIVOS),
             ("xyz", set()),
+            ("  martillo  ", {"MAR001"}),  # sin los espacios de los extremos
         ],
     )
     def test_buscar_por_nombre(self, cliente, catalogo, texto, esperados):
@@ -540,3 +544,103 @@ class TestFiltrosInventario:
         pedir(cliente, marca=catalogo["bahco"].pk, q="tor", campo="codigo")
 
         assert anuncios == []
+
+
+# ############################################################################
+# 22. STOCK DE LAS ÓRDENES DE MERCADO PAGO VENCIDAS — CU-19, D-371, D-374
+# ############################################################################
+
+
+class TestStockDeLasOrdenesVencidas:
+    def test_la_pantalla_vence_primero_las_ordenes(self, cliente, usuario, datos_paquete):
+        """[CP-737]"""
+        with (
+            patch("apps.inventario.models.iniciar_reposicion_automatica"),
+            freeze_time("2026-10-27 13:30:00") as reloj,  # 10:30 en la hora local
+        ):
+            tornillo = ProductoEmpaquetado.crear(**datos_paquete)
+            orden = OrdenPago.crear(usuario, [(tornillo.cod_producto, Decimal("2"))], "")
+
+            reloj.move_to("2026-10-27 13:34:00")
+            antes = pedir(cliente)
+            pendiente = OrdenPago.objects.get(pk=orden.pk).estado
+
+            reloj.move_to("2026-10-27 13:36:00")
+            despues = pedir(cliente)
+
+        assert [p.cant_stock for p in antes.context["productos"]] == [38]
+        assert pendiente == "Pendiente"
+        assert [p.cant_stock for p in despues.context["productos"]] == [40]
+        assert OrdenPago.objects.get(pk=orden.pk).estado == "Vencida"
+
+
+# ############################################################################
+# 23. DATOS ENVIADOS CONTROLADOS CON FORMULARIOS — D-418, D-419
+# ############################################################################
+
+
+class TestFiltrosAlterados:
+    @pytest.mark.parametrize("filtros", [{"tipo": "xyz"}, {"estado": "xyz"}])
+    def test_un_tipo_o_un_estado_desconocidos(self, cliente, catalogo, filtros):
+        """[CP-824] paso 1"""
+        respuesta = pedir(cliente, **filtros)
+
+        assert respuesta.status_code == 200
+        assert codigos(respuesta) == set()
+
+    def test_un_campo_de_busqueda_desconocido(self, cliente, catalogo):
+        """[CP-824] paso 2"""
+        assert codigos(pedir(cliente, q="martillo", campo="otro")) == {"MAR001"}
+
+    @pytest.mark.parametrize("filtros", [{"marca": "abc"}, {"categoria": "abc"}])
+    def test_una_clasificacion_que_no_es_un_numero(self, cliente, catalogo, filtros):
+        """[CP-824] paso 3"""
+        assert codigos(pedir(cliente, **filtros)) == ACTIVOS
+
+    @pytest.mark.parametrize(
+        "filtros, esperados",
+        [
+            # La búsqueda no se puede validar: no restringe, y se conserva la marca.
+            ({"q": "mar\x00tillo", "campo": "nombre", "marca": "stanley"}, {"MAR001", "MAN001"}),
+            ({"tipo": "Frac\x00cionado"}, ACTIVOS),
+            ({"estado": "Sin\x00 stock"}, ACTIVOS),
+            ({"marca": "bahco\x00"}, ACTIVOS),
+            ({"categoria": "pinturas\x00"}, ACTIVOS),
+            # El campo no se puede validar: busca por nombre.
+            ({"q": "tor001", "campo": "cod\x00igo"}, set()),
+        ],
+    )
+    def test_un_filtro_que_no_se_puede_validar(self, cliente, catalogo, filtros, esperados):
+        """[CP-824] paso 4"""
+        parametros = {}
+        for clave, valor in filtros.items():
+            if clave in ("marca", "categoria"):
+                # La clasificación por su id, con el carácter nulo si lo lleva.
+                nombre, nulo, _ = valor.partition("\x00")
+                valor = f"{catalogo[nombre].pk}{nulo}"
+            parametros[clave] = valor
+
+        respuesta = pedir(cliente, **parametros)
+
+        assert respuesta.status_code == 200
+        assert codigos(respuesta) == esperados
+
+    def test_los_enlaces_de_las_paginas_llevan_los_filtros_validados(self, cliente, datos_paquete):
+        """[CP-824] paso 5"""
+        for numero in range(1, 17):
+            ProductoEmpaquetado.crear(
+                **dict(
+                    datos_paquete, cod_producto=f"P{numero:03d}", nombre=f"Producto {numero:02d}"
+                )
+            )
+
+        categoria = datos_paquete["categoria"]
+
+        respuesta = pedir(cliente, tipo="Empaquetado", categoria=categoria.pk, marca="abc")
+
+        assert len(codigos(respuesta)) == 15
+        enlaces = re.findall(r'href="([^"]*page=2[^"]*)"', pagina(respuesta))
+        assert enlaces
+        assert all("tipo=empaquetado" in enlace for enlace in enlaces)
+        assert all(f"categoria={categoria.pk}" in enlace for enlace in enlaces)
+        assert not any("marca" in enlace for enlace in enlaces)

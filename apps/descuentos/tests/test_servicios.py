@@ -15,18 +15,21 @@ CU-25, CU-91, CU-93, RNF-05, RNF-07 y las decisiones del autor D-71, D-72, D-77,
 D-169 a D-178, D-241, D-251, D-256, D-260, D-303 y D-333.
 """
 
+from datetime import date
 from decimal import Decimal
 from unittest.mock import patch
 
 import pytest
 from django.contrib.sessions.middleware import SessionMiddleware
 from django.urls import reverse
+from freezegun import freeze_time
 
-from apps.descuentos.models import DescPorExpiracion, DescPorPlazo
+from apps.descuentos.models import DescPorExpiracion, DescPorPlazo, Lote
 from apps.descuentos.servicios import (
     descontar_lotes_por_fraccionamiento,
     descontar_unidades_de_lotes,
     descuentos_del_producto,
+    devolver_unidades_a_lotes,
     quitar_de_descuentos,
     repartir_en_descuentos,
     solicitar_carga_de_lotes,
@@ -35,6 +38,7 @@ from apps.descuentos.servicios import (
 from apps.inventario.models import ProductoEmpaquetado, ProductoFraccionado
 from apps.usuarios.models import Usuario
 from apps.usuarios.servicios import PERMISOS_PROVISORIOS
+from apps.ventas.models import OrdenPago
 
 from .conftest import HOY
 from .test_models import en
@@ -475,7 +479,7 @@ class TestRepartirEnDescuentos:
 
     def test_expiracion_sin_lotes_por_vencer_no_se_aplica(self, desc_expiracion):
         """[CP-603]"""
-        desc_expiracion.asociar_lotes([(Decimal("6"), en(40)), (Decimal("24"), en(40))], fecha=HOY)
+        desc_expiracion.asociar_lotes([(Decimal("30"), en(40))], fecha=HOY)
 
         assert partes(repartir_en_descuentos(desc_expiracion.producto, Decimal("10"), HOY)) == [
             (None, 10)
@@ -490,3 +494,114 @@ class TestRepartirEnDescuentos:
             ("Vencimiento cemento", Decimal("2.5")),
             (None, Decimal("1.75")),
         ]
+
+
+# ############################################################################
+# 26. DEVOLVER UNIDADES A LOS LOTES (paso 8 de ventas) — RNF-05, RNF-07,
+#     D-269, D-340, D-371, D-375
+# ############################################################################
+
+
+class TestDevolverUnidadesALotes:
+    """El 27/10/2026, con LAT001 (stock 10) y "Liquidación látex" (30 %, 5 días)."""
+
+    @pytest.fixture(autouse=True)
+    def reloj(self):
+        with freeze_time("2026-10-27 13:30:00"):  # 10:30 en la hora local
+            yield
+
+    @pytest.fixture
+    def latex(self, datos_paquete):
+        return ProductoEmpaquetado.crear(
+            **dict(
+                datos_paquete,
+                nombre="Látex interior 4 L",
+                cod_producto="LAT001",
+                es_expirable=True,
+                cant_stock=Decimal("10"),
+            )
+        )
+
+    @pytest.fixture
+    def liquidacion(self, latex):
+        """Con solo el lote B de 10, que vence el 06/12/2026: inactivo."""
+        descuento = DescPorExpiracion.crear("Liquidación látex", 30, 5, latex)
+        descuento.asociar_lotes([(Decimal("10"), date(2026, 12, 6))], fecha=date(2026, 10, 27))
+        return descuento
+
+    def test_suma_al_lote_o_lo_vuelve_a_crear(self, latex, liquidacion):
+        """[CP-738]"""
+        assert liquidacion.estado_desc == "Inactivo"
+
+        devolver_unidades_a_lotes(
+            latex, [(date(2026, 10, 30), Decimal("6")), (date(2026, 12, 6), Decimal("4"))]
+        )
+
+        assert fechas_y_cantidades(liquidacion) == [
+            (date(2026, 10, 30), 6),
+            (date(2026, 12, 6), 14),
+        ]
+        liquidacion.refresh_from_db()
+        assert liquidacion.estado_desc == "Activo"
+
+        devolver_unidades_a_lotes(latex, [(date(2026, 10, 20), Decimal("2"))])
+
+        assert fechas_y_cantidades(liquidacion)[0] == (date(2026, 10, 20), 2)
+        assert ProductoEmpaquetado.objects.get(pk=latex.pk).cant_stock == 10
+
+    def test_sin_un_descuento_vigente_no_toca_los_lotes(self, latex, liquidacion, datos_paquete):
+        """[CP-739]"""
+        tornillo = ProductoEmpaquetado.crear(**datos_paquete)
+        liquidacion.dar_baja()
+
+        devolver_unidades_a_lotes(latex, [(date(2026, 10, 30), Decimal("6"))])
+        devolver_unidades_a_lotes(tornillo, [(date(2026, 10, 30), Decimal("2"))])
+
+        assert fechas_y_cantidades(liquidacion) == [(date(2026, 12, 6), 10)]
+        assert Lote.objects.count() == 1
+        assert ProductoEmpaquetado.objects.get(pk=latex.pk).cant_stock == 10
+        assert ProductoEmpaquetado.objects.get(pk=tornillo.pk).cant_stock == 40
+
+
+class TestCargaDeLotesConOrdenesVencidas:
+    def test_la_carga_vence_primero_las_ordenes(self, datos_paquete):
+        """[CP-740]"""
+        with (
+            patch("apps.inventario.models.iniciar_reposicion_automatica"),
+            freeze_time("2026-10-27 13:30:00") as reloj,  # 10:30 en la hora local
+        ):
+            cajero = Usuario.objects.create(
+                email="cajero1@gama.com", rol="empleado", is_active=True
+            )
+            latex = ProductoEmpaquetado.crear(
+                **dict(
+                    datos_paquete,
+                    nombre="Látex interior 4 L",
+                    cod_producto="LAT001",
+                    es_expirable=True,
+                    cant_stock=Decimal("16"),
+                )
+            )
+            descuento = DescPorExpiracion.crear("Liquidación látex", 30, 5, latex)
+            descuento.asociar_lotes(
+                [(Decimal("6"), date(2026, 10, 30)), (Decimal("10"), date(2026, 12, 6))]
+            )
+            orden = OrdenPago.crear(cajero, [("LAT001", Decimal("6"))], "")
+            assert ProductoEmpaquetado.objects.get(pk=latex.pk).cant_stock == 10
+
+            reloj.move_to("2026-10-27 13:36:00")
+            DescPorExpiracion.objects.get(pk=descuento.pk).asociar_lotes(
+                [(Decimal("16"), date(2026, 12, 10))]
+            )
+
+        assert OrdenPago.objects.get(pk=orden.pk).estado == "Vencida"
+        assert ProductoEmpaquetado.objects.get(pk=latex.pk).cant_stock == 16
+        assert fechas_y_cantidades(descuento) == [(date(2026, 12, 10), 16)]
+
+
+def fechas_y_cantidades(descuento):
+    """Los lotes del descuento como pares (fecha de vencimiento, cantidad)."""
+    return [
+        (lote.fecha_expiracion, lote.cant_unidades)
+        for lote in descuento.lotes.order_by("fecha_expiracion")
+    ]

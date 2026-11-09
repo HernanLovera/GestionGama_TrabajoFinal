@@ -5,10 +5,8 @@
   columnas que se leen juntas: a la izquierda quien, cuando y como se
   pago; a la derecha que se llevo.
 
-  LOS DATOS SON LOS DEL MOMENTO DE LA VENTA
-  Cada item guarda el nombre, el codigo, el precio y el descuento tal como
-  estaban al vender, y los totales salen de la venta: si despues cambio algun
-  producto, la ventana sigue mostrando lo que se cobro.
+  Las dos columnas estan en _detalle_venta.html, que comparte con la ventana
+  de la anulacion.
 {% endcomment %}
 
 <div class="modal-fondo">
@@ -26,125 +24,7 @@
 
         <div class="venta-columnas">
 
-            {# ---- Columna izquierda: datos de la venta ---- #}
-            <div class="venta-datos">
-                <h2 class="modal-titulo" id="titulo-detalle-venta">Datos de la venta</h2>
-
-                <div class="venta-campo">
-                    <span class="etiqueta">Código</span>
-                    <span class="valor numero">{{ venta.cod_venta }}</span>
-                </div>
-                <div class="venta-campo">
-                    <span class="etiqueta">Fecha y hora</span>
-                    <span class="valor">{{ venta.fecha_hora|date:"d/m/Y H:i" }}</span>
-                </div>
-                <div class="venta-campo">
-                    <span class="etiqueta">Cajero</span>
-                    <span class="valor">{{ venta.usuario.get_full_name }}</span>
-                </div>
-                <div class="venta-campo">
-                    <span class="etiqueta">Método de pago</span>
-                    <span class="valor">{{ venta.get_metodo_de_pago_display }}</span>
-                </div>
-                <div class="venta-campo">
-                    <span class="etiqueta">Estado</span>
-                    <span class="valor">
-                        {% if venta.estado == "Anulada" %}
-                            <span class="tag tag-anulada">Anulada</span>
-                        {% else %}
-                            <span class="tag tag-exitosa">Exitosa</span>
-                        {% endif %}
-                    </span>
-                </div>
-                <div class="venta-campo">
-                    <span class="etiqueta">Ganancia</span>
-                    <span class="valor numero valor-ganancia">$ {{ venta.ganancia|floatformat:"2g" }}</span>
-                </div>
-                <div class="venta-campo">
-                    <span class="etiqueta">Pérdida</span>
-                    <span class="valor numero valor-perdida">$ {{ venta.perdida|floatformat:"2g" }}</span>
-                </div>
-                {% if venta.cliente %}
-                <div class="venta-campo">
-                    <span class="etiqueta">Cliente</span>
-                    <span class="valor">{{ venta.cliente.nombre_cliente }} {{ venta.cliente.apellido_cliente }}</span>
-                </div>
-                {% endif %}
-                <div class="venta-campo">
-                    <span class="etiqueta">Comentario</span>
-                    <span class="valor">
-                        {% if venta.comentario %}{{ venta.comentario }}{% else %}<span class="vacio">Sin comentario</span>{% endif %}
-                    </span>
-                </div>
-                {# Solo en una venta anulada. #}
-                {% if venta.estado == "Anulada" %}
-                <div class="venta-campo">
-                    <span class="etiqueta">Razón de la anulación</span>
-                    <span class="valor">{{ venta.get_razon_anulacion_display }}</span>
-                </div>
-                <div class="venta-campo">
-                    <span class="etiqueta">Notas de la anulación</span>
-                    <span class="valor">
-                        {% if venta.notas_anulacion %}{{ venta.notas_anulacion }}{% else %}<span class="vacio">Sin notas</span>{% endif %}
-                    </span>
-                </div>
-                {% endif %}
-            </div>
-
-            {# ---- Columna derecha: lista de productos ---- #}
-            <div class="venta-productos">
-                <h2 class="modal-titulo">Lista de productos</h2>
-
-                <div class="tabla-envoltorio">
-                    <table class="tabla tabla-venta">
-                        <thead>
-                            <tr>
-                                <th>Nombre</th>
-                                <th>Código</th>
-                                <th class="num">Cant.</th>
-                                <th class="num">Precio</th>
-                                <th class="num">Descuento</th>
-                                <th class="num">Total</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            {% for item in items %}
-                            <tr>
-                                <td class="col-nombre">{{ item.nombre_producto }}</td>
-                                <td class="col-codigo">{{ item.cod_producto }}</td>
-                                <td class="num">{{ item.cantidad_texto }}</td>
-                                <td class="num">$ {{ item.precio_unit|floatformat:"2g" }}</td>
-                                <td class="num">
-                                    {% if item.porcentaje_desc %}
-                                        <span class="valor-descuento">{{ item.porcentaje_desc }} %</span>
-                                    {% else %}
-                                        <span class="vacio">&mdash;</span>
-                                    {% endif %}
-                                </td>
-                                <td class="num">$ {{ item.precio_total|floatformat:"2g" }}</td>
-                            </tr>
-                            {% endfor %}
-                        </tbody>
-                    </table>
-                </div>
-
-                <div class="venta-totales">
-                    <div class="total-linea">
-                        <span>Subtotal</span>
-                        <span class="numero">$ {{ venta.subtotal|floatformat:"2g" }}</span>
-                    </div>
-                    {% if venta.descuento_total %}
-                    <div class="total-linea">
-                        <span>Descuentos</span>
-                        <span class="numero valor-descuento">&minus; $ {{ venta.descuento_total|floatformat:"2g" }}</span>
-                    </div>
-                    {% endif %}
-                    <div class="total-linea total-final">
-                        <span>Precio total</span>
-                        <span class="numero">$ {{ venta.precio_total|floatformat:"2g" }}</span>
-                    </div>
-                </div>
-            </div>
+            {% include "ventas/partials/_detalle_venta.html" %}
 
         </div>
     </div>

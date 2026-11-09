@@ -76,6 +76,31 @@
     background: rgba(0, 0, 0, 0.15);
 }
 
+/* La reserva pendiente, que espera que se la confirme o se la cancele, va con
+   el color de acento. La confirmada usa el de la venta exitosa. */
+.tag-pendiente {
+    color: var(--acento);
+    border-color: var(--acento);
+    background: rgba(0, 0, 0, 0.15);
+}
+
+/* ---------------------------------------------------------------------------
+   LISTA DE RESERVAS
+
+   La fila de una reserva no se despliega: el código va destacado como el de
+   la venta, pero sin el cursor de despliegue. Los dos botones de una reserva
+   pendiente van uno al lado del otro.
+   --------------------------------------------------------------------------- */
+.tabla .col-codigo-reserva {
+    font-family: "Consolas", "Courier New", monospace;
+    font-weight: 500;
+}
+
+.acciones-reserva {
+    display: inline-flex;
+    gap: 6px;
+}
+
 /* ---------------------------------------------------------------------------
    BOTÓN DE LISTA DE PRODUCTOS
 
@@ -280,6 +305,43 @@
 }
 
 /* ---------------------------------------------------------------------------
+   VENTANA DE LA ANULACION
+
+   Las dos columnas del detalle más una tercera, con la razón y las notas.
+   La línea divisoria la separa del detalle, como la que separa los datos de
+   los productos.
+   --------------------------------------------------------------------------- */
+.modal-caja-venta-anular {
+    max-width: 1180px;
+}
+
+.venta-anular {
+    flex: 0 0 280px;
+    padding: 22px 24px;
+    border-left: 1px solid var(--linea);
+}
+
+.venta-anular .modal-titulo {
+    margin-bottom: 14px;
+}
+
+.venta-anular textarea {
+    resize: vertical;
+}
+
+/* ---------------------------------------------------------------------------
+   VENTANA DE LA CANCELACION DE UNA RESERVA
+
+   Las dos columnas del detalle y, debajo, la pregunta con sus botones. La
+   línea divisoria la separa del detalle, como la que separa los datos de los
+   productos.
+   --------------------------------------------------------------------------- */
+.reserva-cancelar {
+    padding: 18px 24px 22px;
+    border-top: 1px solid var(--linea);
+}
+
+/* ---------------------------------------------------------------------------
    PANTALLAS ANGOSTAS
 
    Por debajo de 800px las dos columnas se apilan: a 270px la de datos más la
@@ -294,5 +356,11 @@
         flex: none;
         border-right: none;
         border-bottom: 1px solid var(--linea);
+    }
+
+    .venta-anular {
+        flex: none;
+        border-left: none;
+        border-top: 1px solid var(--linea);
     }
 }

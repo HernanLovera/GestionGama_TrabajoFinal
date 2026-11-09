@@ -17,6 +17,7 @@ cada valor que la validación rechaza también lo rechaza la base, y los valores
 válidos límite también los acepta.
 """
 
+from datetime import date
 from decimal import Decimal
 
 import pytest
@@ -24,6 +25,7 @@ from django.core.exceptions import ValidationError
 from django.db import IntegrityError, transaction
 from django.db.models import ProtectedError
 
+from apps.descuentos.models import DescPorExpiracion
 from apps.ventas.models import (
     HistorialDescuento,
     ItemReserva,
@@ -39,6 +41,29 @@ from .conftest import datos_item, datos_reserva, datos_venta, momento
 # costo de la mercadería de la venta de datos_venta: 900 − 200 = 700 (D-305).
 ANULADA = {"estado": "Anulada", "ganancia": Decimal("0.00")}
 ANULADA_OTRO = {**ANULADA, "razon_anulacion": "Otro", "perdida": Decimal("700.00")}
+
+# Importes de la reserva que cumplen total = subtotal − descuento (D-399), para
+# que cada valor inválido lo rechace la regla que se prueba y no otra.
+NEGATIVO = {
+    "subtotal": Decimal("0.00"),
+    "descuento_total": Decimal("0.01"),
+    "precio_total": Decimal("-0.01"),
+}
+EN_CERO = {
+    "subtotal": Decimal("0.00"),
+    "descuento_total": Decimal("0.00"),
+    "precio_total": Decimal("0.00"),
+}
+SUBTOTAL_NEGATIVO = {
+    "subtotal": Decimal("-0.01"),
+    "descuento_total": Decimal("0.00"),
+    "precio_total": Decimal("-0.01"),
+}
+DESCUENTO_NEGATIVO = {
+    "subtotal": Decimal("1000.00"),
+    "descuento_total": Decimal("-0.01"),
+    "precio_total": Decimal("1000.01"),
+}
 
 
 def campos_con_error(instancia):
@@ -107,8 +132,14 @@ def nuevo_item(request, venta, reserva):
 
 
 def armar(request, nuevo_item, producto, descuento, cambios):
-    """Arma el item con el producto y el descuento indicados por el nombre de su fixture."""
+    """
+    Arma el item con el producto y el descuento indicados por el nombre de su
+    fixture. Un item de reserva con un descuento por expiración lleva la fecha
+    del lote del que salen sus unidades (D-480).
+    """
     descuento = request.getfixturevalue(descuento) if descuento else None
+    if nuevo_item.padre == "reserva" and isinstance(descuento, DescPorExpiracion):
+        cambios = {"fecha_expiracion_lote": date(2026, 10, 30), **cambios}
     return nuevo_item(request.getfixturevalue(producto), descuento=descuento, **cambios)
 
 
@@ -480,7 +511,7 @@ class TestItemDeVenta:
 
 # ############################################################################
 # 4. RESERVA Y SU ITEM — MR Reserva, ItemReserva, D-299, D-311, D-314,
-#    D-317, D-320
+#    D-317, D-320, D-399
 # ############################################################################
 
 
@@ -490,6 +521,8 @@ class TestReserva:
         guardada = Reserva.objects.get(cod_reserva="RVA-00000001")
         assert guardada.cliente == cliente
         assert guardada.fecha_hora == momento(26, 9)
+        assert guardada.subtotal == Decimal("1000.00")
+        assert guardada.descuento_total == Decimal("200.00")
         assert guardada.precio_total == Decimal("800.00")
         assert guardada.estado == "Pendiente"
         campos = {campo.name for campo in Reserva._meta.get_fields()}
@@ -504,7 +537,7 @@ class TestReserva:
             ({"precio_total": None}, "precio_total"),
             ({"estado": ""}, "estado"),
             ({"estado": "Exitosa"}, "estado"),
-            ({"precio_total": Decimal("-0.01")}, "precio_total"),
+            (NEGATIVO, "precio_total"),
         ],
     )
     def test_datos_y_opciones_invalidos(self, cliente, cambios, campo):
@@ -513,7 +546,7 @@ class TestReserva:
 
     def test_precio_negativo_en_la_base(self, cliente):
         """[CP-576] paso 8"""
-        rechaza_la_base(Reserva(**datos_reserva(cliente, precio_total=Decimal("-0.01"))))
+        rechaza_la_base(Reserva(**datos_reserva(cliente, **NEGATIVO)))
 
     def test_codigo_unico(self, reserva, cliente):
         """[CP-576] paso 9"""
@@ -527,8 +560,62 @@ class TestReserva:
 
     def test_precio_cero(self, cliente):
         """[CP-576] paso 11"""
-        sin_errores(Reserva(**datos_reserva(cliente, precio_total=Decimal("0.00"))))
-        acepta_la_base(Reserva(**datos_reserva(cliente, precio_total=Decimal("0.00"))))
+        sin_errores(Reserva(**datos_reserva(cliente, **EN_CERO)))
+        acepta_la_base(Reserva(**datos_reserva(cliente, **EN_CERO)))
+
+    @pytest.mark.parametrize(
+        "cambios, campo",
+        [
+            ({"subtotal": None}, "subtotal"),
+            ({"descuento_total": None}, "descuento_total"),
+            (SUBTOTAL_NEGATIVO, "subtotal"),
+            (DESCUENTO_NEGATIVO, "descuento_total"),
+        ],
+        ids=["sin_subtotal", "sin_descuento", "subtotal_negativo", "descuento_negativo"],
+    )
+    def test_subtotal_y_descuento_invalidos(self, cliente, cambios, campo):
+        """[CP-777] pasos 1 a 4"""
+        assert campo in campos_con_error(Reserva(**datos_reserva(cliente, **cambios)))
+
+    @pytest.mark.parametrize(
+        "cambios",
+        [SUBTOTAL_NEGATIVO, DESCUENTO_NEGATIVO],
+        ids=["subtotal_negativo", "descuento_negativo"],
+    )
+    def test_subtotal_y_descuento_negativos_en_la_base(self, cliente, cambios):
+        """[CP-777] paso 5"""
+        rechaza_la_base(Reserva(**datos_reserva(cliente, **cambios)))
+
+    @pytest.mark.parametrize(
+        "precio_total", ["5000.00", "899.99", "1000.00"], ids=["5000", "899,99", "sin_restar"]
+    )
+    def test_total_distinto_de_subtotal_menos_descuento(self, cliente, precio_total):
+        """[CP-777] pasos 6 a 9"""
+        datos = datos_reserva(
+            cliente,
+            subtotal=Decimal("1000.00"),
+            descuento_total=Decimal("100.00"),
+            precio_total=Decimal(precio_total),
+        )
+        assert campos_con_error(Reserva(**datos)) == {"precio_total"}
+        rechaza_la_base(Reserva(**datos))
+
+    @pytest.mark.parametrize(
+        "cambios",
+        [
+            {
+                "subtotal": Decimal("1000.00"),
+                "descuento_total": Decimal("100.00"),
+                "precio_total": Decimal("900.00"),
+            },
+            EN_CERO,
+        ],
+        ids=["900", "cero"],
+    )
+    def test_total_igual_a_subtotal_menos_descuento(self, cliente, cambios):
+        """[CP-777] pasos 10 y 11"""
+        sin_errores(Reserva(**datos_reserva(cliente, **cambios)))
+        acepta_la_base(Reserva(**datos_reserva(cliente, **cambios)))
 
 
 class TestItemDeReserva:

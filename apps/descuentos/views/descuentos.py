@@ -1,3 +1,5 @@
+from urllib.parse import urlencode
+
 from django.contrib.auth.decorators import login_required
 from django.core.paginator import Paginator
 from django.db.models import Count
@@ -6,7 +8,8 @@ from django.utils import timezone
 
 from apps.usuarios.servicios import tiene_permiso
 
-from ..models import DescPorExpiracion, DescPorPlazo, Descuento
+from ..forms import FiltroDescuentosForm
+from ..models import DescPorExpiracion, DescPorPlazo
 
 DESCUENTOS_POR_PAGINA = 15
 PLANTILLA_COMPLETA = "descuentos/descuentos.html"
@@ -37,16 +40,12 @@ def descuentos(request):
     if not tiene_permiso(request.user, "descuentos.ver_descuentos"):
         return render(request, PLANTILLA_SIN_ACCESO, {"pantalla": "los descuentos"})
 
-    # Una pestaña desconocida muestra la de por defecto en lugar de dar error: el
-    # parámetro viene de la URL y puede escribirse a mano.
-    pestana = request.GET.get("pestana", PESTANA_POR_DEFECTO)
-    if pestana not in PESTANAS:
-        pestana = PESTANA_POR_DEFECTO
-
-    filtros = {
-        "estado": request.GET.get("estado", ""),
-        "q": request.GET.get("q", "").strip(),
-    }
+    # Una pestaña o un estado desconocidos no dan error: los filtros vienen en la
+    # URL y pueden escribirse a mano.
+    filtros = FiltroDescuentosForm(
+        request.GET, pestanas=PESTANAS, por_defecto=PESTANA_POR_DEFECTO
+    ).filtros()
+    pestana = filtros.pop("pestana")
 
     if pestana == "plazo":
         consulta = DescPorPlazo.objects.annotate(cantidad_productos=Count("productos"))
@@ -56,8 +55,7 @@ def descuentos(request):
         )
     consulta = consulta.filter(baja=False)
 
-    # Un estado desconocido no restringe, igual que "Todos".
-    if filtros["estado"] in Descuento.EstadoDescuento.values:
+    if filtros["estado"]:
         consulta = consulta.filter(estado_desc=filtros["estado"])
     if filtros["q"]:
         consulta = consulta.filter(nombre_desc__icontains=filtros["q"])
@@ -83,8 +81,9 @@ def descuentos(request):
     # plantillas de Django no permiten llamar métodos con argumentos.
     rango_paginas = paginador.get_elided_page_range(pagina.number, on_each_side=1, on_ends=1)
 
-    parametros = request.GET.copy()
-    parametros.pop("page", None)
+    # Solo los filtros validados.
+    parametros = {campo: valor for campo, valor in filtros.items() if valor}
+    parametros["pestana"] = pestana
 
     contexto = {
         "descuentos": pagina,
@@ -96,7 +95,7 @@ def descuentos(request):
         "pestana": pestana,
         "plantilla_tabla": PESTANAS[pestana],
         # Los enlaces de paginación conservan los filtros y la pestaña.
-        "querystring": parametros.urlencode(),
+        "querystring": urlencode(parametros),
     }
 
     if request.htmx:

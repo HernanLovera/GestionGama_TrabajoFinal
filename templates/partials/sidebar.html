@@ -114,7 +114,8 @@
             <span class="etiqueta">Pedidos</span>
         </a>
 
-        <a href="#" class="sidebar-item" data-etiqueta="Clientes">
+        {% if user|tiene_permiso:"clientes.ver_clientes" %}
+        <a href="{% url 'clientes:clientes' %}" class="sidebar-item {% if request.resolver_match.app_name == 'clientes' %}activo{% endif %}" data-etiqueta="Clientes" data-sin-carga>
             <span class="icono-caja">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
                      stroke-width="1.5" aria-hidden="true">
@@ -125,6 +126,7 @@
             </span>
             <span class="etiqueta">Clientes</span>
         </a>
+        {% endif %}
 
         
         {% if user|tiene_permiso:"descuentos.ver_descuentos" %}

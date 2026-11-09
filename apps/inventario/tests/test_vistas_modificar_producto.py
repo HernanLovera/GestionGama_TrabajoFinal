@@ -31,6 +31,8 @@ Puntos de contacto simulados (D-43: solo en las fronteras):
   - base de datos: para simular una falla inesperada, el guardado lanza DatabaseError.
 """
 
+import html
+import re
 from decimal import Decimal
 from unittest.mock import patch
 
@@ -39,7 +41,15 @@ from django.db import DatabaseError
 from django.urls import reverse
 
 from apps.comun.operaciones import operacion_realizada
-from apps.inventario.models import Categoria, Marca, Modelo, ProductoEmpaquetado, Tamano
+from apps.inventario.models import (
+    Categoria,
+    Marca,
+    Modelo,
+    Producto,
+    ProductoEmpaquetado,
+    ProductoFraccionado,
+    Tamano,
+)
 from apps.usuarios.models import Usuario
 from apps.usuarios.servicios import PERMISOS_PROVISORIOS
 
@@ -478,3 +488,179 @@ class TestModificarProducto:
         contenido = pagina(cliente.get(reverse(URL_INVENTARIO)))
         assert "no se pudo" in contenido
         assert contenido.index("no se pudo") < contenido.index('id="tabla-productos"')
+
+
+# ############################################################################
+# 23. DATOS ENVIADOS CONTROLADOS CON FORMULARIOS — D-418, D-420, D-421
+# ############################################################################
+
+
+def ocultos(respuesta):
+    """
+    Los datos que la confirmación reenvía ocultos hasta "Confirmar", leídos del
+    HTML, como {nombre: [valores]} (sin el token de seguridad).
+    """
+    encontrados = {}
+    for nombre, valor in re.findall(
+        r'<input type="hidden" name="([^"]+)" value="([^"]*)">', respuesta.content.decode()
+    ):
+        if nombre != "csrfmiddlewaretoken":
+            encontrados.setdefault(nombre, []).append(html.unescape(valor))
+    return encontrados
+
+
+class TestDatosControladosModificar:
+    def test_cancelar_con_los_datos_validados(self, cliente, paquete, stanley, anuncios):
+        """[CP-818] paso 1"""
+        datos = datos_empaquetado(
+            paquete,
+            nombre="  Caja de tornillos 8x50  ",
+            marca=stanley.pk,
+            cant_reposicion="020",
+        )
+
+        respuesta = enviar(cliente, URL_CANCELAR, paquete, datos)
+
+        form = respuesta.context["form"]
+        assert not form.errors
+        assert form["nombre"].value() == "Caja de tornillos 8x50"
+        assert str(form["marca"].value()) == str(stanley.pk)
+        assert str(form["cant_reposicion"].value()) == "20"
+        assert "está seguro" not in pagina(respuesta)
+        paquete.refresh_from_db()
+        assert paquete.nombre == "Caja de tornillos 6x40"
+        assert anuncios == []
+
+    @pytest.mark.parametrize("campo, valor", [("precio_compra", "abc"), ("marca", 999999)])
+    def test_cancelar_con_datos_alterados(self, cliente, paquete, anuncios, campo, valor):
+        """[CP-818] paso 2"""
+        datos = datos_empaquetado(paquete, **{campo: valor})
+
+        respuesta = enviar(cliente, URL_CANCELAR, paquete, datos)
+
+        assert set(errores(respuesta)) == {campo}
+        assert "está seguro" not in pagina(respuesta)
+        paquete.refresh_from_db()
+        assert paquete.marca.nombre == "Bahco"
+        assert anuncios == []
+
+    @pytest.mark.parametrize(
+        "nombre, mostrado, con_errores",
+        [("  Clavos sueltos  ", "Clavos sueltos", set()), ("", None, {"nombre"})],
+    )
+    def test_cancelar_del_fraccionado(
+        self, cliente, fraccionado, anuncios, nombre, mostrado, con_errores
+    ):
+        """[CP-818] paso 3"""
+        respuesta = enviar(
+            cliente, URL_CANCELAR, fraccionado, datos_fraccionado(fraccionado, nombre=nombre)
+        )
+
+        form = respuesta.context["form"]
+        assert set(form.errors) == con_errores
+        if mostrado:
+            assert form["nombre"].value() == mostrado
+        assert "está seguro" not in pagina(respuesta)
+        fraccionado.refresh_from_db()
+        assert fraccionado.nombre == "Caja de clavos 2 pulgadas - a granel"
+        assert anuncios == []
+
+    def test_la_confirmacion_lleva_los_datos_validados(self, cliente, paquete, stanley, anuncios):
+        """[CP-823] paso 1"""
+        datos = datos_empaquetado(
+            paquete,
+            nombre="  Caja de tornillos 8x50  ",
+            marca=stanley.pk,
+            cant_reposicion="020",
+            cod_producto="XXX999",  # un dato que el formulario no tiene
+        )
+
+        respuesta = enviar(cliente, URL_GUARDAR, paquete, datos)
+
+        assert "está seguro" in pagina(respuesta)
+        assert ocultos(respuesta) == {
+            "nombre": ["Caja de tornillos 8x50"],
+            "marca": [str(stanley.pk)],
+            "modelo": [str(paquete.modelo.pk)],
+            "categoria": [str(paquete.categoria.pk)],
+            "tamano": [str(paquete.tamano.pk)],
+            "precio_compra": ["1000.00"],
+            "cant_reposicion": ["20"],
+        }
+        paquete.refresh_from_db()
+        assert paquete.nombre == "Caja de tornillos 6x40"
+        assert anuncios == []
+
+    def test_la_confirmacion_del_fraccionado_lleva_los_datos_validados(
+        self, cliente, fraccionado, anuncios
+    ):
+        """[CP-823] paso 2"""
+        datos = datos_fraccionado(fraccionado, nombre="  Clavos sueltos  ", cant_stock="15")
+
+        respuesta = enviar(cliente, URL_GUARDAR, fraccionado, datos)
+
+        assert "está seguro" in pagina(respuesta)
+        assert ocultos(respuesta) == {"nombre": ["Clavos sueltos"]}
+        fraccionado.refresh_from_db()
+        assert fraccionado.nombre == "Caja de clavos 2 pulgadas - a granel"
+        assert anuncios == []
+
+
+# ############################################################################
+# 24. MODIFICACIONES DE UN PRODUCTO DADO DE BAJA MIENTRAS TANTO — CU-02, CU-05;
+#     D-531, D-535
+# ############################################################################
+
+NO_SE_PUEDE_MODIFICAR = "No se puede modificar: el producto está dado de baja."
+
+
+def dado_de_baja_antes_de(clase, operacion, paquete):
+    """
+    Reemplaza la operación de la clase: justo antes de guardar, otro usuario
+    da de baja el paquete con su fraccionado; después sigue la operación real
+    (técnica de D-514).
+    """
+    original = getattr(clase, operacion)
+
+    def otro_usuario_primero(producto, *args, **kwargs):
+        Producto.objects.filter(pk__in=[paquete.pk, paquete.producto_fraccionado.pk]).update(
+            baja=True
+        )
+        return original(producto, *args, **kwargs)
+
+    return patch.object(clase, operacion, otro_usuario_primero)
+
+
+class TestProductoDadoDeBajaAlConfirmar:
+    def test_el_empaquetado_se_dio_de_baja(self, cliente, paquete_fraccionable, anuncios):
+        """[CP-1029]"""
+        paquete = paquete_fraccionable
+        datos = datos_empaquetado(paquete, nombre="Caja de clavos 3 pulgadas")
+
+        with dado_de_baja_antes_de(ProductoEmpaquetado, "modificar", paquete):
+            respuesta = enviar(cliente, URL_CONFIRMAR, paquete, datos)
+
+        assert "HX-Refresh" not in respuesta.headers
+        assert respuesta.context["form"].non_field_errors() == [NO_SE_PUEDE_MODIFICAR]
+        assert NO_SE_PUEDE_MODIFICAR.lower() in pagina(respuesta)
+        paquete.refresh_from_db()
+        assert (paquete.baja, paquete.nombre) == (True, "Caja de clavos 2 pulgadas")
+        assert anuncios == []
+
+    def test_el_fraccionado_se_dio_de_baja(self, cliente, paquete_fraccionable, anuncios):
+        """[CP-1029]"""
+        fraccionado = paquete_fraccionable.producto_fraccionado
+        datos = datos_fraccionado(fraccionado, nombre="Clavos sueltos")
+
+        with dado_de_baja_antes_de(ProductoFraccionado, "modificar", paquete_fraccionable):
+            respuesta = enviar(cliente, URL_CONFIRMAR, fraccionado, datos)
+
+        assert "HX-Refresh" not in respuesta.headers
+        assert respuesta.context["form"].non_field_errors() == [NO_SE_PUEDE_MODIFICAR]
+        assert NO_SE_PUEDE_MODIFICAR.lower() in pagina(respuesta)
+        fraccionado.refresh_from_db()
+        assert (fraccionado.baja, fraccionado.nombre) == (
+            True,
+            "Caja de clavos 2 pulgadas - a granel",
+        )
+        assert anuncios == []

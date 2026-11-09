@@ -52,6 +52,17 @@ PERMISOS_PROVISORIOS = {
     "ventas.ver_ventas": {"gerente", "empleado"},
     # Registrar ventas: gerente y empleado.
     "ventas.registrar_venta": {"gerente", "empleado"},
+    # Anular ventas, también las de otros cajeros: gerente y empleado.
+    "ventas.anular_venta": {"gerente", "empleado"},
+    # Gestionar las reservas pendientes (confirmarlas y cancelarlas), de
+    # cualquier cliente: gerente y empleado.
+    "ventas.gestionar_reservas": {"gerente", "empleado"},
+    # Ver la pantalla de clientes (su lista y la búsqueda): gerente y empleado.
+    "clientes.ver_clientes": {"gerente", "empleado"},
+    # Dar de alta, modificar y dar de baja clientes: gerente y empleado.
+    "clientes.alta_cliente": {"gerente", "empleado"},
+    "clientes.modificar_cliente": {"gerente", "empleado"},
+    "clientes.baja_cliente": {"gerente", "empleado"},
 }
 
 

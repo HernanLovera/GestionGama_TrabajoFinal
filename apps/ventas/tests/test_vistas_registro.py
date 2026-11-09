@@ -6,14 +6,16 @@ pruebas de Django, como lo haría el navegador, y verifica lo que recibe el
 usuario y lo que queda registrado.
 
 Fuentes: CU-76, RF-12, RF-14 y las decisiones del autor D-303, D-308, D-331,
-D-334, D-353, D-359 y D-360 a D-365.
+D-334, D-353, D-359, D-360 a D-365 y D-390 a D-395.
 
 Los nombres de las URL (registrar_venta, agregar_producto, quitar_producto,
 confirmar_venta, volver_venta, cancelar_venta, cobrar_venta), de los campos
 (cargas, cantidad, codigo, metodo_de_pago, comentario, comprobante,
 cobro_efectuado) y de los datos que la ventana entrega a la plantilla (cargas,
 comprobante) se definen con estas pruebas. "cargas" es el texto del campo oculto
-con lo cargado, tal como lo reenvía el navegador.
+con lo cargado, tal como lo reenvía el navegador. Los formularios llegan a la
+plantilla como form_agregar_producto, form_confirmar_venta y form_cobro (D-393):
+cada error se busca en su campo y en el texto de la ventana.
 
 El registro usa el momento actual: la fecha y la hora se fijan en el martes
 27/10/2026 a las 10:30 (hora local). Los permisos no se simulan, salvo para
@@ -36,7 +38,7 @@ from freezegun import freeze_time
 from apps.descuentos.models import DescPorExpiracion
 from apps.inventario.models import Producto, ProductoEmpaquetado
 from apps.usuarios.servicios import PERMISOS_PROVISORIOS
-from apps.ventas.models import Venta
+from apps.ventas.models import OrdenPago, Venta
 
 from .conftest import momento, vender
 
@@ -105,6 +107,16 @@ def cobrar(navegador, confirmacion, casilla=True, comprobante=None):
 
 def stock(codigo):
     return Producto.objects.get(cod_producto=codigo).cant_stock
+
+
+def en_el_campo(respuesta, formulario, campo, error):
+    """
+    El error está en el campo del formulario que recibe la plantilla y se ve en
+    la ventana.
+    """
+    del_campo = respuesta.context[formulario].errors.get(campo, [])
+    errores = [str(mensaje).lower() for mensaje in del_campo]
+    return any(error in mensaje for mensaje in errores) and error in texto(respuesta)
 
 
 # ---------------------------------------------------------------------------- fixtures
@@ -201,7 +213,7 @@ class TestRegistrarUnaVenta:
         assert json.loads(respuesta.context["cargas"]) == []
         assert re.search(r'name="cantidad"[^>]*value="1"|value="1"[^>]*name="cantidad"', contenido)
         assert 'name="codigo"' in contenido
-        assert re.search(r'<option[^>]*value="Mercado Pago"[^>]*disabled', contenido)
+        assert re.search(r'<option[^>]*value="Mercado Pago"(?![^>]*disabled)[^>]*>', contenido)
         assert re.search(r'<option[^>]*value="Efectivo"(?![^>]*disabled)', contenido)
         assert 'name="comentario"' in contenido
         assert all(
@@ -209,6 +221,16 @@ class TestRegistrarUnaVenta:
             for dato in ("agregar", "efectivo", "mercado pago", "confirmar venta", "cancelar")
         )
         assert visible.count("$ 0,00") >= 3
+        assert set(respuesta.context["form_agregar_producto"].fields) == {
+            "cantidad",
+            "codigo",
+            "cargas",
+        }
+        assert set(respuesta.context["form_confirmar_venta"].fields) == {
+            "metodo_de_pago",
+            "comentario",
+            "cargas",
+        }
 
     def test_agregar_un_producto(self, navegador, productos):
         """[CP-692]"""
@@ -225,12 +247,14 @@ class TestRegistrarUnaVenta:
     def test_escanear_varias_veces_suma(self, navegador, productos):
         """[CP-693]"""
         tornillos = cargar(navegador, ("TOR001", "1"), ("TOR001", "1"), ("TOR001", "1"))
-        cemento = cargar(navegador, ("CEM001F", "1"), ("CEM001F", "2.5"))
+        con_coma = cargar(navegador, ("CEM001F", "1"), ("CEM001F", "2,5"))
+        con_punto = cargar(navegador, ("CEM001F", "1"), ("CEM001F", "2.5"))
 
         assert cargadas(tornillos) == [("TOR001", Decimal("3"))]
         assert "tor001 3 $ 224,00 20 % $ 537,60" in texto(tornillos)
-        assert cargadas(cemento) == [("CEM001F", Decimal("3.5"))]
-        assert "cem001f 3,5 $ 89,60 — $ 313,60" in texto(cemento)
+        for cemento in (con_coma, con_punto):
+            assert cargadas(cemento) == [("CEM001F", Decimal("3.5"))]
+            assert "cem001f 3,5 $ 89,60 — $ 313,60" in texto(cemento)
 
     def test_un_producto_en_dos_renglones(self, navegador, productos):
         """[CP-694]"""
@@ -265,7 +289,7 @@ class TestRegistrarUnaVenta:
             metodo_de_pago="Efectivo",
         )
 
-        assert error in texto(respuesta)
+        assert en_el_campo(respuesta, "form_agregar_producto", "codigo", error)
         assert cargadas(respuesta) == [("TOR001", Decimal("2"))]
         assert "tor001 2 $ 224,00 20 % $ 358,40" in texto(respuesta)
 
@@ -309,14 +333,14 @@ class TestRegistrarUnaVenta:
 
     @pytest.mark.parametrize(
         "caso",
-        ["sin_productos", "sin_metodo", "mercado_pago", "comentario_largo", "sin_stock"],
+        ["sin_productos", "sin_metodo", "metodo_inexistente", "comentario_largo", "sin_stock"],
     )
     def test_confirmar_una_venta_incompleta(self, navegador, ana, productos, caso):
         """[CP-698]"""
         cargada = (
             cargar(navegador) if caso == "sin_productos" else cargar(navegador, ("TOR001", "2"))
         )
-        metodo = {"sin_metodo": "", "mercado_pago": "Mercado Pago"}.get(caso, "Efectivo")
+        metodo = {"sin_metodo": "", "metodo_inexistente": "Debito"}.get(caso, "Efectivo")
         comentario = "x" * 201 if caso == "comentario_largo" else ""
         if caso == "sin_stock":
             vender(ana, [("TOR001", Decimal("39"))], momento(27, 10, 0))
@@ -324,14 +348,17 @@ class TestRegistrarUnaVenta:
         respuesta = confirmar(navegador, cargada, metodo, comentario)
         visible = texto(respuesta)
 
-        esperado = {
-            "sin_productos": "cargue al menos un producto.",
-            "sin_metodo": "seleccione un método de pago.",
-            "mercado_pago": "mercado pago todavía no está disponible.",
-            "comentario_largo": "el comentario admite hasta 200 caracteres.",
-            "sin_stock": "hay 1",
+        campo, esperado = {
+            "sin_productos": ("cargas", "cargue al menos un producto."),
+            "sin_metodo": ("metodo_de_pago", "seleccione un método de pago."),
+            "metodo_inexistente": ("metodo_de_pago", "seleccione un método de pago."),
+            "comentario_largo": ("comentario", "el comentario admite hasta 200 caracteres."),
+            "sin_stock": ("cargas", "hay 1"),
         }[caso]
-        assert esperado in visible
+        assert en_el_campo(respuesta, "form_confirmar_venta", campo, esperado)
+        if campo == "cargas":
+            # Lo cargado muestra su error arriba de la lista del comprobante.
+            assert visible.index(esperado) < visible.index("subtotal")
         assert "comprobante" not in respuesta.context or not respuesta.context["comprobante"]
         assert cargadas(respuesta) == cargadas(cargada)
         assert Venta.objects.count() == (1 if caso == "sin_stock" else 0)
@@ -355,6 +382,7 @@ class TestRegistrarUnaVenta:
         assert re.search(r"\sdisabled[\s=>]", boton)
         assert "volver" in visible
         assert respuesta.context["comprobante"]
+        assert set(respuesta.context["form_cobro"].fields) == {"comprobante", "cobro_efectuado"}
         assert not Venta.objects.exists()
 
     def test_volver_desde_la_confirmacion(self, navegador, productos):
@@ -382,14 +410,16 @@ class TestRegistrarUnaVenta:
 
         respuesta = cobrar(navegador, confirmacion, casilla=False)
 
-        assert "confirme que el cobro fue efectuado." in texto(respuesta)
+        assert en_el_campo(
+            respuesta, "form_cobro", "cobro_efectuado", "confirme que el cobro fue efectuado."
+        )
         assert not Venta.objects.exists()
         assert stock("TOR001") == 40
 
     def test_confirmar_el_cobro_registra_la_venta(self, navegador, ana, productos, anuncios):
         """[CP-702]"""
         confirmacion = confirmar(
-            navegador, cargar(navegador, ("TOR001", "2")), comentario="Paga con billete grande"
+            navegador, cargar(navegador, ("TOR001", "2")), comentario="  Paga con billete grande  "
         )
 
         respuesta = cobrar(navegador, confirmacion)
@@ -440,7 +470,7 @@ class TestRegistrarUnaVenta:
 
         respuesta = cobrar(navegador, confirmacion)
 
-        assert "hay 1" in texto(respuesta)
+        assert en_el_campo(respuesta, "form_confirmar_venta", "cargas", "hay 1")
         assert cargadas(respuesta) == [("TOR001", Decimal("2"))]
         assert Venta.objects.count() == 1
 
@@ -465,6 +495,20 @@ class TestRegistrarUnaVenta:
 
         assert "la confirmación venció. confírmela de nuevo." in texto(respuesta)
         assert cargadas(respuesta) == [("TOR001", Decimal("2"))]
+        assert not Venta.objects.exists()
+
+    def test_comprobante_vencido_conserva_el_comentario(self, navegador, productos, reloj):
+        """[CP-705] paso 3"""
+        carga = cargar(navegador, ("TOR001", "2"))
+        confirmacion = confirmar(navegador, carga, comentario="Paga con billete grande")
+        reloj.move_to("2026-10-27 14:31:00")  # 61 minutos después
+
+        respuesta = cobrar(navegador, confirmacion)
+
+        assert cargadas(respuesta) == [("TOR001", Decimal("2"))]
+        comentario = respuesta.context["form_confirmar_venta"]["comentario"].value()
+        assert comentario == "Paga con billete grande"
+        assert "paga con billete grande" in texto(respuesta)
         assert not Venta.objects.exists()
 
     def test_el_mismo_cobro_dos_veces(self, navegador, productos, anuncios):
@@ -536,17 +580,25 @@ class TestRegistrarUnaVenta:
         sin_codigo = pedir(
             navegador, "agregar_producto", cargas=antes.context["cargas"], codigo="", cantidad="1"
         )
-        letras = pedir(
-            navegador,
-            "agregar_producto",
-            cargas=antes.context["cargas"],
-            codigo="TOR001",
-            cantidad="abc",
-        )
+        no_numeros = [
+            pedir(
+                navegador,
+                "agregar_producto",
+                cargas=antes.context["cargas"],
+                codigo="TOR001",
+                cantidad=cantidad,
+            )
+            for cantidad in ("abc", "NaN", "Infinity")
+        ]
 
-        assert "ingrese el código del producto." in texto(sin_codigo)
-        assert "la cantidad debe ser un número." in texto(letras)
-        for respuesta in (sin_codigo, letras):
+        assert en_el_campo(
+            sin_codigo, "form_agregar_producto", "codigo", "ingrese el código del producto."
+        )
+        for respuesta in no_numeros:
+            assert en_el_campo(
+                respuesta, "form_agregar_producto", "cantidad", "la cantidad debe ser un número."
+            )
+        for respuesta in (sin_codigo, *no_numeros):
             assert cargadas(respuesta) == [("TOR001", Decimal("2"))]
 
     @pytest.mark.parametrize(
@@ -614,5 +666,86 @@ class TestRegistrarUnaVenta:
 
         visible = texto(respuesta)
         assert visible.count("no hay stock suficiente: hay 1.") == 1
+        assert en_el_campo(
+            respuesta, "form_confirmar_venta", "cargas", "no hay stock suficiente: hay 1."
+        )
         assert cargadas(respuesta) == [("TOR001", Decimal("2"))]
         assert not Venta.objects.exists()
+
+    def test_lo_cargado_deja_de_poder_armarse_al_confirmar(
+        self, navegador, productos, anuncios, settings
+    ):
+        """[CP-772]"""
+        settings.PASARELA_SIMULADA = True
+        settings.MERCADOPAGO_WEBHOOK_SECRET = "secreto-de-prueba"
+        settings.MERCADOPAGO_PLAZO_MINUTOS = 5
+        cargada = cargar(navegador, ("TOR001", "2"))
+        sin_stock = ValidationError({"TOR001": ["No hay stock suficiente: hay 1."]})
+        armar = Venta.armar
+        llamadas = []
+
+        def armado_posterior_sin_stock(*argumentos, **opciones):
+            # El primer armado es el del control del formulario; los siguientes
+            # encuentran que otro vendió el stock en ese instante.
+            llamadas.append(argumentos)
+            if len(llamadas) == 1:
+                return armar(*argumentos, **opciones)
+            raise sin_stock
+
+        with patch.object(Venta, "armar", side_effect=armado_posterior_sin_stock):
+            efectivo = confirmar(navegador, cargada)
+        with patch.object(OrdenPago, "crear", side_effect=sin_stock):
+            mercado_pago = confirmar(navegador, cargada, metodo_de_pago="Mercado Pago")
+
+        for respuesta in (efectivo, mercado_pago):
+            assert texto(respuesta).count("no hay stock suficiente: hay 1.") == 1
+            assert en_el_campo(
+                respuesta, "form_confirmar_venta", "cargas", "no hay stock suficiente: hay 1."
+            )
+            assert cargadas(respuesta) == [("TOR001", Decimal("2"))]
+        assert not Venta.objects.exists()
+        assert not OrdenPago.objects.exists()
+        assert anuncios == []
+
+    def test_un_rechazo_del_registro_que_el_armado_no_repite(self, navegador, productos, anuncios):
+        """[CP-773]"""
+        confirmacion = confirmar(navegador, cargar(navegador, ("TOR001", "2")))
+        rechazo = ValidationError({"TOR001": ["Error simulado del registro."]})
+
+        with patch.object(Venta, "registrar", side_effect=rechazo):
+            respuesta = cobrar(navegador, confirmacion)
+
+        assert texto(respuesta).count("error simulado del registro.") == 1
+        assert en_el_campo(
+            respuesta, "form_confirmar_venta", "cargas", "error simulado del registro."
+        )
+        assert cargadas(respuesta) == [("TOR001", Decimal("2"))]
+        assert "tor001 2 $ 224,00 20 % $ 358,40" in texto(respuesta)
+        assert not Venta.objects.exists()
+        assert stock("TOR001") == 40
+        assert anuncios == []
+
+    def test_volver_o_quitar_cuando_lo_cargado_ya_no_se_puede_armar(
+        self, navegador, ana, productos
+    ):
+        """[CP-774]"""
+        confirmacion = confirmar(navegador, cargar(navegador, ("TOR001", "2"), ("LAT001", "1")))
+        vender(ana, [("TOR001", Decimal("39"))], momento(27, 10, 0))
+
+        vuelta = pedir(
+            navegador,
+            "volver_venta",
+            cargas=confirmacion.context["cargas"],
+            metodo_de_pago="Efectivo",
+        )
+        sin_latex = pedir(
+            navegador, "quitar_producto", cargas=vuelta.context["cargas"], codigo="LAT001"
+        )
+
+        assert cargadas(vuelta) == [("TOR001", Decimal("2")), ("LAT001", Decimal("1"))]
+        assert cargadas(sin_latex) == [("TOR001", Decimal("2"))]
+        for respuesta in (vuelta, sin_latex):
+            assert en_el_campo(
+                respuesta, "form_confirmar_venta", "cargas", "no hay stock suficiente: hay 1."
+            )
+        assert Venta.objects.count() == 1

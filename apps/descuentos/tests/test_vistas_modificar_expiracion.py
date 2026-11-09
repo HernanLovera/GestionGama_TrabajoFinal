@@ -32,6 +32,8 @@ Puntos de contacto simulados (D-43: solo en las fronteras):
   - base de datos: para simular una falla inesperada, el guardado lanza DatabaseError.
 """
 
+import html
+import re
 from datetime import timedelta
 from decimal import Decimal
 from unittest.mock import patch
@@ -393,3 +395,73 @@ class TestModificarExpiracion:
         contenido = pestana_expiracion(cliente)
         assert "no se pudo" in contenido
         assert contenido.index("no se pudo") < contenido.index('id="tabla-descuentos"')
+
+
+# ############################################################################
+# 21. DATOS ENVIADOS CONTROLADOS CON FORMULARIOS — D-413, D-416
+# ############################################################################
+
+
+def ocultos(respuesta):
+    """
+    Los datos que la confirmación reenvía ocultos hasta "Confirmar", leídos del
+    HTML, como {nombre: [valores]} (sin el token de seguridad).
+    """
+    encontrados = {}
+    for nombre, valor in re.findall(
+        r'<input type="hidden" name="([^"]+)" value="([^"]*)">', respuesta.content.decode()
+    ):
+        if nombre != "csrfmiddlewaretoken":
+            encontrados.setdefault(nombre, []).append(html.unescape(valor))
+    return encontrados
+
+
+class TestDatosControladosModificarExpiracion:
+    def test_cancelar_con_los_datos_validados(self, cliente, desc_expiracion, anuncios):
+        """[CP-812] paso 1"""
+        enviados = datos(nombre_desc=" Vencimiento latex 2027 ", porcentaje_desc="030")
+
+        respuesta = enviar(cliente, URL_CANCELAR, desc_expiracion.pk, enviados)
+
+        form = respuesta.context["form"]
+        assert not form.errors
+        assert form["nombre_desc"].value() == "Vencimiento latex 2027"
+        assert str(form["porcentaje_desc"].value()) == "30"
+        assert str(form["dias_anticipacion"].value()) == "12"
+        assert "está seguro" not in pagina(respuesta)
+        assert sin_cambios(desc_expiracion)
+        assert anuncios == []
+
+    @pytest.mark.parametrize(
+        "cambios, campo",
+        [
+            ({"dias_anticipacion": "1"}, "dias_anticipacion"),
+            ({"porcentaje_desc": "abc"}, "porcentaje_desc"),
+        ],
+        ids=["un_dia", "porcentaje_abc"],
+    )
+    def test_cancelar_con_datos_alterados(self, cliente, desc_expiracion, anuncios, cambios, campo):
+        """[CP-812] paso 2"""
+        respuesta = enviar(cliente, URL_CANCELAR, desc_expiracion.pk, datos(**cambios))
+
+        assert campo in errores(respuesta)
+        assert "está seguro" not in pagina(respuesta)
+        assert sin_cambios(desc_expiracion)
+        assert anuncios == []
+
+    def test_la_confirmacion_lleva_los_datos_validados(self, cliente, desc_expiracion, anuncios):
+        """[CP-814] paso 2"""
+        enviados = datos(
+            nombre_desc=" Vencimiento latex 2027 ", porcentaje_desc="030", dias_anticipacion="012"
+        )
+
+        respuesta = enviar(cliente, URL_GUARDAR, desc_expiracion.pk, enviados)
+
+        assert "está seguro" in pagina(respuesta)
+        assert ocultos(respuesta) == {
+            "nombre_desc": ["Vencimiento latex 2027"],
+            "porcentaje_desc": ["30"],
+            "dias_anticipacion": ["12"],
+        }
+        assert sin_cambios(desc_expiracion)
+        assert anuncios == []

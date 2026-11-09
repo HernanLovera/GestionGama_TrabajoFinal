@@ -1,0 +1,30 @@
+{% comment %}
+  PRODUCTOS DE UNA RESERVA - Gestion Gama
+  ----------------------------------------------------------------------------
+  Los datos de la reserva y la lista de productos que la componen, en dos
+  columnas, como la ventana de los productos de una venta.
+
+  Las dos columnas estan en _detalle_reserva.html, que comparte con la ventana
+  de la cancelacion.
+{% endcomment %}
+
+<div class="modal-fondo">
+    <div class="modal-caja modal-caja-venta" role="dialog" aria-modal="true"
+         aria-labelledby="titulo-detalle-reserva">
+
+        <button type="button" class="modal-cerrar modal-cerrar-flotante"
+                onclick="cerrarModal()" aria-label="Cerrar">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                 stroke-width="2" aria-hidden="true">
+                <line x1="18" y1="6" x2="6" y2="18"></line>
+                <line x1="6" y1="6" x2="18" y2="18"></line>
+            </svg>
+        </button>
+
+        <div class="venta-columnas">
+
+            {% include "ventas/partials/_detalle_reserva.html" %}
+
+        </div>
+    </div>
+</div>

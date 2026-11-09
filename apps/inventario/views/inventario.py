@@ -1,9 +1,13 @@
+from urllib.parse import urlencode
+
 from django.contrib.auth.decorators import login_required
 from django.core.paginator import Paginator
 from django.shortcuts import render
 
 from apps.usuarios.servicios import tiene_permiso
+from apps.ventas.servicios import vencer_cobros_pendientes
 
+from ..forms import FiltroInventarioForm
 from ..models import (
     Categoria,
     FormulaCalculo,
@@ -37,8 +41,13 @@ def inventario(request):
     if not tiene_permiso(request.user, "inventario.ver_inventario"):
         return render(request, PLANTILLA_SIN_ACCESO, {"pantalla": "el inventario"})
 
-    filtros = leer_filtros(request)
-    categoria, subcategoria, subcategoria_2 = leer_categorias(request)
+    # El stock apartado por órdenes de Mercado Pago vencidas vuelve antes de mostrarlo.
+    vencer_cobros_pendientes()
+
+    filtros = FiltroInventarioForm(request.GET).filtros()
+    categoria = filtros.pop("categoria")
+    subcategoria = filtros.pop("subcategoria")
+    subcategoria_2 = filtros.pop("subcategoria_2")
 
     consulta = aplicar_filtros(
         Producto.objects.filter(baja=False).select_related(
@@ -67,6 +76,16 @@ def inventario(request):
     pagina = paginador.get_page(request.GET.get("page"))
     rango_paginas = paginador.get_elided_page_range(pagina.number, on_each_side=1, on_ends=1)
 
+    # Los enlaces de las páginas conservan los filtros validados, sin la página.
+    parametros = {campo: valor for campo, valor in filtros.items() if valor}
+    for nivel, elegida in [
+        ("categoria", categoria),
+        ("subcategoria", subcategoria),
+        ("subcategoria_2", subcategoria_2),
+    ]:
+        if elegida:
+            parametros[nivel] = elegida.pk
+
     contexto = {
         "productos": pagina,
         "pagina": pagina,
@@ -74,7 +93,7 @@ def inventario(request):
         "elipsis": paginador.ELLIPSIS,
         "total_resultados": total_resultados,
         "filtros": filtros,
-        "querystring": querystring_sin_pagina(request),
+        "querystring": urlencode(parametros),
         # Desplegables de categoría en cascada: el segundo ofrece las
         # subcategorías de la categoría elegida, y el tercero, las de la
         # subcategoría elegida. Sin elección en el nivel anterior, quedan vacíos.
@@ -101,51 +120,6 @@ def inventario(request):
     return render(request, PLANTILLA_PRINCIPAL, contexto)
 
 
-def leer_filtros(request):
-    """
-    Lee de la URL los filtros elegidos por el usuario. Un filtro que no viene
-    (o viene vacío) no restringe la lista: equivale a "Todos".
-    """
-    return {
-        "tipo": request.GET.get("tipo", ""),
-        "marca": request.GET.get("marca", ""),
-        "modelo": request.GET.get("modelo", ""),
-        "tamano": request.GET.get("tamano", ""),
-        "estado": request.GET.get("estado", ""),
-        "q": request.GET.get("q", "").strip(),
-        "campo": request.GET.get("campo", "nombre"),
-    }
-
-
-def leer_categorias(request):
-    """
-    Devuelve la categoría, la subcategoría y la subcategoría de segundo nivel
-    elegidas en los desplegables en cascada (None si no se eligió).
-
-    Cada nivel solo se toma si es una subcategoría activa del nivel anterior.
-    Así, al cambiar la categoría, la subcategoría que el navegador todavía
-    envía (la de la categoría anterior) se descarta y la lista no queda
-    filtrada por una combinación imposible.
-    """
-    categoria = buscar_categoria(request.GET.get("categoria"), padre=None)
-    subcategoria = (
-        buscar_categoria(request.GET.get("subcategoria"), padre=categoria) if categoria else None
-    )
-    subcategoria_2 = (
-        buscar_categoria(request.GET.get("subcategoria_2"), padre=subcategoria)
-        if subcategoria
-        else None
-    )
-    return categoria, subcategoria, subcategoria_2
-
-
-def buscar_categoria(valor, padre):
-    """Categoría activa con ese id y ese padre, o None si no la hay."""
-    if not valor or not valor.isdigit():
-        return None
-    return Categoria.objects.filter(pk=valor, padre=padre, baja=False).first()
-
-
 def obtener_subcategorias(categoria):
     """
     La categoría y todas sus subcategorías (hasta dos niveles por debajo): al
@@ -170,12 +144,11 @@ def aplicar_filtros(queryset, filtros):
     if filtros["tipo"]:
         queryset = queryset.filter(tipo_producto=filtros["tipo"])
 
-    # Marca, modelo y tamaño llegan como id. Un valor que no es un número, o que es
-    # de una clasificación dada de baja, se ignora: equivale a "Todas".
-    for campo, clase in [("marca", Marca), ("modelo", Modelo), ("tamano", Tamano)]:
-        valor = filtros[campo]
-        if valor.isdigit() and clase.objects.filter(pk=valor, baja=False).exists():
-            queryset = queryset.filter(**{f"{campo}_id": valor})
+    # Marca, modelo y tamaño llegan como el id de una clasificación activa, o
+    # vacíos ("Todas").
+    for campo in ("marca", "modelo", "tamano"):
+        if filtros[campo]:
+            queryset = queryset.filter(**{f"{campo}_id": filtros[campo]})
 
     if filtros["estado"]:
         queryset = queryset.filter(estado_stock=filtros["estado"])
@@ -188,16 +161,3 @@ def aplicar_filtros(queryset, filtros):
             queryset = queryset.filter(nombre__icontains=filtros["q"])
 
     return queryset
-
-
-def querystring_sin_pagina(request):
-    """
-    Devuelve la query string actual pero sin el parámetro de página.
-
-    Sirve para armar los enlaces de paginación sin perder los filtros que
-    ya estaban aplicados, y sin terminar con dos parámetros "page"
-    pisándose en la misma URL.
-    """
-    parametros = request.GET.copy()
-    parametros.pop("page", None)
-    return parametros.urlencode()

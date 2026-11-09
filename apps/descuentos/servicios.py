@@ -11,6 +11,7 @@ de descuentos.
 
 from decimal import Decimal
 
+from django.db import transaction
 from django.urls import reverse
 
 from apps.usuarios.servicios import tiene_permiso
@@ -114,8 +115,11 @@ def descontar_lotes_por_fraccionamiento(paquete, cantidad_a_fraccionar):
         lista -> la propuesta de lotes, como pares (fecha de vencimiento, cantidad).
     """
     from apps.descuentos.models import DescPorExpiracion
+    from apps.ventas.servicios import cancelar_reservas_obsoletas
 
     descontados = descontar_unidades_de_lotes(paquete, cantidad_a_fraccionar)
+    # Un lote reservado del empaquetado puede haber dejado de existir.
+    cancelar_reservas_obsoletas()
     fraccionado = getattr(paquete, "producto_fraccionado", None)
     descuento = DescPorExpiracion.objects.filter(producto=fraccionado, baja=False).first()
     if descuento is None:
@@ -145,6 +149,39 @@ def descontar_unidades_de_lotes(producto, cantidad):
         return []
     cargadas = sum((lote.cant_unidades for lote in descuento.lotes.all()), Decimal("0"))
     return descuento.descontar_lotes(min(Decimal(cantidad), cargadas))
+
+
+def devolver_unidades_a_lotes(producto, lotes):
+    """
+    Devuelve a los lotes las unidades que se les descontaron, cuando vuelven al
+    stock (por ejemplo, una orden de Mercado Pago que no se aprobó).
+
+    Se devuelven al descuento por expiración vigente del producto: suma la
+    cantidad al lote de esa fecha o, si ya no existe, lo vuelve a crear, aunque
+    la fecha haya pasado (lo elimina después la venta siguiente o la tarea
+    diaria, como cualquier lote vencido). Recalcula el estado del descuento. Si
+    el producto no tiene un descuento vigente, no hace nada: los lotes de un
+    descuento dado de baja se conservan solo como registro. No cambia el stock.
+
+    Recibe: el producto y los lotes, como pares (fecha de vencimiento, cantidad).
+    Devuelve: nada.
+    """
+    from apps.descuentos.models import DescPorExpiracion, Lote
+
+    descuento = DescPorExpiracion.objects.filter(producto=producto, baja=False).first()
+    if descuento is None or not lotes:
+        return
+    with transaction.atomic():
+        for vence, cantidad in lotes:
+            lote = descuento.lotes.filter(fecha_expiracion=vence).first()
+            if lote is None:
+                Lote.objects.create(
+                    descuento=descuento, cant_unidades=cantidad, fecha_expiracion=vence
+                )
+            else:
+                lote.cant_unidades += cantidad
+                lote.save()
+        descuento.actualizar_estado()
 
 
 def descuentos_del_producto(producto):

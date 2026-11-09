@@ -712,6 +712,8 @@ class TestPropuestaDeLotes:
         assert lista(respuesta) == [(Decimal("30"), en(20)), (Decimal("37.5"), en(60))]
         contenido = pagina(respuesta)
         assert "cargue las 20 unidades restantes para continuar" in contenido
+        assert "modal-error" not in contenido  # ningún error, tampoco el de lo que falta cargar
+        assert "faltan cargar" not in contenido
         assert not se_puede_cerrar(contenido)
         assert guardados(con_aumento) == [(Decimal("37.5"), en(60))]
         assert anuncios == []

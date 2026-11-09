@@ -17,7 +17,7 @@ from apps.proveedores.servicios import producto_en_consulta_pendiente
 from apps.usuarios.servicios import tiene_permiso
 from apps.ventas.servicios import producto_en_reserva_pendiente
 
-from ..forms import FraccionarForm, ProductoEmpaquetadoAltaForm
+from ..forms import FraccionarForm, ProductoEmpaquetadoAltaForm, datos_ocultos
 from ..models import ProductoEmpaquetado, ProductoFraccionado, formatear_decimal
 from .comunes import (
     config_segun_tipo,
@@ -80,11 +80,8 @@ def confirmar_agregar(request):
             ),
             "url_aplicar": reverse("inventario:aplicar_agregar"),
             "url_volver": reverse("inventario:volver_agregar"),
-            # Los datos viajan como campos ocultos hasta la confirmación. Las
-            # casillas sin marcar no se envían, igual que en el formulario.
-            "datos": [
-                (campo, request.POST[campo]) for campo in form.fields if campo in request.POST
-            ],
+            # Los datos validados viajan como campos ocultos hasta la confirmación.
+            "datos": datos_ocultos(form),
         },
     )
 
@@ -97,14 +94,16 @@ def volver_agregar(request):
     datos que el usuario había cargado, para que pueda corregir algo antes de
     agregar el producto.
 
-    Se usan como valores iniciales y no como datos enviados, para no volver a
-    validarlos: ya se validaron al presionar "Agregar".
+    Los datos se vuelven a validar, porque viajaron ocultos y pudieron cambiar:
+    si son válidos, el formulario los muestra validados y sin errores; si no,
+    con el error en cada dato.
     """
     if not tiene_permiso(request.user, "inventario.alta_producto"):
         return render(request, PLANTILLA_ALTA, {"sin_acceso": True})
-    return render(
-        request, PLANTILLA_ALTA, {"form": ProductoEmpaquetadoAltaForm(initial=request.POST.dict())}
-    )
+    form = ProductoEmpaquetadoAltaForm(request.POST)
+    if form.is_valid():
+        form = ProductoEmpaquetadoAltaForm(initial=dict(datos_ocultos(form)))
+    return render(request, PLANTILLA_ALTA, {"form": form})
 
 
 @login_required
@@ -251,10 +250,8 @@ def confirmar_edicion_producto(request, pk):
             "mensaje": f'¿Está seguro de que quiere modificar el producto "{producto.nombre}"?',
             "url_aplicar": reverse("inventario:aplicar_edicion_producto", args=[pk]),
             "url_volver": reverse("inventario:volver_edicion_producto", args=[pk]),
-            # Los cambios viajan como campos ocultos hasta la confirmación.
-            "datos": [
-                (campo, request.POST[campo]) for campo in form.fields if campo in request.POST
-            ],
+            # Los cambios validados viajan como campos ocultos hasta la confirmación.
+            "datos": datos_ocultos(form),
         },
     )
 
@@ -266,15 +263,18 @@ def volver_edicion_producto(request, pk):
     Botón "Cancelar" de la confirmación: vuelve al formulario de modificación
     con los cambios que el usuario había hecho, para que pueda corregir algo.
 
-    Se usan como valores iniciales y no como datos enviados, para no volver a
-    validarlos: ya se validaron al presionar "Guardar".
+    Los cambios se vuelven a validar, porque viajaron ocultos y pudieron
+    cambiar: si son válidos, el formulario los muestra validados y sin
+    errores; si no, con el error en cada dato.
     """
     producto, aviso = producto_a_modificar(request, pk)
     if aviso:
         return aviso
 
     config = config_segun_tipo(producto)
-    form = config["form"](producto=producto, initial=request.POST.dict())
+    form = config["form"](request.POST, producto=producto)
+    if form.is_valid():
+        form = config["form"](producto=producto, initial=dict(datos_ocultos(form)))
     return render(request, config["plantilla"], contexto_producto(producto, form))
 
 
@@ -312,8 +312,9 @@ def aplicar_edicion_producto(request, pk):
             **form.cleaned_data,
         )
     except ValidationError as error:
-        # Lo que informe el modelo al guardar, cada error en su campo.
-        for campo, mensajes in error.message_dict.items():
+        # Lo que informe el modelo al guardar, en su campo si lo tiene.
+        errores = error.message_dict if hasattr(error, "error_dict") else {None: error.messages}
+        for campo, mensajes in errores.items():
             for mensaje in mensajes:
                 form.add_error(campo if campo in form.fields else None, mensaje)
         return render(request, config["plantilla"], contexto_producto(producto, form))
@@ -523,13 +524,16 @@ def confirmar_fraccionar(request, pk):
 def volver_fraccionar(request, pk):
     """
     Botón "Cancelar" de la confirmación: vuelve al formulario con la cantidad
-    que el usuario había cargado. Se usa como valor inicial, sin volver a
-    validarla.
+    que el usuario había cargado. La cantidad se vuelve a validar, porque viajó
+    oculta y pudo cambiar: si es válida, el formulario la muestra validada; si
+    no, con el error.
     """
     paquete, aviso = validar_operacion_fraccionar(request, pk)
     if aviso:
         return aviso
-    form = FraccionarForm(paquete=paquete, initial=request.POST.dict())
+    form = FraccionarForm(request.POST, paquete=paquete)
+    if form.is_valid():
+        form = FraccionarForm(paquete=paquete, initial=form.cleaned_data)
     return render(request, PLANTILLA_FRACCIONAR, {"paquete": paquete, "form": form})
 
 

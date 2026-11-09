@@ -19,7 +19,12 @@ from apps.proveedores.servicios import (
     iniciar_reposicion_automatica,
     producto_en_consulta_pendiente,
 )
-from apps.ventas.servicios import producto_en_reserva_pendiente
+from apps.ventas.servicios import (
+    cancelar_reservas_obsoletas,
+    producto_en_cobro_pendiente,
+    producto_en_reserva_pendiente,
+    vencer_cobros_pendientes,
+)
 
 # Precisión de los precios. Se usa Decimal y no float porque los flotantes
 # tienen errores de redondeo que, acumulados sobre montos de venta, producen
@@ -182,9 +187,18 @@ class FormulaCalculo(models.Model):
         cada paquete se actualiza también su fraccionado. Si con la fórmula
         vigente algún precio superara el máximo, se informa con un error general
         que nombra el producto.
+
+        Los paquetes quedan bloqueados hasta el final y se leen de la base, en el
+        orden de su clave, como en la venta: una venta en curso termina primero y
+        el recálculo guarda el stock que dejó; uno que se está dando de baja ya
+        no está entre los activos cuando termina la baja, y se omite.
         """
-        productos = ProductoEmpaquetado.objects.filter(precio_compra__gt=0, baja=False)
         with transaction.atomic():
+            productos = (
+                ProductoEmpaquetado.objects.select_for_update()
+                .filter(precio_compra__gt=0, baja=False)
+                .order_by("pk")
+            )
             for producto in productos:
                 try:
                     producto.save()
@@ -930,6 +944,8 @@ class ProductoEmpaquetado(Producto):
                 # provocó el aumento.
                 if self.cant_stock < stock_anterior:
                     descontar_unidades_de_lotes(self, stock_anterior - self.cant_stock)
+                    # Un lote reservado puede haber dejado de existir.
+                    cancelar_reservas_obsoletas()
 
             # Reposición automática: si el stock disminuyó y quedó bajo el
             # umbral. Se avisa a proveedores cuando la operación queda confirmada;
@@ -1024,30 +1040,39 @@ class ProductoEmpaquetado(Producto):
         a mano: solo lo cambian los procesos del sistema. save() valida,
         recalcula precio y estado, y propaga al fraccionado. Si algo falla, no queda
         nada modificado y el objeto vuelve a coincidir con la base.
+
+        Se hace con el producto bloqueado y releído: el stock que se guarda es el
+        de la base, aunque una venta u otro proceso lo haya cambiado después de
+        leer el producto, y un producto dado de baja mientras tanto no se
+        modifica (ni se reactiva).
         """
         # save() convertiría un precio vacío en 0: en la modificación se rechaza antes.
         if precio_compra is None:
             raise ValidationError({"precio_compra": "El precio de compra es obligatorio."})
 
-        (
-            self.nombre,
-            self.marca,
-            self.modelo,
-            self.categoria,
-            self.tamano,
-            self.precio_compra,
-            self.cant_reposicion,
-        ) = (
-            nombre,
-            marca,
-            modelo,
-            categoria,
-            tamano,
-            precio_compra,
-            cant_reposicion,
-        )
         try:
             with transaction.atomic():
+                list(Producto.objects.select_for_update().filter(pk=self.pk))
+                self.refresh_from_db()
+                if self.baja:
+                    raise ValidationError("No se puede modificar: el producto está dado de baja.")
+                (
+                    self.nombre,
+                    self.marca,
+                    self.modelo,
+                    self.categoria,
+                    self.tamano,
+                    self.precio_compra,
+                    self.cant_reposicion,
+                ) = (
+                    nombre,
+                    marca,
+                    modelo,
+                    categoria,
+                    tamano,
+                    precio_compra,
+                    cant_reposicion,
+                )
                 self.save()
         except Exception:  # validación o falla al guardar
             self.refresh_from_db()
@@ -1060,10 +1085,18 @@ class ProductoEmpaquetado(Producto):
         producto actualizado, para que la pantalla decida si pregunta por la
         reposición. Si el valor no es válido, no queda nada modificado y el
         objeto vuelve a coincidir con la base.
+
+        Como en la modificación, se hace con el producto bloqueado y releído: el
+        estado se calcula con el stock de la base, y un producto dado de baja
+        mientras tanto no se modifica.
         """
-        self.umbral_minimo = umbral_minimo
         try:
             with transaction.atomic():
+                list(Producto.objects.select_for_update().filter(pk=self.pk))
+                self.refresh_from_db()
+                if self.baja:
+                    raise ValidationError("No se puede modificar: el producto está dado de baja.")
+                self.umbral_minimo = umbral_minimo
                 self.save()
         except ValidationError:
             self.refresh_from_db()
@@ -1125,6 +1158,8 @@ class ProductoEmpaquetado(Producto):
         """
         if self.baja:
             raise ValidationError("No se puede fraccionar: el producto está dado de baja.")
+        # Las unidades apartadas por órdenes de Mercado Pago vencidas vuelven antes.
+        vencer_cobros_pendientes()
 
         # Referencia tomada antes: refresh_from_db() descarta la relación en memoria.
         fraccionado = getattr(self, "producto_fraccionado", None)
@@ -1242,32 +1277,56 @@ class ProductoEmpaquetado(Producto):
         Ambos registros se conservan.
 
         Se rechaza si ya está dado de baja o si el producto participa de
-        un pedido, una consulta de disponibilidad o una reserva pendiente, o su
-        fraccionado de una reserva pendiente.
+        un pedido, una consulta de disponibilidad, una reserva o un cobro de
+        Mercado Pago pendiente, o su fraccionado de una reserva o un cobro
+        pendiente.
         Si algún módulo falla, no se da de baja nada.
+
+        El producto y su fraccionado quedan bloqueados antes de controlar: una
+        venta o una orden de Mercado Pago que los está usando termina primero, y
+        ninguna nueva se cuela entre el control y la baja.
         """
         if self.baja:
             raise ValidationError("El producto ya está dado de baja.")
 
         fraccionado = getattr(self, "producto_fraccionado", None)
-
-        if producto_en_pedido_pendiente(self):
-            raise ValidationError(
-                "No se puede dar de baja: el producto está en un pedido pendiente."
-            )
-        if producto_en_consulta_pendiente(self):
-            raise ValidationError(
-                "No se puede dar de baja: el producto está en una consulta de "
-                "disponibilidad pendiente."
-            )
-        if producto_en_reserva_pendiente(self) or (
-            fraccionado and producto_en_reserva_pendiente(fraccionado)
-        ):
-            raise ValidationError(
-                "No se puede dar de baja: el producto está en una reserva pendiente."
-            )
+        # Las unidades apartadas por órdenes de Mercado Pago vencidas vuelven antes.
+        vencer_cobros_pendientes()
 
         with transaction.atomic():
+            # En el orden de la clave, como la venta. El stock se lee de la base:
+            # guardar el leído antes pisaría lo que cambió otra operación.
+            productos = [self] + ([fraccionado] if fraccionado else [])
+            stock = dict(
+                Producto.objects.select_for_update()
+                .filter(pk__in=[producto.pk for producto in productos])
+                .order_by("pk")
+                .values_list("pk", "cant_stock")
+            )
+            for producto in productos:
+                producto.cant_stock = stock[producto.pk]
+            if producto_en_pedido_pendiente(self):
+                raise ValidationError(
+                    "No se puede dar de baja: el producto está en un pedido pendiente."
+                )
+            if producto_en_consulta_pendiente(self):
+                raise ValidationError(
+                    "No se puede dar de baja: el producto está en una consulta de "
+                    "disponibilidad pendiente."
+                )
+            if producto_en_reserva_pendiente(self) or (
+                fraccionado and producto_en_reserva_pendiente(fraccionado)
+            ):
+                raise ValidationError(
+                    "No se puede dar de baja: el producto está en una reserva pendiente."
+                )
+            if producto_en_cobro_pendiente(self) or (
+                fraccionado and producto_en_cobro_pendiente(fraccionado)
+            ):
+                raise ValidationError(
+                    "No se puede dar de baja: el producto está en un cobro pendiente."
+                )
+
             self.baja = True
             self.save()
             quitar_de_descuentos(self)
@@ -1349,6 +1408,8 @@ class ProductoFraccionado(Producto):
                 # provocó el aumento.
                 if self.cant_stock < stock_anterior:
                     descontar_unidades_de_lotes(self, stock_anterior - self.cant_stock)
+                    # Un lote reservado puede haber dejado de existir.
+                    cancelar_reservas_obsoletas()
 
     @classmethod
     def crear(cls, paquete, cod_producto):
@@ -1379,10 +1440,19 @@ class ProductoFraccionado(Producto):
         Modificación del producto fraccionado: solo el nombre, obligatorio (el
         stock lo cambian los procesos del sistema). Si no es válido, no queda
         nada modificado y el objeto vuelve a coincidir con la base.
+
+        Como la del empaquetado, se hace con el producto bloqueado y releído: se
+        guarda el stock de la base, y uno dado de baja mientras tanto no se
+        modifica.
         """
-        self.nombre = nombre
         try:
-            self.save()
+            with transaction.atomic():
+                list(Producto.objects.select_for_update().filter(pk=self.pk))
+                self.refresh_from_db()
+                if self.baja:
+                    raise ValidationError("No se puede modificar: el producto está dado de baja.")
+                self.nombre = nombre
+                self.save()
         except Exception:  # validación o falla al guardar
             self.refresh_from_db()
             raise

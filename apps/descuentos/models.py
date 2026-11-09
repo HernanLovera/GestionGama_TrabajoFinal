@@ -24,8 +24,22 @@ from django.db.models import Q
 from django.utils import timezone
 
 from apps.inventario.models import CENTAVOS, Producto, es_entero
+from apps.ventas.servicios import vencer_cobros_pendientes
 
 CIEN = Decimal("100")
+
+
+def pedir_notificacion(descuento):
+    """
+    Le pide a clientes que notifique la promoción del descuento a los clientes,
+    porque empezó a aplicarse o suma unidades para reservar. El envío se hace
+    en segundo plano, recién cuando se confirma la operación que lo pidió.
+    """
+    # Se importa acá y no arriba: clientes usa los modelos de descuentos para
+    # armar el correo, y al revés se importarían mutuamente.
+    from apps.clientes import servicios
+
+    servicios.notificar_promocion(descuento)
 
 
 def validar_fecha(dia, mes, campo_dia, campo_mes):
@@ -104,10 +118,24 @@ class Descuento(models.Model):
             raise ValidationError(errores)
         self.full_clean()
 
-    def dar_baja(self):
-        """Baja lógica: el descuento se conserva para el historial."""
+    def controlar_baja(self):
+        """
+        Controla que el descuento se pueda dar de baja: que no lo esté ya y que
+        no esté aplicado en una reserva pendiente. Si no, lanza el error con el
+        mensaje para el usuario.
+        """
+        from apps.ventas.servicios import descuento_en_reserva_pendiente
+
         if self.baja:
             raise ValidationError("El descuento está dado de baja.")
+        if descuento_en_reserva_pendiente(self):
+            raise ValidationError(
+                "No se puede dar de baja el descuento: está aplicado en una reserva pendiente."
+            )
+
+    def dar_baja(self):
+        """Baja lógica: el descuento se conserva para el historial."""
+        self.controlar_baja()
         self.baja = True
         self.save()
 
@@ -224,6 +252,8 @@ class DescPorPlazo(Descuento):
         with transaction.atomic():
             descuento.save()
             descuento.productos.set(productos)
+            if descuento.aplica_en(timezone.localdate()):
+                pedir_notificacion(descuento)
         return descuento
 
     def modificar(self, nombre_desc, porcentaje_desc):
@@ -250,6 +280,8 @@ class DescPorPlazo(Descuento):
             raise ValidationError("El descuento ya está activo.")
         self.estado_desc = self.EstadoDescuento.ACTIVO
         self.save()
+        if self.aplica_en(timezone.localdate()):
+            pedir_notificacion(self)
         return self
 
     def desactivar(self):
@@ -258,6 +290,12 @@ class DescPorPlazo(Descuento):
             raise ValidationError("El descuento está dado de baja.")
         if self.estado_desc == self.EstadoDescuento.INACTIVO:
             raise ValidationError("El descuento ya está inactivo.")
+        from apps.ventas.servicios import descuento_en_reserva_pendiente
+
+        if descuento_en_reserva_pendiente(self):
+            raise ValidationError(
+                "No se puede desactivar el descuento: está aplicado en una reserva pendiente."
+            )
         self.estado_desc = self.EstadoDescuento.INACTIVO
         self.save()
         return self
@@ -347,6 +385,8 @@ class DescPorExpiracion(Descuento):
         """
         if self.baja:
             raise ValidationError("El descuento está dado de baja.")
+        fecha = fecha or timezone.localdate()
+        antes = self.lotes_en_anticipacion(fecha)
         self.nombre_desc = nombre_desc
         self.porcentaje_desc = porcentaje_desc
         self.dias_anticipacion = dias_anticipacion
@@ -354,6 +394,9 @@ class DescPorExpiracion(Descuento):
             with transaction.atomic():
                 self.save()
                 self.actualizar_estado(fecha)
+                self.pedir_notificacion_si_suma(antes, fecha)
+                # Con otra anticipación, un lote reservado puede quedar afuera.
+                cancelar_reservas_obsoletas(fecha)
         except ValidationError:
             self.refresh_from_db()
             raise
@@ -368,10 +411,30 @@ class DescPorExpiracion(Descuento):
         """
         if self.baja:
             return False
-        return any(
-            0 <= (lote.fecha_expiracion - fecha).days <= self.dias_anticipacion
+        return bool(self.lotes_en_anticipacion(fecha))
+
+    def lotes_en_anticipacion(self, fecha):
+        """
+        Los lotes que en la fecha vencen en tantos días como la anticipación, o
+        menos, como {fecha de vencimiento: unidades}. La fecha identifica al
+        lote dentro del descuento.
+        """
+        return {
+            lote.fecha_expiracion: lote.cant_unidades
             for lote in self.lotes.all()
-        )
+            if 0 <= (lote.fecha_expiracion - fecha).days <= self.dias_anticipacion
+        }
+
+    def pedir_notificacion_si_suma(self, antes, fecha):
+        """
+        Pide la notificación de la promoción si en la fecha hay dentro de la
+        anticipación un lote que antes no estaba, o más unidades de uno que ya
+        estaba: son más unidades para reservar. Recibe los lotes que estaban
+        dentro de la anticipación antes del cambio.
+        """
+        despues = self.lotes_en_anticipacion(fecha)
+        if any(unidades > antes.get(vencimiento, 0) for vencimiento, unidades in despues.items()):
+            pedir_notificacion(self)
 
     def actualizar_estado(self, fecha=None):
         """Recalcula el estado con los lotes y la fecha (por defecto, hoy)."""
@@ -388,10 +451,18 @@ class DescPorExpiracion(Descuento):
     def asociar_lotes(self, lotes, fecha=None):
         """
         Confirma la carga de lotes: recibe la lista completa que quedó en la
-        pantalla, como pares (cantidad, fecha de vencimiento), y reemplaza los
-        lotes del descuento. Cada lote debe ser válido y entre todos deben sumar
-        exactamente el stock del producto; si no, quedan los lotes anteriores.
-        Devuelve los lotes guardados.
+        pantalla, como pares (cantidad, fecha de vencimiento), y deja al
+        descuento con esos lotes. Cada lote debe ser válido (también los que no
+        cambian), no puede haber dos con la misma fecha y entre todos deben
+        sumar exactamente el stock del producto; si no, quedan los lotes
+        anteriores, sin ningún cambio.
+
+        Los lotes se comparan por su fecha, que identifica al lote dentro del
+        descuento: un lote guardado con la misma fecha y la misma cantidad no se
+        toca; con otra cantidad, se actualiza; una fecha guardada que ya no está
+        en la lista se elimina, y una fecha nueva crea un lote. Así, un lote que
+        no cambia sigue siendo el mismo. Devuelve los lotes del descuento como
+        quedaron.
 
         El producto queda bloqueado hasta el final y su stock se lee de la base:
         si se está registrando una venta del producto, la carga la espera y se
@@ -401,10 +472,13 @@ class DescPorExpiracion(Descuento):
         if self.baja:
             raise ValidationError("El descuento está dado de baja.")
         fecha = fecha or timezone.localdate()
+        # Las unidades apartadas por órdenes de Mercado Pago vencidas vuelven antes.
+        vencer_cobros_pendientes()
         with transaction.atomic():
             producto = (
                 Producto.objects.select_for_update().get(pk=self.producto_id).obtener_inst_hija
             )
+            antes = self.lotes_en_anticipacion(fecha)
             nuevos = []
             for cant_unidades, fecha_expiracion in lotes:
                 lote = Lote(
@@ -412,6 +486,12 @@ class DescPorExpiracion(Descuento):
                 )
                 lote.validar(producto, fecha)
                 nuevos.append(lote)
+
+            fechas = [lote.fecha_expiracion for lote in nuevos]
+            if len(set(fechas)) != len(fechas):
+                raise ValidationError(
+                    {NON_FIELD_ERRORS: "Hay dos lotes con la misma fecha de vencimiento."}
+                )
 
             total = sum((lote.cant_unidades for lote in nuevos), Decimal("0"))
             if total != producto.cant_stock:
@@ -425,11 +505,37 @@ class DescPorExpiracion(Descuento):
                     }
                 )
 
-            self.lotes.all().delete()
+            guardados = {lote.fecha_expiracion: lote for lote in self.lotes.all()}
             for lote in nuevos:
-                lote.save()
+                guardado = guardados.pop(lote.fecha_expiracion, None)
+                if guardado is None:
+                    lote.save()
+                elif guardado.cant_unidades != lote.cant_unidades:
+                    guardado.cant_unidades = lote.cant_unidades
+                    guardado.save()
+            # Las fechas que quedaron son las que ya no están en la lista.
+            for lote in guardados.values():
+                lote.delete()
             self.actualizar_estado(fecha)
-        return nuevos
+            self.pedir_notificacion_si_suma(antes, fecha)
+            # Un lote reservado puede haber dejado de existir.
+            cancelar_reservas_obsoletas(fecha)
+        return list(self.lotes.all())
+
+    def descontar_del_lote(self, fecha_expiracion, cantidad):
+        """
+        Descuenta unidades de un lote en particular, el de esa fecha de
+        vencimiento (por ejemplo, el de un item de una reserva que se confirma).
+        Si el lote queda sin unidades, se elimina. Actualiza el estado.
+        """
+        with transaction.atomic():
+            lote = self.lotes.select_for_update().get(fecha_expiracion=fecha_expiracion)
+            if Decimal(cantidad) >= lote.cant_unidades:
+                lote.delete()
+            else:
+                lote.cant_unidades -= Decimal(cantidad)
+                lote.save()
+            self.actualizar_estado()
 
     def descontar_lotes(self, cantidad, fecha=None):
         """
@@ -501,6 +607,7 @@ class DescPorExpiracion(Descuento):
             producto.cant_stock -= unidades
             producto.save(ajustar_lotes=False)
             self.actualizar_estado(fecha)
+            cancelar_reservas_obsoletas(fecha)
 
 
 class Lote(models.Model):
@@ -519,6 +626,13 @@ class Lote(models.Model):
         verbose_name = "Lote"
         verbose_name_plural = "Lotes"
         ordering = ["fecha_expiracion", "pk"]
+        constraints = [
+            # La fecha identifica al lote dentro de su descuento.
+            models.UniqueConstraint(
+                fields=["descuento", "fecha_expiracion"],
+                name="lote_fecha_unica_por_descuento",
+            ),
+        ]
 
     def __str__(self):
         return f"{self.cant_unidades} unidades, vencen el {self.fecha_expiracion:%d/%m/%Y}"
@@ -544,3 +658,13 @@ class Lote(models.Model):
                 errores.setdefault(campo, mensajes[0])
         if errores:
             raise ValidationError(errores)
+
+
+def cancelar_reservas_obsoletas(fecha=None):
+    """
+    Pide a ventas que cancele las reservas que dejaron de tener su descuento
+    vigente (un lote que ya no existe o quedó fuera de la anticipación).
+    """
+    from apps.ventas.servicios import cancelar_reservas_obsoletas as cancelar
+
+    return cancelar(fecha)

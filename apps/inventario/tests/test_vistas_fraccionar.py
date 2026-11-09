@@ -713,3 +713,47 @@ class TestLotesAlFraccionar:
             (lote.fecha_expiracion, lote.cant_unidades)
             for lote in del_fraccionado.lotes.order_by("fecha_expiracion")
         ] == esperado
+
+
+# ############################################################################
+# 23. DATOS ENVIADOS CONTROLADOS CON FORMULARIOS — D-418, D-421
+# ############################################################################
+
+
+class TestDatosControladosFraccionar:
+    def test_cancelar_con_la_cantidad_validada(self, cliente, fraccionado, anuncios):
+        """[CP-820] paso 1"""
+        paquete = fraccionado.producto_origen
+
+        respuesta = enviar(cliente, URL_CANCELAR, paquete, "02")
+
+        form = respuesta.context["form"]
+        assert not form.errors
+        assert str(form[CAMPO].value()) == "2"
+        assert "está seguro" not in pagina(respuesta)
+        assert stocks(paquete, fraccionado) == (Decimal("40"), Decimal("0"))
+        assert anuncios == []
+
+    @pytest.mark.parametrize(
+        "cantidad, mensaje",
+        [
+            ("abc", "Debe fraccionar una cantidad entera de al menos un paquete."),
+            (
+                "41",
+                "La cantidad a fraccionar supera el stock disponible. "
+                "(Hay 40 paquetes disponibles).",
+            ),
+        ],
+    )
+    def test_cancelar_con_una_cantidad_alterada(
+        self, cliente, fraccionado, anuncios, cantidad, mensaje
+    ):
+        """[CP-820] paso 2"""
+        paquete = fraccionado.producto_origen
+
+        respuesta = enviar(cliente, URL_CANCELAR, paquete, cantidad)
+
+        assert errores(respuesta) == {CAMPO: [mensaje]}
+        assert "está seguro" not in pagina(respuesta)
+        assert stocks(paquete, fraccionado) == (Decimal("40"), Decimal("0"))
+        assert anuncios == []

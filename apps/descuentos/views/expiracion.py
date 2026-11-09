@@ -167,10 +167,8 @@ def confirmar_editar_expiracion(request, pk):
             ),
             "url_aplicar": reverse("descuentos:aplicar_editar_expiracion", args=[pk]),
             "url_volver": reverse("descuentos:volver_editar_expiracion", args=[pk]),
-            # Los datos viajan como campos ocultos hasta la confirmación.
-            "datos": [
-                (campo, request.POST[campo]) for campo in form.fields if campo in request.POST
-            ],
+            # Los datos validados viajan como campos ocultos hasta la confirmación.
+            "datos": [(campo, form.cleaned_data[campo]) for campo in form.fields],
         },
     )
 
@@ -182,13 +180,16 @@ def volver_editar_expiracion(request, pk):
     Botón "Cancelar" de la confirmación: vuelve al formulario con lo que el
     usuario había cambiado, para que pueda corregirlo.
 
-    Se usan como valores iniciales y no como datos enviados, para no volver a
-    validarlos: ya se validaron al presionar "Guardar".
+    Como cualquier dato recibido, se validan: si están bien, vuelven como
+    valores iniciales, sin errores; si llegan alterados, el formulario muestra
+    el error en el dato.
     """
     descuento, aviso = expiracion_a_modificar(request, pk)
     if aviso:
         return aviso
-    form = DescPorExpiracionForm(initial=request.POST.dict())
+    form = DescPorExpiracionForm(request.POST)
+    if form.is_valid():
+        form = DescPorExpiracionForm(initial=form.cleaned_data)
     return render(request, PLANTILLA_EDITAR_EXPIRACION, {"descuento": descuento, "form": form})
 
 
@@ -276,6 +277,11 @@ def baja_expiracion(request, pk):
     descuento, aviso = expiracion_a_dar_de_baja(request, pk)
     if aviso:
         return aviso
+    try:
+        descuento.controlar_baja()
+    except ValidationError as error:
+        # Por ejemplo, está aplicado en una reserva pendiente: no se pregunta.
+        return render(request, PLANTILLA_AVISO, {"aviso": error.messages[0]})
     return render(
         request,
         PLANTILLA_CONFIRMAR_ACCION,
@@ -308,6 +314,10 @@ def aplicar_baja_expiracion(request, pk):
         ejecutar_operacion(
             request.user, "Baja de descuento por expiración", nombre, descuento.dar_baja
         )
+    except ValidationError as error:
+        # Un rechazo, no una falla: por ejemplo, mientras tanto se hizo una
+        # reserva con el descuento.
+        messages.error(request, error.messages[0])
     except Exception:
         messages.error(request, "No se pudo dar de baja el descuento. Intente nuevamente.")
     else:

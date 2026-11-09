@@ -10,8 +10,13 @@
 
   Cada venta tiene dos filas: la visible, con los datos principales, y
   la del detalle, que se despliega al hacer clic en la venta.
-{% endcomment %}
 
+  La columna "Acciones", con el boton de anular, solo aparece con el permiso
+  de anular ventas.
+{% endcomment %}
+{% load permisos %}
+
+{% with puede_anular=user|tiene_permiso:"ventas.anular_venta" %}
 <div class="panel" id="tabla-ventas">
     <div class="tabla-envoltorio">
         <table class="tabla">
@@ -23,6 +28,9 @@
                     <th class="num">Total cobrado</th>
                     <th>Estado</th>
                     <th class="centro">Productos</th>
+                    {% if puede_anular %}
+                    <th class="acciones">Acciones</th>
+                    {% endif %}
                 </tr>
             </thead>
             <tbody>
@@ -59,10 +67,25 @@
                             <span>Ver productos ({{ venta.cantidad_items }})</span>
                         </button>
                     </td>
+                    {% if puede_anular %}
+                    <td class="acciones">
+                        {# Aparece siempre: si la venta no se puede anular, lo informa el aviso. #}
+                        <button type="button" class="btn-icono eliminar"
+                                aria-label="Anular la venta {{ venta.cod_venta }}"
+                                hx-get="{% url 'ventas:anular_venta' venta.pk %}"
+                                hx-target="#modal-contenedor" hx-swap="innerHTML"
+                                hx-push-url="false" data-sin-carga>
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                                 stroke-width="1.5" aria-hidden="true">
+                                <line x1="5" y1="12" x2="19" y2="12"></line>
+                            </svg>
+                        </button>
+                    </td>
+                    {% endif %}
                 </tr>
 
                 <tr class="fila-detalle" data-detalle-venta="{{ venta.pk }}">
-                    <td colspan="6">
+                    <td colspan="{% if puede_anular %}7{% else %}6{% endif %}">
                         <div class="detalle-cuerpo">
 
                             <div class="detalle-campo">
@@ -115,7 +138,7 @@
                 {% empty %}
                 {# Ninguna venta coincide con los filtros aplicados #}
                 <tr>
-                    <td colspan="6">
+                    <td colspan="{% if puede_anular %}7{% else %}6{% endif %}">
                         <div class="estado-vacio">
                             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
                                  stroke-width="1.5" aria-hidden="true">
@@ -184,3 +207,4 @@
     </div>
     {% endif %}
 </div>
+{% endwith %}

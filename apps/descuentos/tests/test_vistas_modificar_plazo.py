@@ -29,6 +29,8 @@ Puntos de contacto simulados (D-43: solo en las fronteras):
   - base de datos: para simular una falla inesperada, el guardado lanza DatabaseError.
 """
 
+import html
+import re
 from unittest.mock import patch
 
 import pytest
@@ -332,3 +334,63 @@ class TestModificarPlazo:
         contenido = pagina(cliente.get(reverse(URL_DESCUENTOS)))
         assert "no se pudo" in contenido
         assert contenido.index("no se pudo") < contenido.index('id="tabla-descuentos"')
+
+
+# ############################################################################
+# 21. DATOS ENVIADOS CONTROLADOS CON FORMULARIOS — D-413, D-416
+# ############################################################################
+
+
+def ocultos(respuesta):
+    """
+    Los datos que la confirmación reenvía ocultos hasta "Confirmar", leídos del
+    HTML, como {nombre: [valores]} (sin el token de seguridad).
+    """
+    encontrados = {}
+    for nombre, valor in re.findall(
+        r'<input type="hidden" name="([^"]+)" value="([^"]*)">', respuesta.content.decode()
+    ):
+        if nombre != "csrfmiddlewaretoken":
+            encontrados.setdefault(nombre, []).append(html.unescape(valor))
+    return encontrados
+
+
+class TestDatosControladosModificarPlazo:
+    def test_cancelar_con_los_datos_validados(self, cliente, desc_plazo, anuncios):
+        """[CP-811] paso 1"""
+        enviados = datos(nombre_desc=" Verano 2027 ", porcentaje_desc="025")
+
+        respuesta = enviar(cliente, URL_CANCELAR, desc_plazo.pk, enviados)
+
+        form = respuesta.context["form"]
+        assert not form.errors
+        assert form["nombre_desc"].value() == "Verano 2027"
+        assert str(form["porcentaje_desc"].value()) == "25"
+        assert "está seguro" not in pagina(respuesta)
+        assert sin_cambios(desc_plazo)
+        assert anuncios == []
+
+    @pytest.mark.parametrize(
+        "cambios, campo",
+        [({"porcentaje_desc": "100"}, "porcentaje_desc"), ({"nombre_desc": None}, "nombre_desc")],
+        ids=["porcentaje_100", "nombre_vacio"],
+    )
+    def test_cancelar_con_datos_alterados(self, cliente, desc_plazo, anuncios, cambios, campo):
+        """[CP-811] paso 2"""
+        respuesta = enviar(cliente, URL_CANCELAR, desc_plazo.pk, datos(**cambios))
+
+        assert campo in errores(respuesta)
+        assert "está seguro" not in pagina(respuesta)
+        assert sin_cambios(desc_plazo)
+        assert anuncios == []
+
+    def test_la_confirmacion_lleva_los_datos_validados(self, cliente, desc_plazo, anuncios):
+        """[CP-814] paso 1"""
+        enviados = datos(nombre_desc=" Verano 2027 ", porcentaje_desc="025")
+
+        respuesta = enviar(cliente, URL_GUARDAR, desc_plazo.pk, enviados)
+
+        assert "está seguro" in pagina(respuesta)
+        assert ocultos(respuesta) == {"nombre_desc": ["Verano 2027"], "porcentaje_desc": ["25"]}
+        assert sin_cambios(desc_plazo)
+        assert anuncios == []

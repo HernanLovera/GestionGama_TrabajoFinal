@@ -1,0 +1,21 @@
+{% comment %}
+  PANEL CON UN MENSAJE - pagina de reserva del cliente
+  ----------------------------------------------------------------------------
+  Solo un mensaje, sin botones: el del enlace que no se puede usar, el de la
+  reserva registrada (con el nombre del cliente resaltado) o el de Cancelar.
+
+  Los navegadores no dejan que una pagina cierre la pestana que abrio el
+  usuario, asi que no hay un boton para cerrarla: se le indica que puede
+  hacerlo.
+{% endcomment %}
+
+<section class="reserva-panel reserva-panel-mensaje" id="reserva">
+    <p class="reserva-mensaje">{% if nombre %}¡Listo, <span class="reserva-resaltado">{{ nombre }}</span>! {% endif %}{{ mensaje }}</p>
+    {% if despues %}
+    <p class="reserva-despues">{{ despues }}</p>
+    {% endif %}
+</section>
+
+{% if cerrar_confirmacion %}
+<div id="modal-contenedor" hx-swap-oob="true"></div>
+{% endif %}

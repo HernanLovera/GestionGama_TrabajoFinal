@@ -105,7 +105,8 @@ class TestAccesoVentas:
 
 
 # ############################################################################
-# 2. PESTAÑAS Y BARRA SUPERIOR — D-352, D-353
+# 2. PESTAÑAS Y BARRA SUPERIOR — D-352, D-353 (la pestaña de reservas, CP-661, está en
+#    test_vistas_reservas.py)
 # ############################################################################
 
 
@@ -130,18 +131,6 @@ class TestPestanasYBarra:
         assert registrar.start() < historial.start()
         assert reverse("ventas:registrar_venta") in registrar.group(0)
         assert reverse("ventas:historial_descuentos") in historial.group(0)
-
-    def test_la_pestana_reservas_no_esta_disponible(self, navegador, ventas_de_pantalla):
-        """[CP-661]"""
-        respuesta = pedir(navegador, pestana="reservas")
-        visible = texto(respuesta)
-
-        assert respuesta.context["pestana"] == "reservas"
-        assert "la consulta de reservas todavía no está disponible." in visible
-        assert "vta-0000000" not in visible
-        assert "registrar venta" not in visible
-        assert "consultar historial de descuentos" not in visible
-        assert 'name="estado"' not in pagina(respuesta)
 
 
 # ############################################################################

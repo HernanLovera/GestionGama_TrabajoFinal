@@ -240,7 +240,44 @@ CELERY_BEAT_SCHEDULE = {
         # plazo empiezan o terminan con el día.
         "schedule": crontab(hour=0, minute=0),
     },
+    "vencer-ordenes-de-pago": {
+        "task": "apps.ventas.tasks.vencer_ordenes_de_pago",
+        # Cada minuto: devuelve a tiempo el stock de los cobros de Mercado Pago
+        # que vencieron, aunque nadie esté usando el sistema.
+        "schedule": crontab(minute="*"),
+    },
 }
+
+# ============================================================================
+# MERCADO PAGO
+# ============================================================================
+
+# La pasarela simulada muestra los botones para simular el resultado del pago.
+# Con el Mercado Pago real se desactiva.
+PASARELA_SIMULADA = config("PASARELA_SIMULADA", default=True, cast=bool)
+
+# Clave secreta con la que la pasarela firma sus avisos al webhook. No es el
+# access token (con el que el sistema llama a Mercado Pago). Sin ella, ningún
+# aviso se acepta.
+MERCADOPAGO_WEBHOOK_SECRET = config("MERCADOPAGO_WEBHOOK_SECRET", default="")
+
+# Tiempo que se espera la confirmación del pago antes de vencer la orden.
+MERCADOPAGO_PLAZO_MINUTOS = 5
+
+# Envío de correos por SMTP. Los datos del servidor están en el .env; los
+# valores por defecto permiten correr el proyecto y las pruebas sin ellos.
+EMAIL_BACKEND = "django.core.mail.backends.smtp.EmailBackend"
+EMAIL_HOST = config("EMAIL_HOST", default="localhost")
+EMAIL_PORT = config("EMAIL_PORT", default=25, cast=int)
+EMAIL_HOST_USER = config("EMAIL_HOST_USER", default="")
+EMAIL_HOST_PASSWORD = config("EMAIL_HOST_PASSWORD", default="")
+EMAIL_USE_TLS = config("EMAIL_USE_TLS", default=False, cast=bool)
+DEFAULT_FROM_EMAIL = config("DEFAULT_FROM_EMAIL", default="webmaster@localhost")
+# Tiempo máximo de espera del servidor: si no responde, el envío falla.
+EMAIL_TIMEOUT = 10
+# Dirección completa por la que se accede al sistema. Se usa para los enlaces
+# que van en los correos a los clientes, que se envían sin una pantalla abierta.
+URL_DEL_SISTEMA = config("URL_DEL_SISTEMA", default="http://localhost:8000")
 
 CACHES = {
     "default": {

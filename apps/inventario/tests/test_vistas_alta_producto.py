@@ -34,6 +34,8 @@ Puntos de contacto simulados (D-43: solo en las fronteras):
   - base de datos: para simular una falla inesperada, el guardado lanza DatabaseError.
 """
 
+import html
+import re
 from unittest.mock import patch
 
 import pytest
@@ -550,3 +552,102 @@ class TestDescuentoPorExpiracionEnElAlta:
             "porcentaje_desc",
             "dias_anticipacion",
         }
+
+
+# ############################################################################
+# 23. DATOS ENVIADOS CONTROLADOS CON FORMULARIOS — D-418, D-420, D-421
+# ############################################################################
+
+
+def ocultos(respuesta):
+    """
+    Los datos que la confirmación reenvía ocultos hasta "Confirmar", leídos del
+    HTML, como {nombre: [valores]} (sin el token de seguridad).
+    """
+    encontrados = {}
+    for nombre, valor in re.findall(
+        r'<input type="hidden" name="([^"]+)" value="([^"]*)">', respuesta.content.decode()
+    ):
+        if nombre != "csrfmiddlewaretoken":
+            encontrados.setdefault(nombre, []).append(html.unescape(valor))
+    return encontrados
+
+
+class TestDatosControladosAlta:
+    def test_cancelar_con_los_datos_validados(self, cliente, datos_paquete, anuncios):
+        """[CP-817] paso 1"""
+        datos = formulario(
+            datos_paquete,
+            nombre="  Caja de tornillos 6x40  ",
+            cod_producto="tor001",
+            cant_stock="040",
+        )
+
+        respuesta = enviar(cliente, URL_CANCELAR, datos)
+
+        form = respuesta.context["form"]
+        assert not form.errors
+        assert form["nombre"].value() == "Caja de tornillos 6x40"
+        assert form["cod_producto"].value() == "TOR001"
+        assert str(form["cant_stock"].value()) == "40"
+        assert str(form["marca"].value()) == str(datos_paquete["marca"].pk)
+        assert "está seguro" not in pagina(respuesta)
+        assert not Producto.objects.exists()
+        assert anuncios == []
+
+    @pytest.mark.parametrize(
+        "campo, valor",
+        [("precio_compra", "abc"), ("marca", 999999), ("cod_producto", "TOR-001")],
+    )
+    def test_cancelar_con_datos_alterados(self, cliente, datos_paquete, anuncios, campo, valor):
+        """[CP-817] paso 2"""
+        respuesta = enviar(cliente, URL_CANCELAR, formulario(datos_paquete, **{campo: valor}))
+
+        assert set(errores(respuesta)) == {campo}
+        assert "está seguro" not in pagina(respuesta)
+        assert not Producto.objects.exists()
+        assert anuncios == []
+
+    def test_la_confirmacion_lleva_los_datos_validados(self, cliente, datos_paquete, anuncios):
+        """[CP-822] paso 1"""
+        datos = formulario(
+            datos_paquete,
+            nombre="  Caja de tornillos 6x40  ",
+            cod_producto="tor001",
+            cant_stock="040",
+            cod_fraccionable="",
+        )
+        datos["baja"] = "1"  # un dato que el formulario no tiene
+
+        respuesta = enviar(cliente, URL_AGREGAR, datos)
+
+        assert "está seguro" in pagina(respuesta)
+        assert ocultos(respuesta) == {
+            "nombre": ["Caja de tornillos 6x40"],
+            "cod_producto": ["TOR001"],
+            "marca": [str(datos_paquete["marca"].pk)],
+            "modelo": [str(datos_paquete["modelo"].pk)],
+            "categoria": [str(datos_paquete["categoria"].pk)],
+            "tamano": [str(datos_paquete["tamano"].pk)],
+            "tipo_medicion": ["Unidades"],
+            "cant_paquete": ["100"],
+            "precio_compra": ["1000.00"],
+            "cant_stock": ["40"],
+            "umbral_minimo": ["10"],
+            "cant_reposicion": ["20"],
+        }
+        assert not Producto.objects.exists()
+        assert anuncios == []
+
+    def test_la_confirmacion_lleva_la_casilla_marcada(self, cliente, datos_paquete, anuncios):
+        """[CP-822] paso 2"""
+        datos = formulario(datos_paquete, es_fraccionable=True, cod_fraccionable="tor001f")
+
+        respuesta = enviar(cliente, URL_AGREGAR, datos)
+
+        enviados = ocultos(respuesta)
+        assert enviados["es_fraccionable"] == ["on"]
+        assert enviados["cod_fraccionable"] == ["TOR001F"]
+        assert "es_expirable" not in enviados
+        assert not Producto.objects.exists()
+        assert anuncios == []

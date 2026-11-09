@@ -97,14 +97,17 @@ def confirmar_formula(request):
 def volver_formula(request):
     """
     Botón "Cancelar" de la confirmación: vuelve al formulario con los parámetros
-    que el usuario había cargado. Se usan como valores iniciales, sin volver a
-    validarlos.
+    que el usuario había cargado. Los parámetros se vuelven a validar, porque
+    viajaron ocultos y pudieron cambiar: si son válidos, el formulario los
+    muestra validados; si no, con el error. La contraseña no se usa.
     """
     aviso = validar_pedido_de_formula(request)
     if aviso:
         return aviso
     formula = FormulaCalculo.obtener_formula()
-    form = FormulaForm(formula=formula, initial=request.POST.dict())
+    form = FormulaForm(request.POST, formula=formula)
+    if form.is_valid():
+        form = FormulaForm(formula=formula, initial=form.cleaned_data)
     return render(request, PLANTILLA_FORMULA, {"formula": formula, "form": form})
 
 

@@ -9,8 +9,8 @@ Fuentes: CU-87 a CU-93, CU-96 a CU-99 y CU-119; los contratos CO-97, CO-99,
 CO-101, CO-102, CO-104 a CO-106, CO-108, CO-111, CO-112 y CO-135; sus DSD;
 RNF-04, RNF-05 y RNF-07; el modelo relacional (Descuento, DescPorPlazo,
 DescPorExpiracion, Producto_DescPlazo, Lote) y las decisiones del autor D-147 a
-D-168, D-269 y D-340 (la carga de lotes con ventas simultáneas, con dos
-conexiones a la base).
+D-168, D-269, D-340 (la carga de lotes con ventas simultáneas, con dos
+conexiones a la base) y D-410 a D-412 (la carga de lotes por fecha).
 
 Las operaciones que dependen del día reciben la fecha como dato (HOY, en
 conftest). Los errores se verifican por el dato en el que se informan, no por su
@@ -495,7 +495,7 @@ class TestCargaDeLotes:
         desc_expiracion.refresh_from_db()
         assert desc_expiracion.estado_desc == "Activo"  # un lote vence en 5 días
 
-    def test_la_carga_reemplaza_los_lotes_anteriores(self, desc_expiracion):
+    def test_la_carga_deja_solo_los_lotes_de_la_lista(self, desc_expiracion):
         """[CP-314]"""
         desc_expiracion.asociar_lotes([(Decimal("30"), en(60))], fecha=HOY)
 
@@ -1037,3 +1037,122 @@ class TestCargaDeLotesConVentas:
         assert set(error.value.message_dict) == {NON_FIELD_ERRORS}
         assert re.search(r"\b25\b", " ".join(error.value.messages))
         assert guardados(con_lote) == [(Decimal("25"), en(60))]
+
+
+# ############################################################################
+# 27. CARGA DE LOTES POR FECHA — CU-91, CO-106, D-160, D-410 a D-412
+# ############################################################################
+
+
+def por_fecha(descuento):
+    """Los lotes guardados del descuento, como {fecha: (identificador, cantidad)}."""
+    return {lote.fecha_expiracion: (lote.pk, lote.cant_unidades) for lote in descuento.lotes.all()}
+
+
+def con_lotes(descuento, lotes):
+    """Guarda los lotes directamente en la base, como pares (cantidad, fecha)."""
+    for cantidad, fecha in lotes:
+        Lote.objects.create(
+            descuento=descuento, cant_unidades=Decimal(cantidad), fecha_expiracion=fecha
+        )
+    return por_fecha(descuento)
+
+
+class TestCargaDeLotesPorFecha:
+    def test_conserva_los_lotes_que_no_cambian(self, desc_expiracion):
+        """[CP-805]"""
+        antes = con_lotes(desc_expiracion, [("10", en(20)), ("10", en(40)), ("10", en(60))])
+
+        devueltos = desc_expiracion.asociar_lotes(
+            [(Decimal("10"), en(20)), (Decimal("15"), en(40)), (Decimal("5"), en(80))], fecha=HOY
+        )
+
+        despues = por_fecha(desc_expiracion)
+        # Devuelve los lotes como quedaron en la base.
+        assert {
+            lote.fecha_expiracion: (lote.pk, lote.cant_unidades) for lote in devueltos
+        } == despues
+        assert sorted(despues) == [en(20), en(40), en(80)]
+        assert despues[en(20)] == antes[en(20)]  # el mismo lote A, con sus 10
+        assert despues[en(40)] == (antes[en(40)][0], Decimal("15"))  # el mismo lote B
+        assert despues[en(80)][1] == Decimal("5")
+        assert despues[en(80)][0] not in {pk for pk, _ in antes.values()}  # un lote nuevo
+        assert not Lote.objects.filter(pk=antes[en(60)][0]).exists()  # C se eliminó
+        desc_expiracion.refresh_from_db()
+        assert desc_expiracion.estado_desc == "Inactivo"
+
+    @pytest.mark.parametrize("dias", [40, 60], ids=["fecha_nueva", "fecha_guardada"])
+    def test_dos_lotes_con_la_misma_fecha(self, desc_expiracion, dias):
+        """[CP-806]"""
+        antes = con_lotes(desc_expiracion, [("30", en(60))])
+
+        with pytest.raises(ValidationError) as error:
+            desc_expiracion.asociar_lotes(
+                [(Decimal("20"), en(dias)), (Decimal("10"), en(dias))], fecha=HOY
+            )
+
+        assert set(error.value.message_dict) == {NON_FIELD_ERRORS}
+        assert error.value.messages == ["Hay dos lotes con la misma fecha de vencimiento."]
+        assert por_fecha(desc_expiracion) == antes
+
+    def test_la_base_no_admite_dos_lotes_con_la_misma_fecha(self, desc_expiracion, datos_paquete):
+        """[CP-807]"""
+        antes = con_lotes(desc_expiracion, [("30", en(60))])
+        esmalte = ProductoEmpaquetado.crear(
+            **dict(
+                datos_paquete,
+                nombre="Esmalte sintetico 1 L",
+                cod_producto="LAT005",
+                es_expirable=True,
+                cant_stock=Decimal("10"),
+            )
+        )
+        otro = DescPorExpiracion.crear("Vencimiento esmalte", 20, 5, esmalte)
+
+        with pytest.raises(IntegrityError), transaction.atomic():
+            Lote.objects.create(
+                descuento=desc_expiracion, cant_unidades=Decimal("5"), fecha_expiracion=en(60)
+            )
+        assert por_fecha(desc_expiracion) == antes
+
+        Lote.objects.create(descuento=otro, cant_unidades=Decimal("10"), fecha_expiracion=en(60))
+        assert otro.lotes.count() == 1
+
+    @pytest.mark.parametrize("dias_b", [40, 50], ids=["sin_cambios", "con_cambios"])
+    def test_un_lote_vencido_que_no_cambia_rechaza_la_carga(self, desc_expiracion, dias_b):
+        """[CP-808]"""
+        ayer = HOY - timedelta(days=1)
+        antes = con_lotes(desc_expiracion, [("10", ayer), ("20", en(40))])
+
+        errores = campos_con_error(
+            desc_expiracion.asociar_lotes,
+            [(Decimal("10"), ayer), (Decimal("20"), en(dias_b))],
+            fecha=HOY,
+        )
+
+        assert "fecha_expiracion" in errores
+        assert por_fecha(desc_expiracion) == antes
+
+    @pytest.mark.parametrize(
+        "lotes, campo",
+        [
+            (
+                [(Decimal("15"), en(20)), (Decimal("20"), en(40)), (Decimal("5"), en(80))],
+                NON_FIELD_ERRORS,
+            ),
+            ([(Decimal("10"), en(20)), (Decimal("0"), en(80))], "cant_unidades"),
+        ],
+        ids=["sobran_unidades", "cantidad_invalida"],
+    )
+    def test_una_carga_rechazada_no_aplica_ningun_cambio(self, desc_expiracion, lotes, campo):
+        """[CP-809]"""
+        antes = con_lotes(desc_expiracion, [("10", en(20)), ("20", en(40))])
+
+        with pytest.raises(ValidationError) as error:
+            desc_expiracion.asociar_lotes(lotes, fecha=HOY)
+
+        assert campo in error.value.message_dict
+        if campo == NON_FIELD_ERRORS:
+            assert re.search(r"\b30\b", " ".join(error.value.messages))
+        assert por_fecha(desc_expiracion) == antes
+        assert not desc_expiracion.lotes.filter(fecha_expiracion=en(80)).exists()

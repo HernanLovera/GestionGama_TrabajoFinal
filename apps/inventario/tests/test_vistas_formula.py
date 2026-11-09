@@ -345,3 +345,35 @@ class TestModificarFormula:
         contenido = pagina(cliente.get(reverse(URL_INVENTARIO)))
         assert "no se pudo" in contenido
         assert contenido.index("no se pudo") < contenido.index('id="tabla-productos"')
+
+
+# ############################################################################
+# 23. DATOS ENVIADOS CONTROLADOS CON FORMULARIOS — D-418, D-421
+# ############################################################################
+
+
+class TestDatosControladosFormula:
+    def test_cancelar_con_los_parametros_validados(self, cliente, anuncios):
+        """[CP-821] paso 1"""
+        respuesta = enviar(cliente, URL_CANCELAR, iva="010", ganancia="040", password="cualquiera")
+
+        form = respuesta.context["form"]
+        assert not form.errors
+        assert (str(form["iva"].value()), str(form["ganancia"].value())) == ("10", "40")
+        contenido = pagina(respuesta)
+        assert AVISO not in contenido
+        assert 'name="password"' not in contenido
+        assert vigente() == (21, 103)
+        assert anuncios == []
+
+    @pytest.mark.parametrize(
+        "parametros, campo", [({"iva": "abc"}, "iva"), ({"ganancia": "0"}, "ganancia")]
+    )
+    def test_cancelar_con_un_parametro_alterado(self, cliente, anuncios, parametros, campo):
+        """[CP-821] paso 2"""
+        respuesta = enviar(cliente, URL_CANCELAR, **parametros)
+
+        assert set(errores(respuesta)) == {campo}
+        assert AVISO not in pagina(respuesta)
+        assert vigente() == (21, 103)
+        assert anuncios == []

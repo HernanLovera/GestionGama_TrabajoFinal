@@ -33,6 +33,8 @@ Puntos de contacto simulados (D-43: solo en las fronteras):
   - base de datos: para simular una falla inesperada, el guardado lanza DatabaseError.
 """
 
+import html
+import re
 from unittest.mock import patch
 
 import pytest
@@ -40,7 +42,7 @@ from django.db import DatabaseError
 from django.urls import reverse
 
 from apps.comun.operaciones import operacion_realizada
-from apps.inventario.models import ProductoEmpaquetado
+from apps.inventario.models import Producto, ProductoEmpaquetado
 from apps.usuarios.models import Usuario
 from apps.usuarios.servicios import PERMISOS_PROVISORIOS
 
@@ -365,3 +367,90 @@ class TestIntegracionReposicionDesdeUmbral:
         enviar(cliente, URL_REPONER, paquete)
         # Verificación: existe una consulta de disponibilidad automática pendiente
         # para el paquete, por su cantidad de reposición (CU-35).
+
+
+# ############################################################################
+# 23. DATOS ENVIADOS CONTROLADOS CON FORMULARIOS — D-418, D-420, D-421
+# ############################################################################
+
+
+def ocultos(respuesta):
+    """
+    Los datos que la confirmación reenvía ocultos hasta "Confirmar", leídos del
+    HTML, como {nombre: [valores]} (sin el token de seguridad).
+    """
+    encontrados = {}
+    for nombre, valor in re.findall(
+        r'<input type="hidden" name="([^"]+)" value="([^"]*)">', respuesta.content.decode()
+    ):
+        if nombre != "csrfmiddlewaretoken":
+            encontrados.setdefault(nombre, []).append(html.unescape(valor))
+    return encontrados
+
+
+class TestDatosControladosUmbral:
+    def test_cancelar_con_el_valor_validado(self, cliente, paquete, anuncios):
+        """[CP-819] paso 1"""
+        respuesta = enviar(cliente, URL_CANCELAR, paquete, "025")
+
+        form = respuesta.context["form"]
+        assert not form.errors
+        assert str(form["umbral_minimo"].value()) == "25"
+        assert "está seguro" not in pagina(respuesta)
+        paquete.refresh_from_db()
+        assert paquete.umbral_minimo == 10
+        assert anuncios == []
+
+    @pytest.mark.parametrize("umbral", ["abc", "-1"])
+    def test_cancelar_con_un_valor_alterado(self, cliente, paquete, anuncios, umbral):
+        """[CP-819] paso 2"""
+        respuesta = enviar(cliente, URL_CANCELAR, paquete, umbral)
+
+        assert set(errores(respuesta)) == {"umbral_minimo"}
+        assert "está seguro" not in pagina(respuesta)
+        paquete.refresh_from_db()
+        assert paquete.umbral_minimo == 10
+        assert anuncios == []
+
+    def test_la_confirmacion_lleva_el_valor_validado(self, cliente, paquete, anuncios):
+        """[CP-823] paso 3"""
+        respuesta = enviar(cliente, URL_GUARDAR, paquete, "025")
+
+        assert "está seguro" in pagina(respuesta)
+        assert ocultos(respuesta) == {"umbral_minimo": ["25"]}
+        paquete.refresh_from_db()
+        assert paquete.umbral_minimo == 10
+        assert anuncios == []
+
+
+# ############################################################################
+# 24. MODIFICACIONES DE UN PRODUCTO DADO DE BAJA MIENTRAS TANTO — CU-26;
+#     D-531, D-535
+# ############################################################################
+
+
+class TestUmbralDeUnProductoDadoDeBaja:
+    def test_al_confirmar_el_producto_se_dio_de_baja(
+        self, cliente, paquete_fraccionable, anuncios, reposicion
+    ):
+        """[CP-1030]"""
+        paquete = paquete_fraccionable
+        no_se_puede = "No se puede modificar: el producto está dado de baja."
+        original = ProductoEmpaquetado.modificar_umbral
+
+        def otro_usuario_primero(producto, umbral_minimo):
+            # Justo antes de guardar, otro usuario lo da de baja con su fraccionado (D-514).
+            Producto.objects.filter(pk__in=[paquete.pk, paquete.producto_fraccionado.pk]).update(
+                baja=True
+            )
+            return original(producto, umbral_minimo)
+
+        with patch.object(ProductoEmpaquetado, "modificar_umbral", otro_usuario_primero):
+            respuesta = enviar(cliente, URL_CONFIRMAR, paquete, "50")
+
+        assert "HX-Refresh" not in respuesta.headers
+        assert respuesta.context["form"].non_field_errors() == [no_se_puede]
+        assert no_se_puede.lower() in pagina(respuesta)
+        paquete.refresh_from_db()
+        assert (paquete.baja, paquete.umbral_minimo) == (True, 10)
+        assert anuncios == []

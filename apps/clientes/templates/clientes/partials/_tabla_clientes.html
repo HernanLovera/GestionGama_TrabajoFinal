@@ -1,0 +1,134 @@
+{% load permisos %}
+{% comment %}
+  TABLA DE CLIENTES - Gestion Gama (CU-114, CU-115)
+  ----------------------------------------------------------------------------
+  Todos los clientes, los activos y los dados de baja: el estado lo indica.
+  El telefono se muestra tal como se guardo, y el DNI con puntos.
+
+  Un cliente inactivo no tiene los botones de modificar ni de dar de baja: ya
+  no se puede operar sobre el. Cada boton aparece solo con su permiso.
+
+  El id "tabla-clientes" es el destino de los intercambios de HTMX y debe
+  venir en la respuesta, porque el reemplazo se hace con hx-swap="outerHTML".
+{% endcomment %}
+
+<div class="panel" id="tabla-clientes">
+    <div class="tabla-envoltorio">
+        <table class="tabla tabla-clientes">
+            <thead>
+                <tr>
+                    <th>Nombre y apellido</th>
+                    <th>DNI</th>
+                    <th>Correo</th>
+                    <th>Telefono</th>
+                    <th>Estado</th>
+                    <th class="acciones">Acciones</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for cliente in clientes %}
+                <tr>
+                    <td class="col-nombre">{{ cliente.nombre_cliente }} {{ cliente.apellido_cliente }}</td>
+                    <td class="mono">{{ cliente.dni_con_puntos }}</td>
+                    <td class="col-correo">{{ cliente.correo_cliente }}</td>
+                    <td class="mono">{{ cliente.telefono_cliente }}</td>
+                    <td>
+                        {% if cliente.baja %}
+                            <span class="tag tag-inactivo">Inactivo</span>
+                        {% else %}
+                            <span class="tag tag-activo">Activo</span>
+                        {% endif %}
+                    </td>
+                    <td class="acciones">
+                        {% if not cliente.baja %}
+                        <div class="botones-apilados">
+                            {% if user|tiene_permiso:"clientes.modificar_cliente" %}
+                            <button type="button" class="btn-icono editar"
+                                    hx-get="{% url 'clientes:editar_cliente' cliente.pk %}"
+                                    hx-target="#modal-contenedor"
+                                    hx-swap="innerHTML"
+                                    data-sin-carga
+                                    aria-label="Modificar a {{ cliente.nombre_cliente }} {{ cliente.apellido_cliente }}">
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                                     stroke-width="1.5" aria-hidden="true">
+                                    <path d="M11 4H4a2 2 0 00-2 2v14a2 2 0 002 2h14a2 2 0 002-2v-7"></path>
+                                    <path d="M18.5 2.5a2.12 2.12 0 013 3L12 15l-4 1 1-4 9.5-9.5z"></path>
+                                </svg>
+                            </button>
+                            {% endif %}
+
+                            {% if user|tiene_permiso:"clientes.baja_cliente" %}
+                            <button type="button" class="btn-icono eliminar"
+                                    hx-get="{% url 'clientes:baja_cliente' cliente.pk %}"
+                                    hx-target="#modal-contenedor"
+                                    hx-swap="innerHTML"
+                                    data-sin-carga
+                                    aria-label="Dar de baja a {{ cliente.nombre_cliente }} {{ cliente.apellido_cliente }}">
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                                     stroke-width="1.5" aria-hidden="true">
+                                    <path d="M3 6h18M8 6V4a1 1 0 011-1h6a1 1 0 011 1v2m3 0v14a2 2 0 01-2 2H7a2 2 0 01-2-2V6"></path>
+                                </svg>
+                            </button>
+                            {% endif %}
+                        </div>
+                        {% endif %}
+                    </td>
+                </tr>
+                {% empty %}
+                <tr>
+                    <td colspan="6">
+                        <div class="estado-vacio">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                 stroke-width="1.5" aria-hidden="true">
+                <path d="M17 21v-2a4 4 0 00-4-4H5a4 4 0 00-4 4v2"></path>
+                <circle cx="9" cy="7" r="4"></circle>
+                <path d="M23 21v-2a4 4 0 00-3-3.87M16 3.13a4 4 0 010 7.75"></path>
+            </svg>
+                            <p>No se encontraron clientes.</p>
+                        </div>
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+
+    {% if pagina.paginator.num_pages > 1 %}
+    <div class="tabla-pie">
+        <div class="paginacion">
+            {% if pagina.has_previous %}
+                <a class="pagina" aria-label="Pagina anterior"
+                   href="?page={{ pagina.previous_page_number }}{% if querystring %}&amp;{{ querystring }}{% endif %}"
+                   hx-get="?page={{ pagina.previous_page_number }}{% if querystring %}&amp;{{ querystring }}{% endif %}"
+                   hx-target="#tabla-clientes" hx-swap="outerHTML"
+                   hx-push-url="true" data-sin-carga>&lsaquo;</a>
+            {% else %}
+                <button type="button" class="pagina" disabled aria-label="Pagina anterior">&lsaquo;</button>
+            {% endif %}
+
+            {% for numero in rango_paginas %}
+                {% if numero == elipsis %}
+                    <button type="button" class="pagina" disabled>{{ numero }}</button>
+                {% else %}
+                    <a class="pagina{% if numero == pagina.number %} activa{% endif %}"
+                       {% if numero == pagina.number %}aria-current="page"{% endif %}
+                       href="?page={{ numero }}{% if querystring %}&amp;{{ querystring }}{% endif %}"
+                       hx-get="?page={{ numero }}{% if querystring %}&amp;{{ querystring }}{% endif %}"
+                       hx-target="#tabla-clientes" hx-swap="outerHTML"
+                       hx-push-url="true" data-sin-carga>{{ numero }}</a>
+                {% endif %}
+            {% endfor %}
+
+            {% if pagina.has_next %}
+                <a class="pagina" aria-label="Pagina siguiente"
+                   href="?page={{ pagina.next_page_number }}{% if querystring %}&amp;{{ querystring }}{% endif %}"
+                   hx-get="?page={{ pagina.next_page_number }}{% if querystring %}&amp;{{ querystring }}{% endif %}"
+                   hx-target="#tabla-clientes" hx-swap="outerHTML"
+                   hx-push-url="true" data-sin-carga>&rsaquo;</a>
+            {% else %}
+                <button type="button" class="pagina" disabled aria-label="Pagina siguiente">&rsaquo;</button>
+            {% endif %}
+        </div>
+    </div>
+    {% endif %}
+</div>

@@ -363,3 +363,43 @@ class TestFiltrosDescuentos:
         filtrar(cliente, pestana="expiracion", estado="Activo", q="latex")
 
         assert anuncios == []
+
+
+# ############################################################################
+# 21. DATOS ENVIADOS CONTROLADOS CON FORMULARIOS — D-413, D-414
+# ############################################################################
+
+
+class TestFiltrosAlterados:
+    @pytest.mark.parametrize(
+        "parametros, esperados",
+        [
+            # La búsqueda no se puede validar: no restringe.
+            (
+                {"pestana": "expiracion", "q": "lat\x00ex"},
+                {"Vencimiento latex", "Vto cemento suelto"},
+            ),
+            # El estado no se puede validar: no restringe.
+            ({"pestana": "plazo", "estado": "Act\x00ivo"}, {"Verano", "Invierno"}),
+            # La pestaña no se puede validar: la de plazo, con el estado elegido.
+            ({"pestana": "expir\x00acion", "estado": "Activo"}, {"Verano"}),
+        ],
+    )
+    def test_un_filtro_que_no_se_puede_validar(self, cliente, descuentos, parametros, esperados):
+        """[CP-816] pasos 1 a 3"""
+        respuesta = filtrar(cliente, **parametros)
+
+        assert respuesta.status_code == 200
+        assert nombres(respuesta) == esperados
+
+    def test_los_enlaces_de_las_paginas_llevan_los_filtros_validados(self, cliente, paquete):
+        """[CP-816] paso 4"""
+        for numero in range(1, 17):
+            DescPorPlazo.crear([paquete], f"Plazo {numero:02d}", 10, 1, 1, 31, 3)
+
+        respuesta = filtrar(cliente, pestana="plazo", estado="activos")
+
+        assert len(nombres(respuesta)) == 15
+        enlaces = re.findall(r'href="([^"]*page=2[^"]*)"', pagina(respuesta))
+        assert enlaces
+        assert not any("activos" in enlace for enlace in enlaces)

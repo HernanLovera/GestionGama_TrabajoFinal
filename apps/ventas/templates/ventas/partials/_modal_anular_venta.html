@@ -1,0 +1,78 @@
+{% comment %}
+  ANULAR UNA VENTA - Gestion Gama
+  ----------------------------------------------------------------------------
+  Tres columnas: los datos de la venta y su lista de productos (las mismas de
+  "Ver productos", en _detalle_venta.html) y, a la derecha, lo que pide la
+  anulacion: la razon y las notas.
+
+  "Aceptar" envia la razon y las notas a la confirmacion; el servidor las
+  valida y, si algo esta mal, devuelve esta misma ventana con el error debajo
+  del dato y con lo elegido y lo escrito. "Cancelar" y la cruz solo cierran:
+  la venta todavia no cambio.
+
+  El "required" y el "maxlength" son comodidades del navegador; el control real
+  lo hace el formulario en el servidor.
+{% endcomment %}
+
+<div class="modal-fondo">
+    <div class="modal-caja modal-caja-venta modal-caja-venta-anular" role="dialog" aria-modal="true"
+         aria-labelledby="titulo-detalle-venta">
+
+        <button type="button" class="modal-cerrar modal-cerrar-flotante"
+                onclick="cerrarModal()" aria-label="Cerrar">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                 stroke-width="2" aria-hidden="true">
+                <line x1="18" y1="6" x2="6" y2="18"></line>
+                <line x1="6" y1="6" x2="18" y2="18"></line>
+            </svg>
+        </button>
+
+        <div class="venta-columnas">
+
+            {% include "ventas/partials/_detalle_venta.html" %}
+
+            {# ---- Columna derecha: la anulacion ---- #}
+            <div class="venta-anular">
+                <h2 class="modal-titulo">Anular venta</h2>
+
+                <form hx-post="{% url 'ventas:confirmar_anulacion' venta.pk %}"
+                      hx-target="#modal-contenedor"
+                      hx-swap="innerHTML"
+                      data-sin-carga>
+                    {% csrf_token %}
+
+                    <div class="modal-campo modal-campo-ancho">
+                        <label for="id_razon_anulacion">Razón de anulación</label>
+                        {% with elegida=form.razon_anulacion.value %}
+                        <select name="razon_anulacion" id="id_razon_anulacion" required>
+                            <option value=""{% if not elegida %} selected{% endif %}>Seleccionar…</option>
+                            {% for valor, nombre in form.fields.razon_anulacion.choices %}
+                            <option value="{{ valor }}"{% if elegida == valor %} selected{% endif %}>{{ nombre }}</option>
+                            {% endfor %}
+                        </select>
+                        {% endwith %}
+                        {% for error in form.razon_anulacion.errors %}
+                        <p class="venta-aviso error" role="alert">{{ error }}</p>
+                        {% endfor %}
+                    </div>
+
+                    <div class="modal-campo modal-campo-ancho">
+                        <label for="id_notas_anulacion">Notas de la anulación</label>
+                        <textarea name="notas_anulacion" id="id_notas_anulacion" rows="5"
+                                  maxlength="200" placeholder="Texto">{{ form.notas_anulacion.value|default_if_none:"" }}</textarea>
+                        {% for error in form.notas_anulacion.errors %}
+                        <p class="venta-aviso error" role="alert">{{ error }}</p>
+                        {% endfor %}
+                    </div>
+
+                    <div class="modal-acciones">
+                        <button type="submit" class="btn btn-primario">Aceptar</button>
+                        <button type="button" class="btn btn-secundario"
+                                onclick="cerrarModal()">Cancelar</button>
+                    </div>
+                </form>
+            </div>
+
+        </div>
+    </div>
+</div>

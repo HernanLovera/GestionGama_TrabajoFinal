@@ -19,6 +19,7 @@ import pytest
 from django.core.exceptions import FieldDoesNotExist, ValidationError
 from django.db import IntegrityError, transaction
 from django.utils import timezone
+from freezegun import freeze_time
 
 from apps.clientes.models import Cliente
 from apps.descuentos.models import DescPorExpiracion, DescPorPlazo
@@ -33,7 +34,7 @@ from apps.inventario.models import (
     Tamano,
 )
 from apps.usuarios.models import Usuario
-from apps.ventas.models import ItemReserva, Reserva, Venta
+from apps.ventas.models import ItemReserva, OrdenPago, Reserva, Venta
 from apps.ventas.tests.test_registro import en_otra_conexion
 
 pytestmark = pytest.mark.django_db
@@ -1879,6 +1880,8 @@ class TestIntegracionConOtrosModulos:
             cod_reserva="RVA-00000001",
             cliente=cliente,
             fecha_hora=timezone.now(),
+            subtotal=Decimal("2240.00"),
+            descuento_total=Decimal("0.00"),
             precio_total=Decimal("2240.00"),
             estado="Pendiente",
         )
@@ -2148,3 +2151,488 @@ class TestFraccionamientosConVentas:
 
         assert stock_en_la_base(bolsa) == Decimal("7")
         assert stock_en_la_base(bolsa.producto_fraccionado) == Decimal("95")
+
+
+# ############################################################################
+# 22. COBROS PENDIENTES DE VENTAS — CU-03, CU-25, DEP-03b; D-371, D-372, D-374
+# ############################################################################
+
+
+class CobrosPendientes:
+    """
+    Productos comunes a la sección 22. Ventas y descuentos son reales;
+    proveedores (DEP-01, DEP-02) y la reposición automática se simulan.
+    """
+
+    @pytest.fixture(autouse=True)
+    def proveedores(self):
+        with (
+            patch(PEDIDO_PENDIENTE, return_value=False),
+            patch(CONSULTA_PENDIENTE, return_value=False),
+            patch(REPOSICION),
+        ):
+            yield
+
+    @pytest.fixture(autouse=True)
+    def reloj(self):
+        with freeze_time("2026-10-27 13:30:00") as congelado:  # 10:30 en la hora local
+            yield congelado
+
+    @pytest.fixture
+    def cajero(self, db):
+        return Usuario.objects.create(email="cajero1@gama.com", rol="empleado", is_active=True)
+
+    @pytest.fixture
+    def tornillo(self, datos_paquete):
+        """TOR001, por unidades, stock 40."""
+        return ProductoEmpaquetado.crear(**datos_paquete)
+
+    @pytest.fixture
+    def bolsa(self, datos_paquete):
+        """CEM001, bolsa de 25 kg con 12 en stock: se fraccionan 2 (quedan 10; CEM001F, 50 kg)."""
+        paquete = ProductoEmpaquetado.crear(
+            **dict(
+                datos_paquete,
+                nombre="Bolsa de cemento 25 kg",
+                cod_producto="CEM001",
+                tipo_medicion="Peso",
+                cant_paquete=Decimal("25"),
+                es_fraccionable=True,
+                cod_fraccionable="CEM001F",
+                cant_stock=Decimal("12"),
+                umbral_minimo=5,
+            )
+        )
+        paquete.fraccionar(2)
+        return ProductoEmpaquetado.objects.get(pk=paquete.pk)
+
+
+class TestCobrosPendientes(CobrosPendientes):
+    def test_baja_rechazada_por_un_cobro_pendiente(self, cajero, tornillo, bolsa):
+        """[CP-734]"""
+        de_tornillo = OrdenPago.crear(cajero, [("TOR001", Decimal("2"))], "")
+        de_fraccionado = OrdenPago.crear(cajero, [("CEM001F", Decimal("2.5"))], "")
+
+        for producto in (tornillo, bolsa):
+            with pytest.raises(ValidationError) as error:
+                ProductoEmpaquetado.objects.get(pk=producto.pk).dar_baja()
+            assert error.value.messages == [
+                "No se puede dar de baja: el producto está en un cobro pendiente."
+            ]
+            assert Producto.objects.get(pk=producto.pk).baja is False
+
+        de_tornillo.terminar("Cancelada")
+        de_fraccionado.terminar("Cancelada")
+        for producto in (tornillo, bolsa):
+            ProductoEmpaquetado.objects.get(pk=producto.pk).dar_baja()
+
+        assert set(Producto.objects.filter(baja=True).values_list("cod_producto", flat=True)) == {
+            "TOR001",
+            "CEM001",
+            "CEM001F",
+        }
+
+    def test_fraccionar_vence_primero_las_ordenes(self, reloj, cajero, bolsa):
+        """[CP-736]"""
+        orden = OrdenPago.crear(cajero, [("CEM001", Decimal("10"))], "")
+        assert stock_en_la_base(bolsa) == 0
+        reloj.move_to("2026-10-27 13:36:00")
+
+        ProductoEmpaquetado.objects.get(pk=bolsa.pk).fraccionar(1)
+
+        assert OrdenPago.objects.get(pk=orden.pk).estado == "Vencida"
+        assert stock_en_la_base(bolsa) == 9
+        assert stock_en_la_base(bolsa.producto_fraccionado) == 75
+
+    def test_dar_de_baja_vence_primero_las_ordenes(self, reloj, cajero, tornillo):
+        """[CP-736]"""
+        orden = OrdenPago.crear(cajero, [("TOR001", Decimal("2"))], "")
+        reloj.move_to("2026-10-27 13:36:00")
+
+        ProductoEmpaquetado.objects.get(pk=tornillo.pk).dar_baja()
+
+        assert OrdenPago.objects.get(pk=orden.pk).estado == "Vencida"
+        leido = Producto.objects.get(pk=tornillo.pk)
+        assert (leido.cant_stock, leido.baja) == (40, True)
+
+
+@pytest.mark.django_db(transaction=True)
+class TestBajaYOrdenSimultaneas(CobrosPendientes):
+    def test_la_baja_espera_a_la_orden(self, cajero, tornillo):
+        """[CP-735]"""
+        with transaction.atomic():
+            OrdenPago.crear(cajero, [("TOR001", Decimal("2"))], "")
+            hilo, baja = en_otra_conexion(
+                lambda: ProductoEmpaquetado.objects.get(pk=tornillo.pk).dar_baja()
+            )
+            hilo.join(timeout=2)
+            esperaba = hilo.is_alive()
+        hilo.join(timeout=30)
+
+        assert esperaba
+        assert isinstance(baja.get("error"), ValidationError)
+        assert baja["error"].messages == [
+            "No se puede dar de baja: el producto está en un cobro pendiente."
+        ]
+        leido = Producto.objects.get(pk=tornillo.pk)
+        assert (leido.baja, leido.cant_stock) == (False, 38)
+
+    def test_la_orden_espera_a_la_baja(self, cajero, tornillo):
+        """[CP-735]"""
+        with transaction.atomic():
+            ProductoEmpaquetado.objects.get(pk=tornillo.pk).dar_baja()
+            hilo, orden = en_otra_conexion(
+                lambda: OrdenPago.crear(cajero, [("TOR001", Decimal("2"))], "")
+            )
+            hilo.join(timeout=2)
+            esperaba = hilo.is_alive()
+        hilo.join(timeout=30)
+
+        assert esperaba
+        assert isinstance(orden.get("error"), ValidationError)
+        assert orden["error"].message_dict == {"TOR001": ["El producto no fue encontrado."]}
+        assert not OrdenPago.objects.exists()
+        leido = Producto.objects.get(pk=tornillo.pk)
+        assert (leido.baja, leido.cant_stock) == (True, 40)
+
+
+# ############################################################################
+# 23. MODIFICACIONES SIMULTÁNEAS CON OTRAS OPERACIONES — CU-02, CU-05, CU-23,
+#     CU-24, CU-26; D-530, D-531, D-532, D-534
+# ############################################################################
+
+NO_SE_PUEDE_MODIFICAR = "No se puede modificar: el producto está dado de baja."
+
+
+def lotes_de(descuento):
+    """Los lotes del descuento, como (cantidad, días hasta su vencimiento)."""
+    hoy = timezone.localdate()
+    return [
+        (lote.cant_unidades, (lote.fecha_expiracion - hoy).days)
+        for lote in descuento.lotes.order_by("fecha_expiracion")
+    ]
+
+
+def leido(producto):
+    """El producto (empaquetado o fraccionado) leído de la base."""
+    return type(producto).objects.get(pk=producto.pk)
+
+
+class ModificacionesSimultaneas:
+    """
+    La bolsa CEM001 y su fraccionado de la sección 21, con el descuento por
+    expiración y sus lotes. Ventas y descuentos son reales; proveedores
+    (DEP-01, DEP-02) y la reposición automática se simulan (D-534).
+    """
+
+    @pytest.fixture(autouse=True)
+    def proveedores(self):
+        with (
+            patch(PEDIDO_PENDIENTE, return_value=False),
+            patch(CONSULTA_PENDIENTE, return_value=False),
+            patch(REPOSICION),
+        ):
+            yield
+
+    @pytest.fixture
+    def cajero(self, db):
+        return Usuario.objects.create(email="cajero1@gama.com", rol="empleado", is_active=True)
+
+    @pytest.fixture
+    def bolsa(self, datos_paquete):
+        """
+        CEM001, 25 kg, expirable y fraccionable: compra 5000 → venta 11200,00;
+        CEM001F, 448,00 el kilo. Stock 10 y 50 kg. Descuento "Vencimiento
+        cemento" con lotes de 4 (vencen en 60 días) y 6 (en 90).
+        """
+        paquete = ProductoEmpaquetado.crear(
+            **dict(
+                datos_paquete,
+                nombre="Bolsa de cemento 25 kg",
+                cod_producto="CEM001",
+                tipo_medicion="Peso",
+                precio_compra=Decimal("5000.00"),
+                cant_paquete=Decimal("25"),
+                es_fraccionable=True,
+                es_expirable=True,
+                cod_fraccionable="CEM001F",
+                cant_stock=Decimal("12"),
+                umbral_minimo=5,
+            )
+        )
+        paquete.fraccionar(2)
+        hoy = timezone.localdate()
+        descuento = DescPorExpiracion.crear("Vencimiento cemento", 20, 10, leido(paquete))
+        descuento.asociar_lotes(
+            [(Decimal("4"), hoy + timedelta(days=60)), (Decimal("6"), hoy + timedelta(days=90))]
+        )
+        bolsa = leido(paquete)
+        assert (bolsa.cant_stock, bolsa.producto_fraccionado.cant_stock) == (10, 50)
+        return bolsa
+
+    @pytest.fixture
+    def descuento(self, bolsa):
+        return DescPorExpiracion.objects.get(nombre_desc="Vencimiento cemento")
+
+
+class TestModificacionesConElStockDeLaBase(ModificacionesSimultaneas):
+    def test_la_modificacion_usa_el_stock_de_la_base(self, cajero, bolsa, descuento):
+        """[CP-1020]"""
+        vender(cajero, [("CEM001", Decimal("1"))])()
+
+        bolsa.modificar(
+            **datos_modificacion(
+                bolsa,
+                nombre="Bolsa de cemento portland 25 kg",
+                precio_compra=Decimal("6000.00"),
+            )
+        )
+
+        en_la_base = leido(bolsa)
+        assert (
+            en_la_base.nombre,
+            en_la_base.precio_compra,
+            en_la_base.precio_venta,
+            en_la_base.cant_stock,
+        ) == ("Bolsa de cemento portland 25 kg", Decimal("6000.00"), Decimal("13440.00"), 9)
+        assert lotes_de(descuento) == [(Decimal("3"), 60), (Decimal("6"), 90)]
+        fraccionado = leido(bolsa.producto_fraccionado)
+        assert (fraccionado.precio_venta, fraccionado.cant_stock) == (Decimal("537.60"), 50)
+
+    def test_modificar_un_empaquetado_dado_de_baja_mientras_tanto(self, bolsa):
+        """[CP-1023]"""
+        entradas = bolsa.historial.count()
+        leido(bolsa).dar_baja()  # otro usuario lo da de baja
+
+        with pytest.raises(ValidationError) as error:
+            bolsa.modificar(**datos_modificacion(bolsa, nombre="Bolsa de cemento portland 25 kg"))
+
+        assert error.value.messages == [NO_SE_PUEDE_MODIFICAR]
+        en_la_base = leido(bolsa)
+        assert (en_la_base.baja, en_la_base.nombre, en_la_base.cant_stock) == (
+            True,
+            "Bolsa de cemento 25 kg",
+            10,
+        )
+        assert leido(bolsa.producto_fraccionado).baja is True
+        assert (bolsa.baja, bolsa.nombre) == (True, "Bolsa de cemento 25 kg")
+        assert bolsa.historial.count() == entradas
+
+    def test_el_umbral_usa_el_stock_de_la_base(self, cajero, bolsa, descuento):
+        """[CP-1024]"""
+        vender(cajero, [("CEM001", Decimal("1"))])()
+
+        devuelto = bolsa.modificar_umbral(12)
+
+        assert (devuelto.cant_stock, devuelto.umbral_minimo, devuelto.estado_stock) == (
+            9,
+            12,
+            STOCK_BAJO,
+        )
+        en_la_base = leido(bolsa)
+        assert (en_la_base.cant_stock, en_la_base.umbral_minimo, en_la_base.estado_stock) == (
+            9,
+            12,
+            STOCK_BAJO,
+        )
+        assert sum(cantidad for cantidad, _ in lotes_de(descuento)) == 9
+
+    def test_el_umbral_de_un_producto_dado_de_baja_mientras_tanto(self, bolsa):
+        """[CP-1024]"""
+        leido(bolsa).dar_baja()  # otro usuario lo da de baja
+
+        with pytest.raises(ValidationError) as error:
+            bolsa.modificar_umbral(12)
+
+        assert error.value.messages == [NO_SE_PUEDE_MODIFICAR]
+        en_la_base = leido(bolsa)
+        assert (en_la_base.baja, en_la_base.umbral_minimo, en_la_base.cant_stock) == (True, 5, 10)
+
+    def test_el_fraccionado_usa_el_stock_de_la_base(self, cajero, bolsa):
+        """[CP-1025]"""
+        fraccionado = leido(bolsa.producto_fraccionado)
+        vender(cajero, [("CEM001F", Decimal("5"))])()
+
+        fraccionado.modificar("Cemento suelto")
+
+        en_la_base = leido(fraccionado)
+        assert (en_la_base.nombre, en_la_base.cant_stock) == ("Cemento suelto", 45)
+
+    def test_el_fraccionado_dado_de_baja_mientras_tanto(self, bolsa):
+        """[CP-1025]"""
+        fraccionado = leido(bolsa.producto_fraccionado)
+        leido(bolsa).dar_baja()  # otro usuario da de baja la bolsa, con su fraccionado
+
+        with pytest.raises(ValidationError) as error:
+            fraccionado.modificar("Cemento suelto")
+
+        assert error.value.messages == [NO_SE_PUEDE_MODIFICAR]
+        en_la_base = leido(fraccionado)
+        assert (en_la_base.baja, en_la_base.nombre, en_la_base.cant_stock) == (
+            True,
+            "Bolsa de cemento 25 kg - a granel",
+            50,
+        )
+
+
+class TestModificacionConUnaOrdenVencida(ModificacionesSimultaneas):
+    @pytest.fixture(autouse=True)
+    def reloj(self):
+        with freeze_time("2026-11-10 13:30:00") as congelado:  # 10:30 en la hora local
+            yield congelado
+
+    def test_la_modificacion_no_descuenta_lotes_si_el_stock_subio(
+        self, reloj, cajero, bolsa, descuento
+    ):
+        """[CP-1021]"""
+        orden = OrdenPago.crear(cajero, [("CEM001", Decimal("2"))], "")
+        assert lotes_de(descuento) == [(Decimal("2"), 60), (Decimal("6"), 90)]
+        antes = leido(bolsa)
+        assert antes.cant_stock == 8
+        reloj.move_to("2026-11-10 13:36:00")
+
+        OrdenPago.vencer_pendientes()
+        assert OrdenPago.objects.get(pk=orden.pk).estado == "Vencida"
+        assert leido(bolsa).cant_stock == 10
+        assert lotes_de(descuento) == [(Decimal("4"), 60), (Decimal("6"), 90)]
+
+        antes.modificar(**datos_modificacion(antes, nombre="Bolsa de cemento portland 25 kg"))
+
+        en_la_base = leido(bolsa)
+        assert (en_la_base.nombre, en_la_base.cant_stock) == (
+            "Bolsa de cemento portland 25 kg",
+            10,
+        )
+        assert lotes_de(descuento) == [(Decimal("4"), 60), (Decimal("6"), 90)]
+
+
+@pytest.mark.django_db(transaction=True)
+class TestModificacionesQueSeEsperan(ModificacionesSimultaneas):
+    # Un dato que la venta no muestra: si cambiara el nombre o el precio, la
+    # venta se rechazaría por haber cambiado desde que se mostró.
+    REPOSICION = 30
+
+    def comprobar(self, bolsa, descuento):
+        en_la_base = leido(bolsa)
+        assert (en_la_base.cant_reposicion, en_la_base.cant_stock) == (self.REPOSICION, 9)
+        assert lotes_de(descuento) == [(Decimal("3"), 60), (Decimal("6"), 90)]
+
+    def test_la_modificacion_espera_a_la_venta(self, cajero, bolsa, descuento):
+        """[CP-1022]"""
+        registrar = vender(cajero, [("CEM001", Decimal("1"))])
+
+        with transaction.atomic():
+            registrar()
+            hilo, modificacion = en_otra_conexion(
+                lambda: bolsa.modificar(
+                    **datos_modificacion(bolsa, cant_reposicion=self.REPOSICION)
+                )
+            )
+            hilo.join(timeout=2)
+            esperaba = hilo.is_alive()
+        hilo.join(timeout=30)
+
+        assert esperaba
+        assert "error" not in modificacion
+        self.comprobar(bolsa, descuento)
+
+    def test_la_venta_espera_a_la_modificacion(self, cajero, bolsa, descuento):
+        """[CP-1022]"""
+        registrar = vender(cajero, [("CEM001", Decimal("1"))])
+
+        with transaction.atomic():
+            bolsa.modificar(**datos_modificacion(bolsa, cant_reposicion=self.REPOSICION))
+            hilo, venta = en_otra_conexion(registrar)
+            hilo.join(timeout=2)
+            esperaba = hilo.is_alive()
+        hilo.join(timeout=30)
+
+        assert esperaba
+        assert "error" not in venta
+        self.comprobar(bolsa, descuento)
+
+    def test_el_umbral_espera_a_la_venta(self, cajero, bolsa):
+        """[CP-1024]"""
+        registrar = vender(cajero, [("CEM001", Decimal("1"))])
+
+        with transaction.atomic():
+            registrar()
+            hilo, umbral = en_otra_conexion(lambda: bolsa.modificar_umbral(12))
+            hilo.join(timeout=2)
+            esperaba = hilo.is_alive()
+        hilo.join(timeout=30)
+
+        assert esperaba
+        assert "error" not in umbral
+        en_la_base = leido(bolsa)
+        assert (en_la_base.cant_stock, en_la_base.umbral_minimo, en_la_base.estado_stock) == (
+            9,
+            12,
+            STOCK_BAJO,
+        )
+
+    def test_el_fraccionado_espera_a_la_venta(self, cajero, bolsa):
+        """[CP-1025]"""
+        fraccionado = leido(bolsa.producto_fraccionado)
+        registrar = vender(cajero, [("CEM001F", Decimal("5"))])
+
+        with transaction.atomic():
+            registrar()
+            hilo, modificacion = en_otra_conexion(lambda: fraccionado.modificar("Cemento suelto"))
+            hilo.join(timeout=2)
+            esperaba = hilo.is_alive()
+        hilo.join(timeout=30)
+
+        assert esperaba
+        assert "error" not in modificacion
+        en_la_base = leido(fraccionado)
+        assert (en_la_base.nombre, en_la_base.cant_stock) == ("Cemento suelto", 45)
+
+    def test_la_formula_espera_a_la_venta(self, cajero, bolsa, descuento):
+        """[CP-1026]"""
+        registrar = vender(cajero, [("CEM001", Decimal("1"))])
+
+        with transaction.atomic():
+            registrar()
+            hilo, formula = en_otra_conexion(
+                lambda: FormulaCalculo.obtener_formula().modificar(10, 40)
+            )
+            hilo.join(timeout=2)
+            esperaba = hilo.is_alive()
+        hilo.join(timeout=30)
+
+        assert esperaba
+        assert "error" not in formula
+        en_la_base = leido(bolsa)
+        assert (en_la_base.precio_venta, en_la_base.cant_stock) == (Decimal("7500.00"), 9)
+        assert sum(cantidad for cantidad, _ in lotes_de(descuento)) == 9
+        fraccionado = leido(bolsa.producto_fraccionado)
+        assert (fraccionado.precio_venta, fraccionado.cant_stock) == (Decimal("300.00"), 50)
+
+    def test_la_formula_espera_a_la_baja(self, bolsa):
+        """[CP-1026]"""
+        with transaction.atomic():
+            leido(bolsa).dar_baja()
+            hilo, formula = en_otra_conexion(
+                lambda: FormulaCalculo.obtener_formula().modificar(10, 40)
+            )
+            hilo.join(timeout=2)
+            esperaba = hilo.is_alive()
+        hilo.join(timeout=30)
+
+        assert esperaba
+        assert "error" not in formula
+        vigente = FormulaCalculo.obtener_formula()
+        assert (vigente.iva, vigente.ganancia) == (10, 40)
+        en_la_base = leido(bolsa)
+        assert (en_la_base.baja, en_la_base.precio_venta, en_la_base.cant_stock) == (
+            True,
+            Decimal("11200.00"),
+            10,
+        )
+        fraccionado = leido(bolsa.producto_fraccionado)
+        assert (fraccionado.baja, fraccionado.precio_venta, fraccionado.cant_stock) == (
+            True,
+            Decimal("448.00"),
+            50,
+        )
