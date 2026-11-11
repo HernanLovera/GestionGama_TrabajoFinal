@@ -25,8 +25,9 @@ from apps.inventario.models import (
     ProductoEmpaquetado,
     Tamano,
 )
-from apps.usuarios.models import Usuario
 from apps.ventas.models import Reserva, Venta
+from apps.usuarios.tests.ayudantes import crear_usuario
+from apps.roles.models import Rol
 
 # Datos válidos del alta (CU-109): nombre, apellido, DNI, correo y teléfono.
 DATOS_VALIDOS = {
@@ -93,7 +94,7 @@ def venta_de(db):
     """Guarda directamente en la base la venta VTA-00000001 del cliente."""
 
     def guardar(cliente):
-        cajero = Usuario.objects.create(email="cajero1@gama.com", rol="empleado", is_active=True)
+        cajero = crear_usuario(roles=Rol.objects.filter(pk=2), correo_usuario="cajero1@gama.com")
         return Venta.objects.create(
             cod_venta="VTA-00000001",
             usuario=cajero,

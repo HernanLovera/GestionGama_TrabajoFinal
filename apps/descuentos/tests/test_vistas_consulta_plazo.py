@@ -17,7 +17,6 @@ baja o no es por plazo).
 """
 
 import re
-from unittest.mock import patch
 
 import pytest
 from django.urls import reverse
@@ -25,8 +24,8 @@ from django.urls import reverse
 from apps.comun.operaciones import operacion_realizada
 from apps.descuentos.models import Descuento
 from apps.inventario.models import ProductoEmpaquetado
-from apps.usuarios.models import Usuario
-from apps.usuarios.servicios import PERMISOS_PROVISORIOS
+from apps.usuarios.tests.ayudantes import crear_usuario, rol_sin_permiso
+from apps.roles.models import Rol
 
 URL = "descuentos:ver_productos_plazo"
 URL_DESCUENTOS = "descuentos:descuentos"
@@ -60,7 +59,7 @@ def fila(contenido, codigo):
 @pytest.fixture
 def usuario(db):
     """Empleado activo: tiene el permiso de ver los descuentos."""
-    return Usuario.objects.create(email="empleado@gama.com", rol="empleado", is_active=True)
+    return crear_usuario(roles=Rol.objects.filter(pk=2), correo_usuario="empleado@gama.com")
 
 
 @pytest.fixture
@@ -91,10 +90,11 @@ class TestConsultaPlazo:
         assert respuesta.status_code == 302
         assert respuesta.url.startswith(reverse("usuarios:login"))
 
-    def test_sin_el_permiso_de_ver_los_descuentos(self, cliente, desc_plazo):
+    def test_sin_el_permiso_de_ver_los_descuentos(self, cliente, usuario, desc_plazo):
         """[CP-417]"""
-        with patch.dict(PERMISOS_PROVISORIOS, {"descuentos.ver_descuentos": set()}):
-            contenido = pagina(consultar(cliente, desc_plazo.pk))
+        usuario.roles.set([rol_sin_permiso("descuentos.ver_descuentos")])
+
+        contenido = pagina(consultar(cliente, desc_plazo.pk))
 
         assert "no tiene acceso" in contenido
         assert "tor001" not in contenido

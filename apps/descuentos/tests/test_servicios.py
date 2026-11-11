@@ -36,9 +36,9 @@ from apps.descuentos.servicios import (
     solicitar_descuento_expiracion,
 )
 from apps.inventario.models import ProductoEmpaquetado, ProductoFraccionado
-from apps.usuarios.models import Usuario
-from apps.usuarios.servicios import PERMISOS_PROVISORIOS
 from apps.ventas.models import OrdenPago
+from apps.usuarios.tests.ayudantes import crear_usuario, rol_sin_permiso
+from apps.roles.models import Rol
 
 from .conftest import HOY
 from .test_models import en
@@ -258,7 +258,10 @@ class TestSolicitarDescuentoExpiracion:
     @pytest.mark.parametrize("rol", ["gerente", "empleado"])
     def test_con_el_permiso_devuelve_la_ventana_del_producto(self, paquete_expirable, rol):
         """[CP-424]"""
-        usuario = Usuario.objects.create(email=f"{rol}@gama.com", rol=rol, is_active=True)
+        rol_pk = {"gerente": 1, "empleado": 2}[rol]
+        usuario = crear_usuario(
+            roles=Rol.objects.filter(pk=rol_pk), correo_usuario=f"{rol}@gama.com"
+        )
 
         direccion = solicitar_descuento_expiracion(usuario, paquete_expirable)
 
@@ -268,10 +271,12 @@ class TestSolicitarDescuentoExpiracion:
 
     def test_sin_el_permiso_no_hay_ventana(self, paquete_expirable):
         """[CP-424]"""
-        usuario = Usuario.objects.create(email="empleado@gama.com", rol="empleado", is_active=True)
+        usuario = crear_usuario(
+            roles=[rol_sin_permiso("descuentos.alta_descuento_expiracion")],
+            correo_usuario="empleado@gama.com",
+        )
 
-        with patch.dict(PERMISOS_PROVISORIOS, {"descuentos.alta_descuento_expiracion": set()}):
-            direccion = solicitar_descuento_expiracion(usuario, paquete_expirable)
+        direccion = solicitar_descuento_expiracion(usuario, paquete_expirable)
 
         assert direccion is None
 
@@ -282,8 +287,8 @@ class TestSolicitarCargaDeLotes:
         """El pedido de la pantalla que provocó el aumento, de un empleado con sesión."""
         pedido = rf.post("/")
         SessionMiddleware(lambda request: None).process_request(pedido)
-        pedido.user = Usuario.objects.create(
-            email="empleado@gama.com", rol="empleado", is_active=True
+        pedido.user = crear_usuario(
+            roles=Rol.objects.filter(pk=2), correo_usuario="empleado@gama.com"
         )
         return pedido
 
@@ -306,11 +311,10 @@ class TestSolicitarCargaDeLotes:
         elif caso == "todo_cargado":
             descuento.asociar_lotes([(Decimal("30"), en(60))])
 
-        with patch.dict(
-            PERMISOS_PROVISORIOS,
-            {"descuentos.cargar_lotes": set()} if caso == "sin_permiso" else {},
-        ):
-            direccion = solicitar_carga_de_lotes(pedido, paquete_expirable)
+        if caso == "sin_permiso":
+            pedido.user.roles.set([rol_sin_permiso("descuentos.cargar_lotes")])
+
+        direccion = solicitar_carga_de_lotes(pedido, paquete_expirable)
 
         assert direccion is None
 
@@ -570,8 +574,8 @@ class TestCargaDeLotesConOrdenesVencidas:
             patch("apps.inventario.models.iniciar_reposicion_automatica"),
             freeze_time("2026-10-27 13:30:00") as reloj,  # 10:30 en la hora local
         ):
-            cajero = Usuario.objects.create(
-                email="cajero1@gama.com", rol="empleado", is_active=True
+            cajero = crear_usuario(
+                roles=Rol.objects.filter(pk=2), correo_usuario="cajero1@gama.com"
             )
             latex = ProductoEmpaquetado.crear(
                 **dict(

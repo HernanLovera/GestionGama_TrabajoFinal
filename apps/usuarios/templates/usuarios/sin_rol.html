@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+
+{% comment %}
+  SIN PANTALLAS - Gestion Gama
+  ----------------------------------------------------------------------------
+  Se muestra a quien no puede ver ninguna pantalla del sistema: no tiene roles,
+  o sus roles no le dan ninguna. El menu lateral queda solo con el cambio de
+  tema y el cierre de sesion, porque sin permisos no se muestra ningun boton de
+  pantalla.
+{% endcomment %}
+
+{% block title %}Sin acceso - Gestion Gama{% endblock %}
+
+{% block sidebar %}
+    {% include "partials/sidebar.html" %}
+{% endblock %}
+
+{% block clase_layout %}layout-contenido{% endblock %}
+
+{% block content %}
+<div class="panel">
+    <div class="panel-cuerpo">
+        {% if user.roles.exists %}
+        <p class="modal-advertencia">Ups, parece que sus roles no le dan acceso a ninguna pantalla por el momento. Comuníquese con el gerente del sistema para que le asigne uno.</p>
+        {% else %}
+        <p class="modal-advertencia">Ups, parece que no posee ningún rol asignado por el momento. Comuníquese con el gerente del sistema para que le asigne uno.</p>
+        {% endif %}
+    </div>
+</div>
+{% endblock %}

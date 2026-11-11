@@ -43,6 +43,7 @@ from apps.clientes.tests.conftest import (
     CODIGO_VERANO,
     cambiar_producto,
     en_hora,
+    guardar_enlace,
     huella,
     sin_avisos,
 )
@@ -865,3 +866,32 @@ class TestSeguridad:
             respuesta = enviar(navegador, nombre, datos({"TOR001": "2"}))
             assert respuesta.status_code == 403
         assert sin_reserva()
+
+
+# ############################################################################
+# 16. EL ENLACE REEMPLAZADO — D-582
+# ############################################################################
+
+REEMPLAZADO = "El enlace ya no es válido: te enviamos uno más nuevo para esta promoción."
+
+
+@pytest.mark.django_db
+class TestEnlaceReemplazado:
+    @freeze_time(FEBRERO)
+    def test_la_pagina_de_un_enlace_reemplazado(self, cliente, verano, carlos):
+        """[CP-1140]"""
+        assert filas(abrir(cliente)) != []
+
+        guardar_enlace(carlos, verano, "codigo-nuevo", en_hora(2026, 2, 15, 10))
+
+        dos = datos({"TOR001": "2"})
+        respuestas = {
+            nombre: enviar(cliente, nombre, dos) for nombre in (URL_CONFIRMAR, URL_APLICAR)
+        }
+        respuestas[URL_CANCELAR] = cliente.get(reverse(URL_CANCELAR, args=[CODIGO_VERANO]))
+        for nombre, respuesta in respuestas.items():
+            assert dice(respuesta, REEMPLAZADO), nombre
+            assert filas(respuesta) == [], nombre
+        assert not Reserva.objects.exists()
+
+        assert filas(abrir(cliente, "codigo-nuevo")) != []

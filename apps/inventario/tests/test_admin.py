@@ -24,8 +24,9 @@ from django.test import Client, RequestFactory
 from django.urls import reverse
 
 from apps.inventario.models import ProductoEmpaquetado, ProductoFraccionado
-from apps.usuarios.models import Usuario
 from apps.ventas.tests.test_registro import en_otra_conexion
+from apps.usuarios.tests.ayudantes import crear_usuario
+from apps.roles.models import Rol
 
 from .test_models import ModificacionesSimultaneas, leido, lotes_de, vender
 
@@ -73,8 +74,11 @@ class AdminDeProductos(ModificacionesSimultaneas):
     @pytest.fixture
     def gerente(self, db):
         """El gerente con acceso al admin."""
-        return Usuario.objects.create(
-            email="admin@gama.com", rol="gerente", is_active=True, is_staff=True, is_superuser=True
+        return crear_usuario(
+            roles=Rol.objects.filter(pk=1),
+            correo_usuario="admin@gama.com",
+            is_staff=True,
+            is_superuser=True,
         )
 
     @pytest.fixture

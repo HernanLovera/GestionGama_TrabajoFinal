@@ -10,6 +10,7 @@ directamente en la base: el módulo de clientes todavía no tiene operaciones
 (D-314).
 """
 
+from contextlib import contextmanager
 from datetime import date, datetime
 from decimal import ROUND_HALF_UP, Decimal
 from types import SimpleNamespace
@@ -31,8 +32,9 @@ from apps.inventario.models import (
     ProductoEmpaquetado,
     Tamano,
 )
-from apps.usuarios.models import Usuario
 from apps.ventas.models import ItemReserva, ItemVenta, Reserva, Venta
+from apps.usuarios.tests.ayudantes import crear_usuario, rol_sin_permiso
+from apps.roles.models import Rol
 
 
 def momento(dia, hora, minuto=0):
@@ -109,7 +111,7 @@ def datos_reserva(cliente, **cambios):
 @pytest.fixture
 def cajero(db):
     """El usuario cajero1 (empleado)."""
-    return Usuario.objects.create(email="cajero1@gama.com", rol="empleado", is_active=True)
+    return crear_usuario(roles=Rol.objects.filter(pk=2), correo_usuario="cajero1@gama.com")
 
 
 @pytest.fixture
@@ -257,14 +259,35 @@ def vender(usuario, cargas, cuando, metodo_de_pago="Efectivo", comentario=None):
 
 
 def nuevo_usuario(nombre, apellido, rol):
-    """Un usuario activo, con su nombre. Sin contraseña: la sesión se inicia directamente."""
-    return Usuario.objects.create(
-        email=f"{nombre.lower()}@gama.com",
-        first_name=nombre,
-        last_name=apellido,
-        rol=rol,
-        is_active=True,
+    """
+    Un usuario activo, con su nombre y un rol: "gerente", "empleado" o "cajero"
+    (un rol real sin el permiso de ver las ventas, D-578). La sesión se inicia
+    directamente.
+    """
+    if rol == "cajero":
+        roles = [rol_sin_permiso("ventas.ver_ventas")]
+    else:
+        roles = Rol.objects.filter(pk={"gerente": 1, "empleado": 2}[rol])
+    return crear_usuario(
+        roles=roles,
+        correo_usuario=f"{nombre.lower()}@gama.com",
+        nombre_usuario=nombre,
+        apellido_usuario=apellido,
     )
+
+
+@contextmanager
+def sin_permiso(usuario, permiso):
+    """
+    Mientras dura el bloque, el usuario tiene un rol con los demás permisos del
+    Empleado, pero no este (D-578).
+    """
+    roles = list(usuario.roles.all())
+    rol = rol_sin_permiso(permiso)
+    usuario.roles.set([rol])
+    yield
+    usuario.roles.set(roles)
+    rol.delete()
 
 
 @pytest.fixture

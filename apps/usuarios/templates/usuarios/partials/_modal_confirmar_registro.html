@@ -1,0 +1,43 @@
+{% comment %}
+  CONFIRMACION DEL REGISTRO - Gestion Gama
+  ----------------------------------------------------------------------------
+  La abre el boton Registrar cuando los datos son validos. Muestra los datos
+  para revisarlos (sin la contrasena) y lleva una copia oculta de todos ellos,
+  que envia Aceptar. Cancelar solo cierra la ventana: el formulario sigue
+  detras, con lo escrito.
+{% endcomment %}
+
+<div class="modal-fondo">
+    <div class="modal-caja modal-caja-angosta" role="alertdialog" aria-modal="true"
+         aria-labelledby="texto-confirmacion-registro">
+
+        <div class="modal-contenido">
+
+            <p class="modal-advertencia" id="texto-confirmacion-registro">¿Está seguro de que quiere registrarse con estos datos?</p>
+
+            <dl class="registro-resumen">
+                <dt>Nombre</dt><dd>{{ datos.nombre_usuario }}</dd>
+                <dt>Apellido</dt><dd>{{ datos.apellido_usuario }}</dd>
+                <dt>DNI</dt><dd>{{ datos.dni_usuario }}</dd>
+                <dt>Teléfono</dt><dd>{{ datos.telefono_usuario }}</dd>
+                <dt>Dirección</dt><dd>{{ datos.direccion_usuario }}</dd>
+                <dt>Correo electrónico</dt><dd>{{ datos.correo_usuario }}</dd>
+            </dl>
+
+            <form hx-post="{% url 'usuarios:aplicar_registro' %}"
+                  hx-target="#modal-contenedor"
+                  hx-swap="innerHTML"
+                  data-mensaje-carga="Registrando...">
+                {% csrf_token %}
+                {% for nombre, valor in datos.items %}
+                <input type="hidden" name="{{ nombre }}" value="{{ valor }}">
+                {% endfor %}
+                <div class="modal-acciones">
+                    <button type="submit" class="btn btn-primario">Aceptar</button>
+                    <button type="button" class="btn btn-secundario" onclick="cerrarModal()">Cancelar</button>
+                </div>
+            </form>
+
+        </div>
+    </div>
+</div>

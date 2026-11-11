@@ -18,6 +18,7 @@ from apps.comun.operaciones import operacion_realizada
 from apps.descuentos.models import DescPorExpiracion, DescPorPlazo
 from apps.inventario.models import formatear_decimal
 from apps.usuarios.models import Usuario
+from apps.usuarios.servicios import es_gerente
 
 from .models import Cliente, EnlaceReserva, por_peso
 
@@ -120,7 +121,7 @@ def avisar_al_gerente(descuento, no_notificados):
         f"{cliente.nombre_cliente} {cliente.apellido_cliente} ({cliente.correo_cliente})"
         for cliente in no_notificados
     ]
-    gerente = Usuario.objects.filter(rol="gerente", is_active=True).first()
+    gerente = next((u for u in Usuario.objects.all() if es_gerente(u)), None)
     if gerente is not None:
         cuerpo = (
             f'No se pudo enviar la promoción "{descuento.nombre_desc}" a estos clientes:\n'
@@ -129,7 +130,10 @@ def avisar_al_gerente(descuento, no_notificados):
         )
         try:
             send_mail(
-                f"Clientes sin notificar: {descuento.nombre_desc}", cuerpo, None, [gerente.email]
+                f"Clientes sin notificar: {descuento.nombre_desc}",
+                cuerpo,
+                None,
+                [gerente.correo_usuario],
             )
         except Exception:
             registro.exception("No se pudo avisar al gerente de los clientes sin notificar.")

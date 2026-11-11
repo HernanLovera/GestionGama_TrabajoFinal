@@ -29,16 +29,15 @@ from django.test import Client
 from django.urls import reverse
 
 from apps.inventario.models import Producto
-from apps.usuarios.servicios import PERMISOS_PROVISORIOS
 from apps.ventas.models import Reserva
+
+from .conftest import sin_permiso
 
 from .test_vistas_reservas import codigos, filas, opciones_de_estado, pagina, pedir, texto, visible
 
 NO_EXISTE = 999999
 VENTANA = "cancelar_reserva"
 APLICAR = "aplicar_cancelacion_reserva"
-SIN_PERMISO = {"ventas.gestionar_reservas": {"gerente"}}
-
 
 # ---------------------------------------------------------------------------- ayudas
 
@@ -114,7 +113,7 @@ class TestElBotonDeCancelar:
         assert direccion(VENTANA, pk) == f"/ventas/reservas/{pk}/cancelar/"
         assert direccion(APLICAR, pk) == f"/ventas/reservas/{pk}/cancelar/aplicar/"
 
-    def test_en_las_pendientes_y_segun_el_permiso(self, navegador, reservas):
+    def test_en_las_pendientes_y_segun_el_permiso(self, navegador, ana, reservas):
         """[CP-797]"""
         respuesta = pedir(navegador)
         renglones = dict(zip(codigos(respuesta), filas(respuesta)))
@@ -137,7 +136,7 @@ class TestElBotonDeCancelar:
             assert visible(renglon).endswith("—"), reserva.cod_reserva
             assert not re.search(r"/ventas/reservas/\d+/cancelar/", renglon)
 
-        with patch.dict(PERMISOS_PROVISORIOS, SIN_PERMISO):
+        with sin_permiso(ana, "ventas.gestionar_reservas"):
             respuesta = pedir(navegador)
         renglones = dict(zip(codigos(respuesta), filas(respuesta)))
 
@@ -354,9 +353,9 @@ class TestAccesoALaCancelacion:
         assert estado(reservas.primera) == "Pendiente"
         assert anuncios == []
 
-    def test_sin_el_permiso_de_cancelar(self, navegador, reservas, anuncios):
+    def test_sin_el_permiso_de_cancelar(self, navegador, ana, reservas, anuncios):
         """[CP-803] paso 2"""
-        with patch.dict(PERMISOS_PROVISORIOS, SIN_PERMISO):
+        with sin_permiso(ana, "ventas.gestionar_reservas"):
             respuestas = [
                 abrir(navegador, reservas.primera.pk),
                 aplicar(navegador, reservas.primera.pk),

@@ -37,8 +37,8 @@ from freezegun import freeze_time
 
 from apps.descuentos.models import DescPorExpiracion
 from apps.inventario.models import Producto, ProductoEmpaquetado
-from apps.usuarios.servicios import PERMISOS_PROVISORIOS
 from apps.ventas.models import OrdenPago, Venta
+from apps.usuarios.tests.ayudantes import rol_sin_permiso
 
 from .conftest import momento, vender
 
@@ -161,10 +161,9 @@ def productos(productos_de_pantalla, datos_paquete):
 
 
 @pytest.fixture
-def sin_permiso_de_registrar():
+def sin_permiso_de_registrar(ana):
     """La empleada conserva el permiso de ver las ventas, pero no el de registrarlas."""
-    with patch.dict(PERMISOS_PROVISORIOS, {"ventas.registrar_venta": set()}):
-        yield
+    ana.roles.set([rol_sin_permiso("ventas.registrar_venta")])
 
 
 # ############################################################################

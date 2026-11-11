@@ -1,0 +1,187 @@
+/* ===========================================================================
+   GESTION DE USUARIOS (usuarios y roles) - Gestion Gama
+   ---------------------------------------------------------------------------
+   Solo lo propio de estas pantallas: la barra superior, las pestanas, el panel
+   de busqueda, la tabla y la fila que se despliega son los de todas las
+   pantallas (pantallas.css).
+   =========================================================================== */
+
+/* Los selectores no necesitan mas ancho que su opcion mas larga. */
+.campo-tipobusqueda {
+    min-width: 115px;
+}
+
+.campo-estado {
+    min-width: 150px;
+}
+
+/* El DNI y el telefono se leen mejor con todos los digitos del mismo ancho. */
+.tabla-usuarios .mono {
+    font-family: "Consolas", "Courier New", monospace;
+    font-variant-numeric: tabular-nums;
+}
+
+/* Toda la fila del usuario despliega el detalle al hacer clic, como en
+   ventas; al abrirse, la flecha rota y la fila se marca con el acento. */
+.fila-usuario {
+    cursor: pointer;
+    user-select: none;
+}
+
+.fila-usuario.abierta .flecha-expandir {
+    transform: rotate(90deg);
+    color: var(--acento);
+}
+
+.fila-usuario:hover .flecha-expandir {
+    color: var(--acento);
+}
+
+.fila-usuario.abierta {
+    background: var(--input-bg);
+    box-shadow: inset 3px 0 0 var(--acento);
+}
+
+/* La descripcion del rol se muestra completa, en varias lineas si es larga. */
+.tabla-roles .col-descripcion {
+    white-space: normal;
+    color: var(--texto-secundario);
+    max-width: 480px;
+}
+
+/* ---------------------------------------------------------------------------
+   ESTADOS DEL USUARIO
+
+   Pendiente en amarillo (el acento), activo en verde e inactivo (dado de
+   baja) en gris, con las mismas etiquetas de las otras pantallas.
+   --------------------------------------------------------------------------- */
+.tag-pendiente {
+    color: var(--acento);
+    border-color: var(--acento);
+    background: rgba(0, 0, 0, 0.15);
+}
+
+.tag-activo {
+    color: var(--estado-exitosa);
+    border-color: var(--estado-exitosa);
+    background: rgba(0, 0, 0, 0.15);
+}
+
+.tag-inactivo {
+    color: var(--texto-secundario);
+    border-color: var(--input-border-hover);
+    background: rgba(0, 0, 0, 0.15);
+}
+
+/* ---------------------------------------------------------------------------
+   VENTANA DE LOS ROLES DEL USUARIO
+   --------------------------------------------------------------------------- */
+.lista-roles-usuario {
+    list-style: none;
+    margin: 12px 0 16px;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+.lista-roles-usuario li {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding-left: 10px;
+    border-left: 2px solid var(--acento);
+}
+
+.lista-roles-usuario .rol-nombre {
+    color: var(--input-texto);
+    font-size: 0.85rem;
+}
+
+.lista-roles-usuario .rol-descripcion {
+    color: var(--texto-secundario);
+    font-size: 0.75rem;
+}
+
+/* ---------------------------------------------------------------------------
+   VENTANA DEL ALTA DE UN ROL
+   --------------------------------------------------------------------------- */
+.modal-caja-rol {
+    max-width: 720px;
+    width: 100%;
+}
+
+.modal-titulo-centrado {
+    text-align: center;
+    letter-spacing: 2px;
+    text-transform: uppercase;
+}
+
+.rol-campo {
+    display: grid;
+    grid-template-columns: 160px 1fr;
+    gap: 12px;
+    align-items: start;
+    margin-bottom: 14px;
+}
+
+.rol-campo label {
+    padding-top: 8px;
+    color: var(--input-texto);
+}
+
+.rol-campo input,
+.rol-campo textarea {
+    width: 100%;
+    box-sizing: border-box;
+    padding: 8px 11px;
+    background: var(--input-bg);
+    border: 1px solid var(--input-border);
+    color: var(--input-texto);
+    font-family: inherit;
+}
+
+.rol-campo input:focus,
+.rol-campo textarea:focus {
+    outline: none;
+    border-color: var(--acento);
+}
+
+.rol-error {
+    margin: 4px 0 0;
+    color: var(--error-texto);
+    font-size: 0.75rem;
+}
+
+.rol-permisos-titulo {
+    margin: 18px 0 6px;
+    color: var(--texto-secundario);
+    font-size: 0.65rem;
+    letter-spacing: 2px;
+    text-transform: uppercase;
+}
+
+/* La tabla de los permisos se desplaza dentro de la ventana: los botones
+   quedan siempre a la vista. */
+.rol-permisos {
+    max-height: 320px;
+    overflow-y: auto;
+    border: 1px solid var(--input-border);
+}
+
+.tabla-permisos .fila-modulo td {
+    color: var(--acento);
+    font-size: 0.65rem;
+    letter-spacing: 2px;
+    text-transform: uppercase;
+    background: var(--input-bg);
+}
+
+.tabla-permisos label {
+    color: var(--texto-secundario);
+    cursor: pointer;
+}
+
+.modal-acciones-centradas {
+    justify-content: center;
+}

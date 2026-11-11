@@ -42,7 +42,8 @@ from apps.inventario.models import (
     ProductoEmpaquetado,
     Tamano,
 )
-from apps.usuarios.models import Usuario
+from apps.usuarios.tests.ayudantes import crear_usuario
+from apps.roles.models import Rol
 
 URL_INVENTARIO = "inventario:inventario"
 URL_DESCUENTOS = "descuentos:descuentos"
@@ -73,7 +74,7 @@ def cancelar(cliente, producto, **encabezados):
 
 @pytest.fixture
 def usuario(db):
-    return Usuario.objects.create(email="empleado@gama.com", rol="empleado", is_active=True)
+    return crear_usuario(roles=Rol.objects.filter(pk=2), correo_usuario="empleado@gama.com")
 
 
 @pytest.fixture

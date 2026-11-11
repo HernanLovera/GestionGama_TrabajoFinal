@@ -33,9 +33,10 @@ from apps.inventario.models import (
     ProductoFraccionado,
     Tamano,
 )
-from apps.usuarios.models import Usuario
 from apps.ventas.models import ItemReserva, OrdenPago, Reserva, Venta
 from apps.ventas.tests.test_registro import en_otra_conexion
+from apps.usuarios.tests.ayudantes import crear_usuario
+from apps.roles.models import Rol
 
 pytestmark = pytest.mark.django_db
 
@@ -2028,7 +2029,7 @@ class TestFraccionamientosConVentas:
 
     @pytest.fixture
     def cajero(self, db):
-        return Usuario.objects.create(email="cajero1@gama.com", rol="empleado", is_active=True)
+        return crear_usuario(roles=Rol.objects.filter(pk=2), correo_usuario="cajero1@gama.com")
 
     @pytest.fixture
     def bolsa(self, datos_paquete):
@@ -2180,7 +2181,7 @@ class CobrosPendientes:
 
     @pytest.fixture
     def cajero(self, db):
-        return Usuario.objects.create(email="cajero1@gama.com", rol="empleado", is_active=True)
+        return crear_usuario(roles=Rol.objects.filter(pk=2), correo_usuario="cajero1@gama.com")
 
     @pytest.fixture
     def tornillo(self, datos_paquete):
@@ -2336,7 +2337,7 @@ class ModificacionesSimultaneas:
 
     @pytest.fixture
     def cajero(self, db):
-        return Usuario.objects.create(email="cajero1@gama.com", rol="empleado", is_active=True)
+        return crear_usuario(roles=Rol.objects.filter(pk=2), correo_usuario="cajero1@gama.com")
 
     @pytest.fixture
     def bolsa(self, datos_paquete):

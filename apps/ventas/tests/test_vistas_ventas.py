@@ -249,7 +249,10 @@ class TestFiltrosVentas:
         """[CP-667] paso 1"""
         respuesta = pedir(navegador)
 
-        assert [cajero.get_full_name() for cajero in respuesta.context["cajeros"]] == [
+        assert [
+            f"{cajero.nombre_usuario} {cajero.apellido_usuario}"
+            for cajero in respuesta.context["cajeros"]
+        ] == [
             "Ana López",
             "Bruno Díaz",
         ]

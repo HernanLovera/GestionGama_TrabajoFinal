@@ -38,7 +38,8 @@ from apps.inventario.models import (
     Producto,
     ProductoEmpaquetado,
 )
-from apps.usuarios.models import Usuario
+from apps.usuarios.tests.ayudantes import crear_usuario
+from apps.roles.models import Rol
 
 from .test_models import cambiar_stock, datos_modificacion, sin_pendientes
 
@@ -263,10 +264,9 @@ class TestHistorialProducto:
     def test_el_historial_se_consulta_en_el_admin(self, paquete):
         """[CP-550]"""
         pedido = RequestFactory().get("/admin/")
-        pedido.user = Usuario.objects.create(
-            email="gerente@gama.com",
-            rol="gerente",
-            is_active=True,
+        pedido.user = crear_usuario(
+            roles=Rol.objects.filter(pk=1),
+            correo_usuario="gerente@gama.com",
             is_staff=True,
             is_superuser=True,
         )

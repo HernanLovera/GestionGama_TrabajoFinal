@@ -90,7 +90,7 @@ def ventas(request):
         "querystring": urlencode(parametros),
         # Solo los usuarios que registraron alguna venta.
         "cajeros": Usuario.objects.filter(pk__in=Venta.objects.values("usuario")).order_by(
-            "first_name", "last_name"
+            "nombre_usuario", "apellido_usuario"
         ),
         "metodos_de_pago": Venta.MetodoPago.choices,
     }

@@ -38,10 +38,9 @@ from django.utils import timezone
 from freezegun import freeze_time
 
 from apps.inventario.models import Producto
-from apps.usuarios.servicios import PERMISOS_PROVISORIOS
 from apps.ventas.models import HistorialDescuento, Venta
 
-from .conftest import vender
+from .conftest import sin_permiso, vender
 
 AHORA = "2026-10-28 13:00:00"  # 10:00 en la hora local (UTC-3)
 NO_EXISTE = 999999
@@ -183,7 +182,7 @@ def ventas(ventas_de_pantalla):
 
 
 class TestElBotonDeAnular:
-    def test_en_cada_venta_y_segun_el_permiso(self, navegador, ventas):
+    def test_en_cada_venta_y_segun_el_permiso(self, navegador, ana, ventas):
         """[CP-761]"""
         todas = (ventas.primera, ventas.segunda, ventas.tercera, ventas.cuarta, ventas.quinta)
 
@@ -199,7 +198,7 @@ class TestElBotonDeAnular:
             assert f'hx-get="{direccion(VENTANA, venta.pk)}"' in boton.group()
         assert columnas_del_detalle(contenido) == (7, [7] * 5)
 
-        with patch.dict(PERMISOS_PROVISORIOS, {"ventas.anular_venta": {"gerente"}}):
+        with sin_permiso(ana, "ventas.anular_venta"):
             contenido = navegador.get(reverse("ventas:ventas")).content.decode()
 
         assert not re.search(r"<th[^>]*>\s*Acciones\s*</th>", contenido)
@@ -621,9 +620,9 @@ class TestAccesoALaAnulacion:
         assert leer(ventas.primera).estado == "Exitosa"
         assert anuncios == []
 
-    def test_sin_el_permiso_de_anular(self, navegador, ventas, anuncios):
+    def test_sin_el_permiso_de_anular(self, navegador, ana, ventas, anuncios):
         """[CP-768] paso 2"""
-        with patch.dict(PERMISOS_PROVISORIOS, {"ventas.anular_venta": set()}):
+        with sin_permiso(ana, "ventas.anular_venta"):
             respuestas = [abrir(navegador, ventas.primera.pk)]
             respuestas += [enviar(navegador, envio, ventas.primera.pk, "Otro") for envio in ENVIOS]
 

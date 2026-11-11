@@ -1,0 +1,126 @@
+{% comment %}
+  TABLA DE ROLES - Gestion Gama (CU-75)
+  ----------------------------------------------------------------------------
+  Los roles activos, con su descripcion completa. "Modificar rol" abre la
+  ventana de la modificacion; los demas botones todavia no hacen nada. El rol de gerente no se modifica ni se da de baja; el rol Empleado se
+  modifica, pero no se da de baja.
+
+  El id "tabla-roles" es el destino de los intercambios de HTMX y debe venir en
+  la respuesta, porque el reemplazo se hace con hx-swap="outerHTML".
+{% endcomment %}
+
+<div class="panel" id="tabla-roles">
+    <div class="tabla-envoltorio">
+        <table class="tabla tabla-roles">
+            <thead>
+                <tr>
+                    <th>Nombre</th>
+                    <th>Descripción</th>
+                    <th class="centro">Permisos</th>
+                    <th class="centro">Usuarios</th>
+                    <th class="acciones">Acciones</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for rol in roles %}
+                <tr>
+                    <td class="col-nombre">{{ rol.nombre_rol }}</td>
+                    <td class="col-descripcion">{{ rol.descripcion }}</td>
+                    <td class="centro">
+                        <button type="button" class="btn-tabla" aria-label="Ver permisos"
+                                hx-get="{% url 'roles:ver_permisos' rol.pk %}"
+                                hx-target="#modal-contenedor" hx-swap="innerHTML" data-sin-carga>
+                            Ver permisos
+                        </button>
+                    </td>
+                    <td class="centro">
+                        <button type="button" class="btn-tabla" aria-label="Ver usuarios"
+                                hx-get="{% url 'roles:ver_usuarios' rol.pk %}"
+                                hx-target="#modal-contenedor" hx-swap="innerHTML" data-sin-carga>
+                            Ver usuarios
+                        </button>
+                    </td>
+                    <td class="acciones">
+                        {% if not rol.es_gerente %}
+                        <div class="botones-apilados">
+                            <button type="button" class="btn-icono editar" aria-label="Modificar rol"
+                                    hx-get="{% url 'roles:editar_rol' rol.pk %}"
+                                    hx-target="#modal-contenedor" hx-swap="innerHTML" data-sin-carga>
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                                     stroke-width="1.5" aria-hidden="true">
+                                    <path d="M11 4H4a2 2 0 00-2 2v14a2 2 0 002 2h14a2 2 0 002-2v-7"></path>
+                                    <path d="M18.5 2.5a2.12 2.12 0 013 3L12 15l-4 1 1-4 9.5-9.5z"></path>
+                                </svg>
+                            </button>
+                            {% if not rol.es_empleado %}
+                            <button type="button" class="btn-icono eliminar" aria-label="Dar de baja rol"
+                                    hx-get="{% url 'roles:baja_rol' rol.pk %}"
+                                    hx-target="#modal-contenedor" hx-swap="innerHTML" data-sin-carga>
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                                     stroke-width="1.5" aria-hidden="true">
+                                    <line x1="5" y1="12" x2="19" y2="12"></line>
+                                </svg>
+                            </button>
+                            {% endif %}
+                        </div>
+                        {% endif %}
+                    </td>
+                </tr>
+                {% empty %}
+                <tr>
+                    <td colspan="5">
+                        <div class="estado-vacio">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                 stroke-width="1.5" aria-hidden="true">
+                <path d="M16 21v-2a4 4 0 00-4-4H6a4 4 0 00-4 4v2"></path>
+                <circle cx="9" cy="7" r="4"></circle>
+                <path d="M22 11l-3 3-1.5-1.5"></path>
+            </svg>
+                            <p>No se encontraron roles.</p>
+                        </div>
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+
+    {% if pagina.paginator.num_pages > 1 %}
+    <div class="tabla-pie">
+        <div class="paginacion">
+            {% if pagina.has_previous %}
+                <a class="pagina" aria-label="Pagina anterior"
+                   href="?page={{ pagina.previous_page_number }}{% if querystring %}&amp;{{ querystring }}{% endif %}"
+                   hx-get="?page={{ pagina.previous_page_number }}{% if querystring %}&amp;{{ querystring }}{% endif %}"
+                   hx-target="#tabla-roles" hx-swap="outerHTML"
+                   hx-push-url="true" data-sin-carga>&lsaquo;</a>
+            {% else %}
+                <button type="button" class="pagina" disabled aria-label="Pagina anterior">&lsaquo;</button>
+            {% endif %}
+
+            {% for numero in rango_paginas %}
+                {% if numero == elipsis %}
+                    <button type="button" class="pagina" disabled>{{ numero }}</button>
+                {% else %}
+                    <a class="pagina{% if numero == pagina.number %} activa{% endif %}"
+                       {% if numero == pagina.number %}aria-current="page"{% endif %}
+                       href="?page={{ numero }}{% if querystring %}&amp;{{ querystring }}{% endif %}"
+                       hx-get="?page={{ numero }}{% if querystring %}&amp;{{ querystring }}{% endif %}"
+                       hx-target="#tabla-roles" hx-swap="outerHTML"
+                       hx-push-url="true" data-sin-carga>{{ numero }}</a>
+                {% endif %}
+            {% endfor %}
+
+            {% if pagina.has_next %}
+                <a class="pagina" aria-label="Pagina siguiente"
+                   href="?page={{ pagina.next_page_number }}{% if querystring %}&amp;{{ querystring }}{% endif %}"
+                   hx-get="?page={{ pagina.next_page_number }}{% if querystring %}&amp;{{ querystring }}{% endif %}"
+                   hx-target="#tabla-roles" hx-swap="outerHTML"
+                   hx-push-url="true" data-sin-carga>&rsaquo;</a>
+            {% else %}
+                <button type="button" class="pagina" disabled aria-label="Pagina siguiente">&rsaquo;</button>
+            {% endif %}
+        </div>
+    </div>
+    {% endif %}
+</div>

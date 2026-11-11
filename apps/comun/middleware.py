@@ -4,6 +4,7 @@ Middleware común a todo el sistema — Gestión Gama.
 
 from django.conf import settings
 from django.shortcuts import resolve_url
+from django.utils.cache import add_never_cache_headers
 from django_htmx.http import HttpResponseClientRedirect
 
 
@@ -32,4 +33,25 @@ class SesionVencidaHtmxMiddleware:
             and respuesta.url.startswith(inicio_de_sesion)
         ):
             return HttpResponseClientRedirect(f"{inicio_de_sesion}?sesion_vencida=1")
+        return respuesta
+
+
+class SinCacheMiddleware:
+    """
+    Indica al navegador que no guarde ninguna pantalla del sistema
+    (Cache-Control: no-store).
+
+    El equipo del local es compartido: sin esto, después de cerrar la sesión
+    el botón "Atrás" del navegador mostraría las pantallas guardadas, con sus
+    datos. Así, el navegador vuelve a pedírselas al servidor, que sin sesión
+    lleva al inicio de sesión. Los archivos estáticos (estilos, scripts,
+    imágenes) no pasan por acá y se siguen guardando.
+    """
+
+    def __init__(self, get_response):
+        self.get_response = get_response
+
+    def __call__(self, request):
+        respuesta = self.get_response(request)
+        add_never_cache_headers(respuesta)
         return respuesta

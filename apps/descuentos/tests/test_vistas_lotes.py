@@ -51,8 +51,8 @@ from apps.comun.operaciones import operacion_realizada
 from apps.descuentos.models import DescPorExpiracion, Descuento, Lote
 from apps.descuentos.servicios import solicitar_carga_de_lotes
 from apps.inventario.models import ProductoEmpaquetado, ProductoFraccionado
-from apps.usuarios.models import Usuario
-from apps.usuarios.servicios import PERMISOS_PROVISORIOS
+from apps.usuarios.tests.ayudantes import crear_usuario, rol_sin_permiso
+from apps.roles.models import Rol
 
 URL_VER = "descuentos:ver_lotes"  # botón "Ver (N)" de la pestaña por expiración
 URL_MODIFICAR = "descuentos:modificar_lotes"  # botón "Modificar lotes"
@@ -133,7 +133,7 @@ def pestana_expiracion(cliente):
 @pytest.fixture
 def usuario(db):
     """Empleado activo: tiene los permisos de ver los descuentos y de cargar lotes."""
-    return Usuario.objects.create(email="empleado@gama.com", rol="empleado", is_active=True)
+    return crear_usuario(roles=Rol.objects.filter(pk=2), correo_usuario="empleado@gama.com")
 
 
 @pytest.fixture
@@ -143,10 +143,9 @@ def cliente(client, usuario):
 
 
 @pytest.fixture
-def sin_permiso_de_lotes():
+def sin_permiso_de_lotes(usuario):
     """El empleado conserva el permiso de ver los descuentos, pero no el de cargar lotes."""
-    with patch.dict(PERMISOS_PROVISORIOS, {"descuentos.cargar_lotes": set()}):
-        yield
+    usuario.roles.set([rol_sin_permiso("descuentos.cargar_lotes")])
 
 
 @pytest.fixture
@@ -207,10 +206,11 @@ class TestAccesoLotes:
         assert respuesta.status_code == 302
         assert respuesta.url.startswith(reverse("usuarios:login"))
 
-    def test_sin_el_permiso_de_ver_los_descuentos(self, cliente, con_lotes):
+    def test_sin_el_permiso_de_ver_los_descuentos(self, cliente, usuario, con_lotes):
         """[CP-450]"""
-        with patch.dict(PERMISOS_PROVISORIOS, {"descuentos.ver_descuentos": set()}):
-            contenido = pagina(pedir(cliente, URL_VER, con_lotes))
+        usuario.roles.set([rol_sin_permiso("descuentos.ver_descuentos")])
+
+        contenido = pagina(pedir(cliente, URL_VER, con_lotes))
 
         assert "no tiene acceso" in contenido
         assert "latex interior 4 l" not in contenido

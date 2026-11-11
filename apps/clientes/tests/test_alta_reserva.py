@@ -17,6 +17,7 @@ Operaciones simultáneas: se ejecutan con dos conexiones a la base; la segunda
 corre en otro hilo y se verifica que espere a que termine la primera.
 """
 
+import re
 import threading
 from datetime import date
 from decimal import Decimal
@@ -38,7 +39,7 @@ from apps.clientes.tests.conftest import (
     sin_avisos,
 )
 from apps.descuentos.models import DescPorPlazo
-from apps.inventario.models import Producto
+from apps.inventario.models import Producto, ProductoEmpaquetado
 from apps.ventas.models import ItemReserva, Reserva
 
 FEBRERO = en_hora(2026, 2, 15, 10)
@@ -402,3 +403,95 @@ class TestOperacionesSimultaneas:
         assert not Reserva.objects.exists()
         enlace = EnlaceReserva.objects.get(codigo_enlace=huella(CODIGO_VERANO))
         assert enlace.fecha_hora_uso is None
+
+
+# ############################################################################
+# 12. SOLO VALE EL ÚLTIMO ENLACE DE CADA PROMOCIÓN — D-582
+# ############################################################################
+
+REEMPLAZADO = "El enlace ya no es válido: te enviamos uno más nuevo para esta promoción."
+
+
+def mensaje_al_abrir(codigo, ahora=FEBRERO):
+    """El mensaje con el que se rechaza abrir el enlace, o None si se abre."""
+    try:
+        EnlaceReserva.abrir(codigo, ahora=ahora)
+    except ValidationError as error:
+        return error.messages[0]
+    return None
+
+
+@pytest.mark.django_db
+class TestSoloValeElUltimoEnlace:
+    def test_un_aviso_nuevo_reemplaza_el_enlace_anterior(self, verano, carlos):
+        """[CP-1136]"""
+        laura = Cliente.crear(
+            "Laura", "Fernández", "31222333", "laura.fernandez@correo.com", "3874555666"
+        )
+        guardar_enlace(laura, verano, "codigo-de-laura", en_hora(2026, 2, 15, 9, 30))
+        tornillos = verano.productos.get(cod_producto="TOR001")
+        with sin_avisos():
+            otono = DescPorPlazo.crear([tornillos], "Otoño", 10, 1, 1, 31, 3)
+        guardar_enlace(carlos, otono, "codigo-de-otono", en_hora(2026, 2, 15, 9, 30))
+
+        assert mensaje_al_abrir(CODIGO_VERANO) is None
+
+        guardar_enlace(carlos, verano, "codigo-nuevo", en_hora(2026, 2, 15, 10))
+        assert mensaje_al_abrir(CODIGO_VERANO) == REEMPLAZADO
+        assert mensaje_al_abrir("codigo-nuevo") is None
+
+        assert mensaje_al_abrir("codigo-de-laura") is None
+        assert mensaje_al_abrir("codigo-de-otono") is None
+
+        guardar_enlace(carlos, verano, "codigo-que-no-salio", en_hora(2026, 2, 15, 11), False)
+        assert mensaje_al_abrir("codigo-nuevo", en_hora(2026, 2, 15, 11)) == REEMPLAZADO
+
+    def test_el_orden_de_los_controles_del_enlace_reemplazado(self, verano, carlos):
+        """[CP-1137]"""
+        guardar_enlace(carlos, verano, "codigo-nuevo", en_hora(2026, 2, 15, 10))
+
+        assert mensaje_al_abrir(CODIGO_VERANO, en_hora(2026, 2, 17, 10)) == REEMPLAZADO
+
+        EnlaceReserva.objects.filter(codigo_enlace=huella(CODIGO_VERANO)).update(
+            fecha_hora_uso=en_hora(2026, 2, 15, 9, 30)
+        )
+        assert mensaje_al_abrir(CODIGO_VERANO) == USADO
+
+    @freeze_time(FEBRERO)
+    def test_no_se_reserva_con_un_enlace_reemplazado(self, verano, carlos):
+        """[CP-1138]"""
+        guardar_enlace(carlos, verano, "codigo-nuevo", en_hora(2026, 2, 15, 10))
+
+        with pytest.raises(ValidationError) as rechazo:
+            EnlaceReserva.reservar(CODIGO_VERANO, {"TOR001": Decimal("2")}, MOSTRADOS_VERANO)
+
+        assert rechazo.value.messages == [REEMPLAZADO]
+        assert not Reserva.objects.exists()
+        enlace = EnlaceReserva.objects.get(codigo_enlace=huella(CODIGO_VERANO))
+        assert enlace.fecha_hora_uso is None
+        assert stock("TOR001") == Decimal("30")
+
+    @freeze_time(FEBRERO)
+    def test_desactivar_y_reactivar_solo_vale_el_enlace_del_ultimo_aviso(
+        self, datos_tornillos, carlos, django_capture_on_commit_callbacks, mailoutbox
+    ):
+        """[CP-1139]"""
+        tornillos = ProductoEmpaquetado.crear(**datos_tornillos)
+
+        with django_capture_on_commit_callbacks(execute=True):
+            verano = DescPorPlazo.crear([tornillos], "Verano", 20, 1, 1, 31, 3)
+        assert len(mailoutbox) == 1
+
+        with django_capture_on_commit_callbacks(execute=True):
+            DescPorPlazo.objects.get(pk=verano.pk).desactivar()
+        with django_capture_on_commit_callbacks(execute=True):
+            DescPorPlazo.objects.get(pk=verano.pk).activar()
+        assert len(mailoutbox) == 2
+
+        primero, segundo = (
+            re.search(r"/clientes/reservar/([^/\s]+)/", correo.body).group(1)
+            for correo in mailoutbox
+        )
+        assert primero != segundo
+        assert mensaje_al_abrir(primero) == REEMPLAZADO
+        assert mensaje_al_abrir(segundo) is None

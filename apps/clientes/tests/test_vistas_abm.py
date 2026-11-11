@@ -24,6 +24,7 @@ Fronteras simuladas (D-453):
 
 import html
 import re
+from contextlib import contextmanager
 from datetime import datetime
 from decimal import Decimal
 from smtplib import SMTPException
@@ -38,9 +39,9 @@ from django.utils import timezone
 
 from apps.clientes.models import Cliente
 from apps.comun.operaciones import operacion_realizada
-from apps.usuarios.models import Usuario
-from apps.usuarios.servicios import PERMISOS_PROVISORIOS
 from apps.ventas.models import Reserva
+from apps.usuarios.tests.ayudantes import crear_usuario, rol_sin_permiso
+from apps.roles.models import Rol
 
 URL_CLIENTES = "clientes:clientes"
 URL_AGREGAR = "clientes:agregar_cliente"
@@ -188,7 +189,7 @@ class EnvioQueFalla(BaseEmailBackend):
 @pytest.fixture
 def usuario(db):
     """Empleado activo: tiene los permisos de los clientes (D-448)."""
-    return Usuario.objects.create(email="empleado@gama.com", rol="empleado", is_active=True)
+    return crear_usuario(roles=Rol.objects.filter(pk=2), correo_usuario="empleado@gama.com")
 
 
 @pytest.fixture
@@ -230,9 +231,18 @@ def envio_que_falla(settings):
     settings.EMAIL_BACKEND = f"{__name__}.EnvioQueFalla"
 
 
-def sin_permiso(permiso):
-    """El empleado conserva los demás permisos, pero no este."""
-    return patch.dict(PERMISOS_PROVISORIOS, {permiso: set()})
+@contextmanager
+def sin_permiso(usuario, permiso):
+    """
+    Mientras dura el bloque, el empleado tiene un rol con los demás permisos del
+    Empleado, pero no este (D-578).
+    """
+    roles = list(usuario.roles.all())
+    rol = rol_sin_permiso(permiso)
+    usuario.roles.set([rol])
+    yield
+    usuario.roles.set(roles)
+    rol.delete()
 
 
 # ############################################################################
@@ -270,7 +280,7 @@ class TestAccesoOperacionesClientes:
         [None, "clientes.alta_cliente", "clientes.modificar_cliente", "clientes.baja_cliente"],
     )
     def test_botones_segun_los_permisos_y_el_estado(
-        self, cliente, benitez, romero, permiso_quitado
+        self, cliente, usuario, benitez, romero, permiso_quitado
     ):
         """[CP-864]"""
         botones = {
@@ -279,7 +289,7 @@ class TestAccesoOperacionesClientes:
             "clientes.baja_cliente": reverse(URL_BAJA, args=[benitez.pk]),
         }
         if permiso_quitado:
-            with sin_permiso(permiso_quitado):
+            with sin_permiso(usuario, permiso_quitado):
                 contenido = pagina(cliente.get(reverse(URL_CLIENTES)))
         else:
             contenido = pagina(cliente.get(reverse(URL_CLIENTES)))
@@ -290,7 +300,9 @@ class TestAccesoOperacionesClientes:
         assert reverse(URL_EDITAR, args=[romero.pk]) not in contenido
         assert reverse(URL_BAJA, args=[romero.pk]) not in contenido
 
-    def test_sin_el_permiso_se_informa_que_no_tiene_acceso(self, cliente, benitez, anuncios):
+    def test_sin_el_permiso_se_informa_que_no_tiene_acceso(
+        self, cliente, usuario, benitez, anuncios
+    ):
         """[CP-865]"""
         antes = sin_cambios(benitez)
         modificados = datos_modificacion(benitez, nombre_cliente="Juan Carlos")
@@ -315,7 +327,7 @@ class TestAccesoOperacionesClientes:
         }
 
         for permiso, lista_de_pedidos in pedidos.items():
-            with sin_permiso(permiso):
+            with sin_permiso(usuario, permiso):
                 for hacer_pedido in lista_de_pedidos:
                     assert "no tiene acceso" in texto(hacer_pedido()), permiso
 

@@ -40,13 +40,11 @@ from django.urls import reverse
 from freezegun import freeze_time
 
 from apps.inventario.models import Producto
-from apps.usuarios.servicios import PERMISOS_PROVISORIOS
 from apps.ventas.models import OrdenPago, Reserva, Venta
 
-from .conftest import en_noviembre, nuevo_usuario
+from .conftest import sin_permiso, en_noviembre, nuevo_usuario
 
 SECRETO = "secreto-de-prueba"
-SIN_PERMISO = {"ventas.gestionar_reservas": {"gerente"}}
 EN_CURSO = "la reserva tiene un cobro con mercado pago en curso."
 EXITO = "reserva rva-00000001 confirmada: venta vta-00000001 registrada con éxito."
 RECHAZO = "el pago fue rechazado. reintente o elija otro método de pago."
@@ -384,7 +382,7 @@ class TestConfirmarUnaReservaConMercadoPago:
         assert stock("TOR001") == 30
 
     def test_acceso_al_cobro_de_la_reserva(
-        self, navegador, gerente, reloj, settings, reservas_de_promociones
+        self, navegador, ana, gerente, reloj, settings, reservas_de_promociones
     ):
         """[CP-1005]"""
         datos = reservas_de_promociones
@@ -402,7 +400,7 @@ class TestConfirmarUnaReservaConMercadoPago:
             assert respuesta.status_code == 302, nombre
             assert respuesta.url.startswith(reverse("usuarios:login")), nombre
 
-        with patch.dict(PERMISOS_PROVISORIOS, SIN_PERMISO):
+        with sin_permiso(ana, "ventas.gestionar_reservas"):
             for nombre in pasos:
                 respuesta = enviar(
                     navegador, nombre, datos.primera.pk, orden=propia, resultado="aprobado"
@@ -427,7 +425,7 @@ class TestConfirmarUnaReservaConMercadoPago:
         assert respuesta.status_code == 404
 
         # Sin el permiso, Confirmar no abre el cobro propio.
-        with patch.dict(PERMISOS_PROVISORIOS, SIN_PERMISO):
+        with sin_permiso(ana, "ventas.gestionar_reservas"):
             respuesta = abrir(navegador, datos.primera.pk)
         assert "no tiene acceso para gestionar reservas." in texto(respuesta)
         assert "qr simulado" not in texto(respuesta)

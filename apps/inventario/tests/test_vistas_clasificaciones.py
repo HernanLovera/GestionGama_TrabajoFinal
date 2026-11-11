@@ -35,7 +35,8 @@ from django.urls import reverse
 
 from apps.comun.operaciones import operacion_realizada
 from apps.inventario.models import Categoria, Marca, Modelo, ProductoEmpaquetado, Tamano
-from apps.usuarios.models import Usuario
+from apps.usuarios.tests.ayudantes import crear_usuario
+from apps.roles.models import Rol
 
 TIENE_PERMISO = "apps.inventario.views.clasificaciones.tiene_permiso"  # DEP-08
 
@@ -102,7 +103,7 @@ def activas(tipo):
 @pytest.fixture
 def usuario(db):
     """Empleado activo. Sin contraseña: la sesión se inicia directamente."""
-    return Usuario.objects.create(email="empleado@gama.com", rol="empleado", is_active=True)
+    return crear_usuario(roles=Rol.objects.filter(pk=2), correo_usuario="empleado@gama.com")
 
 
 @pytest.fixture

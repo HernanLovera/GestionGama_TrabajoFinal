@@ -5,9 +5,8 @@
   Pantalla de login — Gestión Gama
   Diseño original: Uiverse.io by santhosh_2608 (adaptado de React a Django)
 
-  Estado actual: SOLO VISUAL. El formulario todavía no envía datos ni valida
-  nada. En el Paso 3 se le agregan: method="post", el token CSRF, la acción
-  de la vista y el renderizado real de errores.
+  El formulario envía el correo y la contraseña a la vista del inicio de
+  sesión, que muestra debajo los mensajes de LoginForm.
 
   Los comentarios usan {% templatetag openblock %} comment {% templatetag closeblock %}
   porque los de la forma {# ... #} solo funcionan en UNA línea: si abarcan
@@ -48,25 +47,19 @@
                 <p class="titulo">Gama</p>
             </div>
 
-            <form class="login-form" method="post" action="{% url 'usuarios:login' %}" data-mensaje-carga="Iniciando sesión...">
+            <form class="login-form" method="post" novalidate action="{% url 'usuarios:login' %}" data-mensaje-carga="Iniciando sesión...">
                 {# Token CSRF para proteger el formulario #}
                 {% csrf_token %}
-
-                {# Campo de correo electrónico #}
 
                 {% comment %}
                   Campo de correo electrónico.
 
-                  - name="email" es el nombre que va a leer la vista en el Paso 3.
-                    Debe coincidir con el USERNAME_FIELD del modelo Usuario, que
-                    es "email" y no "username" (ver Paso 6 del setup).
-                  - type="email" hace que el navegador valide el formato básico y,
-                    en celulares, muestre el teclado con la arroba.
+                  - name="correo" es el campo de LoginForm.
+                  - type="email" muestra, en celulares, el teclado con la arroba.
+                    novalidate (en el formulario) deja que los mensajes los dé
+                    el servidor, siempre los mismos.
                   - autocomplete permite al navegador ofrecer credenciales
                     guardadas.
-                  - required evita el envío con el campo vacío. Es una validación
-                    del navegador, no de seguridad: la vista debe validar igual
-                    del lado del servidor.
                 {% endcomment %}
                 <div class="login-campo">
                     <div class="icono-caja">
@@ -77,14 +70,13 @@
                         </svg>
                     </div>
                     <div class="campo-contenido">
-                        <label for="id_email">Correo electrónico</label>
+                        <label for="id_correo">Correo electrónico</label>
                         <input type="email"
-                               name="email"
-                               id="id_email"
+                               name="correo"
+                               id="id_correo"
                                placeholder="nombre@correo.com"
-                               value="{{ form.email.value|default:'' }}"
-                               autocomplete="email"
-                               required>
+                               value="{{ form.correo.value|default:'' }}"
+                               autocomplete="email">
                     </div>
                 </div>
 
@@ -98,25 +90,35 @@
                         </svg>
                     </div>
                     <div class="campo-contenido">
-                        <label for="id_password">Contraseña</label>
+                        <label for="id_contrasena">Contraseña</label>
                         <input type="password"
-                               name="password"
-                               id="id_password"
+                               name="contrasena"
+                               id="id_contrasena"
                                placeholder="Ingrese su contraseña"
-                               autocomplete="current-password"
-                               required>
+                               autocomplete="current-password">
                     </div>
                 </div>
 
                 {% comment %}
-                  Espacio para los mensajes de error.
-                  La vista del Paso 3 va a pasar la variable "error" con el
-                  mensaje correspondiente: credenciales inválidas (CU-24) o
-                  cuenta pendiente de aprobación del gerente (RF-18).
+                  Los mensajes: el aviso de la sesión vencida, los datos
+                  obligatorios que faltan y los del control de las credenciales
+                  y del bloqueo.
                 {% endcomment %}
-                {% if error %}
-                    <div class="login-error">{{ error }}</div>
+                {% if exito %}
+                    <div class="login-exito">{{ exito }}</div>
                 {% endif %}
+                {% if aviso %}
+                    <div class="login-error">{{ aviso }}</div>
+                {% endif %}
+                {% for mensaje in form.correo.errors %}
+                    <div class="login-error">{{ mensaje }}</div>
+                {% endfor %}
+                {% for mensaje in form.contrasena.errors %}
+                    <div class="login-error">{{ mensaje }}</div>
+                {% endfor %}
+                {% for mensaje in form.non_field_errors %}
+                    <div class="login-error">{{ mensaje }}</div>
+                {% endfor %}
 
                 <button class="login-btn" type="submit">
                     <span>Ingresar</span>
@@ -158,7 +160,7 @@
               El href queda en "#" hasta que exista la vista de registro.
             {% endcomment %}
             <p class="login-pie">
-                ¿No tenés una cuenta? <a href="#">Registrate</a>
+                ¿No tenés una cuenta? <a href="{% url 'usuarios:registro' %}">Registrate</a>
             </p>
 
         </div>

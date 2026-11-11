@@ -2,76 +2,55 @@
 Puntos de contacto del módulo de usuarios con los demás módulos — Gestión Gama.
 
 Los otros módulos le preguntan a este si un usuario puede realizar una
-operación, sin saber cómo se manejan los roles y permisos por dentro.
+operación o si es el gerente, sin saber cómo se manejan los roles y los permisos
+por dentro.
 """
-
-# Respuesta provisoria hasta que exista la gestión de roles y permisos.
-#
-# Cada permiso corresponde a una operación del sistema y tiene asociados los
-# roles que pueden realizarla. Por ahora solo existen los roles de gerente y
-# de empleado. Cuando se implemente la gestión de roles, este diccionario se
-# reemplaza por la consulta real, sin cambiar a quienes llaman a
-# tiene_permiso().
-PERMISOS_PROVISORIOS = {
-    # Alta y baja de categorías, marcas, modelos y tamaños: gerente y empleado.
-    **{
-        f"inventario.{operacion}_{clasificacion}": {"gerente", "empleado"}
-        for clasificacion in ("categoria", "marca", "modelo", "tamano")
-        for operacion in ("alta", "baja")
-    },
-    # Ver la pantalla del inventario (su lista, filtros y búsqueda): gerente y empleado.
-    "inventario.ver_inventario": {"gerente", "empleado"},
-    # Dar de alta productos (y su fraccionado): gerente y empleado.
-    "inventario.alta_producto": {"gerente", "empleado"},
-    # Modificar productos (empaquetados y fraccionados): gerente y empleado.
-    "inventario.modificar_producto": {"gerente", "empleado"},
-    # Modificar la fórmula de cálculo de los precios de venta: solo el gerente.
-    "inventario.modificar_formula": {"gerente"},
-    # Fraccionar paquetes de un producto empaquetado: gerente y empleado.
-    "inventario.fraccionar_producto": {"gerente", "empleado"},
-    # Dar de baja productos empaquetados (y su fraccionado): gerente y empleado.
-    "inventario.baja_producto": {"gerente", "empleado"},
-    # Ver la pantalla de descuentos (su lista, filtro por estado y búsqueda): gerente y empleado.
-    "descuentos.ver_descuentos": {"gerente", "empleado"},
-    # Dar de alta descuentos por plazo: gerente y empleado.
-    "descuentos.alta_descuento_plazo": {"gerente", "empleado"},
-    # Modificar descuentos por plazo (nombre y porcentaje): gerente y empleado.
-    "descuentos.modificar_descuento_plazo": {"gerente", "empleado"},
-    "descuentos.modificar_descuento_expiracion": {"gerente", "empleado"},
-    # Activar y desactivar descuentos por plazo: gerente y empleado.
-    "descuentos.act_desac_descuento": {"gerente", "empleado"},
-    # Dar de baja descuentos por plazo: gerente y empleado.
-    "descuentos.baja_descuento_plazo": {"gerente", "empleado"},
-    "descuentos.baja_descuento_expiracion": {"gerente", "empleado"},
-    # Dar de alta descuentos por expiración: gerente y empleado.
-    "descuentos.alta_descuento_expiracion": {"gerente", "empleado"},
-    # Modificar los lotes de un descuento por expiración: gerente y empleado.
-    "descuentos.cargar_lotes": {"gerente", "empleado"},
-    # Ver la pantalla de ventas (su lista, filtros, búsqueda, los productos de
-    # cada venta y el historial de descuentos): gerente y empleado.
-    "ventas.ver_ventas": {"gerente", "empleado"},
-    # Registrar ventas: gerente y empleado.
-    "ventas.registrar_venta": {"gerente", "empleado"},
-    # Anular ventas, también las de otros cajeros: gerente y empleado.
-    "ventas.anular_venta": {"gerente", "empleado"},
-    # Gestionar las reservas pendientes (confirmarlas y cancelarlas), de
-    # cualquier cliente: gerente y empleado.
-    "ventas.gestionar_reservas": {"gerente", "empleado"},
-    # Ver la pantalla de clientes (su lista y la búsqueda): gerente y empleado.
-    "clientes.ver_clientes": {"gerente", "empleado"},
-    # Dar de alta, modificar y dar de baja clientes: gerente y empleado.
-    "clientes.alta_cliente": {"gerente", "empleado"},
-    "clientes.modificar_cliente": {"gerente", "empleado"},
-    "clientes.baja_cliente": {"gerente", "empleado"},
-}
 
 
 def tiene_permiso(usuario, permiso):
     """
     Indica si el usuario puede realizar la operación identificada por
-    `permiso` (por ejemplo, "inventario.alta_marca").
+    `permiso` (por ejemplo, "inventario.alta_marca"): si está activo y alguno
+    de sus roles activos tiene ese permiso. Con varios roles, suma los permisos
+    de todos.
 
-    Un permiso desconocido o un usuario sin rol (por ejemplo, alguien que no
-    inició sesión) no tienen acceso.
+    Se consulta en cada pedido, así que un cambio de roles o de permisos se
+    aplica en el momento. Sin sesión, sin roles o con un permiso que no existe,
+    no tiene acceso.
     """
-    return getattr(usuario, "rol", None) in PERMISOS_PROVISORIOS.get(permiso, set())
+    if not usuario.is_authenticated or not usuario.is_active:
+        return False
+    return usuario.roles.filter(baja=False, permisos__nombre=permiso).exists()
+
+
+def es_gerente(usuario):
+    """Indica si el usuario es el gerente: está activo y tiene el rol de gerente."""
+    if not usuario.is_authenticated or not usuario.is_active:
+        return False
+    return any(rol.es_gerente for rol in usuario.roles.filter(baja=False))
+
+
+def revocar_rol(rol):
+    """
+    Le quita el rol a todos los usuarios que lo tienen asignado, sin tocar sus
+    otros roles. Lo usa la baja del rol, dentro de su transacción.
+    """
+    rol.usuarios.clear()
+
+
+def primera_pantalla(usuario):
+    """
+    El nombre de la dirección de la primera pantalla que el usuario puede ver,
+    en el orden del menú lateral (inventario, ventas, clientes y descuentos).
+    Si no puede ver ninguna, el de la pantalla sin pantallas.
+    """
+    pantallas = (
+        ("inventario.ver_inventario", "inventario:inventario"),
+        ("ventas.ver_ventas", "ventas:ventas"),
+        ("clientes.ver_clientes", "clientes:clientes"),
+        ("descuentos.ver_descuentos", "descuentos:descuentos"),
+    )
+    for permiso, pantalla in pantallas:
+        if tiene_permiso(usuario, permiso):
+            return pantalla
+    return "usuarios:sin_rol"

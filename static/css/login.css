@@ -411,3 +411,16 @@
         transform: none;
     }
 }
+
+
+/* ---------------------------------------------------------------------------
+   MENSAJE DE ÉXITO (por ejemplo, después de registrarse)
+   --------------------------------------------------------------------------- */
+.login-exito {
+    padding: 8px 10px;
+    background: var(--exito-bg);
+    border: 1px solid var(--exito-border);
+    color: var(--exito-texto);
+    font-size: 0.7rem;
+    line-height: 1.4;
+}

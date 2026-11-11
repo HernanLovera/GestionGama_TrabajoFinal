@@ -15,15 +15,14 @@ inventario. La URL de la ventana y los datos que entrega a la plantilla
 Los mensajes se reconocen por una frase clave (D-83):
   "no existe"   el producto no existe
 
-Puntos de contacto simulados (D-43: solo en las fronteras):
-  - permisos: para un usuario sin el permiso de ver el inventario se quita ese
-    permiso de la respuesta provisoria de permisos;
-  - notificaciones: un oyente de prueba anotado en la señal operacion_realizada.
+Los usuarios tienen roles reales (D-578): el empleado, el rol Empleado; el
+usuario sin el permiso de ver el inventario, un rol Cajero que no lo tiene
+(D-577, CP-1134). Las notificaciones se reciben con un oyente de prueba anotado
+en la señal operacion_realizada (D-43: solo en las fronteras).
 """
 
 import re
 from decimal import Decimal
-from unittest.mock import patch
 
 import pytest
 from django.urls import reverse
@@ -31,8 +30,8 @@ from django.utils import timezone
 
 from apps.comun.operaciones import operacion_realizada
 from apps.inventario.models import ProductoEmpaquetado
-from apps.usuarios.models import Usuario
-from apps.usuarios.servicios import PERMISOS_PROVISORIOS
+from apps.roles.models import Permiso, Rol
+from apps.usuarios.tests.ayudantes import crear_usuario
 
 from .test_models import datos_modificacion
 
@@ -55,7 +54,7 @@ def ver_historial(cliente, producto_pk, **parametros):
 @pytest.fixture
 def usuario(db):
     """Empleado activo."""
-    return Usuario.objects.create(email="empleado@gama.com", rol="empleado", is_active=True)
+    return crear_usuario(roles=[Rol.objects.get(pk=2)])
 
 
 @pytest.fixture
@@ -162,18 +161,27 @@ class TestHistorialDeProducto:
         assert fila.count("&mdash;") == 3  # precio de compra, umbral y reposición vacíos
         assert "22,40" in fila
 
-    @pytest.mark.parametrize("caso", ["sin_permiso_de_inventario", "dado_de_baja"])
-    def test_es_de_solo_lectura_y_no_controla_mas_que_la_sesion(self, cliente, paquete, caso):
-        """[CP-555]"""
-        if caso == "dado_de_baja":
-            ProductoEmpaquetado.objects.filter(pk=paquete.pk).update(baja=True)
-            respuesta = ver_historial(cliente, paquete.pk)
-        else:
-            with patch.dict(PERMISOS_PROVISORIOS, {"inventario.ver_inventario": set()}):
-                respuesta = ver_historial(cliente, paquete.pk)
+    def test_es_de_solo_lectura_y_no_controla_mas_que_la_sesion(self, cliente, paquete):
+        """[CP-555] (modificado por D-577)"""
+        ProductoEmpaquetado.objects.filter(pk=paquete.pk).update(baja=True)
+        respuesta = ver_historial(cliente, paquete.pk)
 
         assert len(respuesta.context["entradas"]) == 1
         assert "tor001" in pagina(respuesta)
+
+    def test_el_historial_pide_el_permiso_de_ver_el_inventario(self, client, paquete):
+        """[CP-1134]"""
+        client.force_login(crear_usuario(roles=[Rol.objects.get(pk=2)]))
+        assert "tor001" in pagina(ver_historial(client, paquete.pk))
+
+        cajero = Rol.objects.create(nombre_rol="Cajero", descripcion="Cobra ventas.")
+        cajero.permisos.set(Permiso.objects.filter(nombre="ventas.ver_ventas"))
+        client.force_login(crear_usuario(roles=[cajero]))
+        respuesta = ver_historial(client, paquete.pk)
+
+        contenido = pagina(respuesta)
+        assert "no tiene acceso al inventario." in contenido
+        assert "tor001" not in contenido
 
     def test_producto_inexistente(self, cliente, db):
         """[CP-556]"""

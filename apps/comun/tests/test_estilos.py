@@ -15,7 +15,8 @@ import re
 import pytest
 from django.urls import reverse
 
-from apps.usuarios.models import Usuario
+from apps.usuarios.tests.ayudantes import crear_usuario
+from apps.roles.models import Rol
 
 
 def hojas(respuesta):
@@ -28,7 +29,7 @@ def hojas(respuesta):
 def navegador(client, db):
     """Cliente de pruebas con la sesión de un empleado."""
     client.force_login(
-        Usuario.objects.create(email="empleado@gama.com", rol="empleado", is_active=True)
+        crear_usuario(roles=Rol.objects.filter(pk=2), correo_usuario="empleado@gama.com")
     )
     return client
 

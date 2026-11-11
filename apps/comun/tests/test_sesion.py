@@ -20,7 +20,8 @@ Los mensajes se reconocen por una frase clave (D-83):
 import pytest
 from django.urls import reverse
 
-from apps.usuarios.models import Usuario
+from apps.usuarios.tests.ayudantes import crear_usuario
+from apps.roles.models import Rol
 
 URL_LOGIN = "usuarios:login"
 URL_PANTALLA = "inventario:inventario"  # una pantalla que exige la sesión
@@ -32,7 +33,7 @@ DOS_HORAS = 2 * 60 * 60
 
 @pytest.fixture
 def usuario(db):
-    return Usuario.objects.create(email="empleado@gama.com", rol="empleado", is_active=True)
+    return crear_usuario(roles=Rol.objects.filter(pk=2), correo_usuario="empleado@gama.com")
 
 
 @pytest.fixture
@@ -109,7 +110,7 @@ class TestAvisoDeSesionVencida:
 
         respuesta = client.post(
             reverse(URL_LOGIN) + "?sesion_vencida=1",
-            {"email": "empleado@gama.com", "password": "Clave-segura-1"},
+            {"correo": "empleado@gama.com", "contrasena": "Clave-segura-1"},
         )
 
         assert respuesta.status_code == 302

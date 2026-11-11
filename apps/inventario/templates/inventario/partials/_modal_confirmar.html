@@ -10,6 +10,7 @@
     mensaje          pregunta principal
     stock            stock restante, en las bajas de producto      (opcional)
     detalle          aclaracion adicional                          (opcional)
+    lista            renglones debajo del detalle                  (opcional)
     datos            pares clave-valor a reenviar como campos ocultos
     url_aplicar      a donde enviar la confirmacion
     url_volver       a donde regresar al cancelar                  (opcional)
@@ -51,6 +52,19 @@
 
             {% if detalle %}
             <p class="modal-detalle">{{ detalle }}</p>
+            {% endif %}
+
+            {% comment %}
+              Renglones que acompanan al detalle, uno debajo del otro: por
+              ejemplo, los usuarios que pierden un rol al darlo de baja. Si son
+              muchos, la lista se desplaza y los botones quedan a la vista.
+            {% endcomment %}
+            {% if lista %}
+            <ul class="modal-lista">
+                {% for renglon in lista %}
+                <li>{{ renglon }}</li>
+                {% endfor %}
+            </ul>
             {% endif %}
 
             {% comment %}

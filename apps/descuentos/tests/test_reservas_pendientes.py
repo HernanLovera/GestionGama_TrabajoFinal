@@ -37,8 +37,9 @@ from apps.inventario.models import (
     ProductoEmpaquetado,
     Tamano,
 )
-from apps.usuarios.models import Usuario
 from apps.ventas.models import ItemReserva, Reserva
+from apps.usuarios.tests.ayudantes import crear_usuario
+from apps.roles.models import Rol
 
 CENTAVOS = Decimal("0.01")
 NO_BAJA = "No se puede dar de baja el descuento: está aplicado en una reserva pendiente."
@@ -166,7 +167,7 @@ def datos(db):
 def empleado(client, db):
     """Una sesión iniciada por un empleado (puede dar de baja y activar o desactivar)."""
     client.force_login(
-        Usuario.objects.create(email="empleado@gama.com", rol="empleado", is_active=True)
+        crear_usuario(roles=Rol.objects.filter(pk=2), correo_usuario="empleado@gama.com")
     )
     return client
 

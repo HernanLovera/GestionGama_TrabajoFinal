@@ -50,8 +50,8 @@ from django.utils import timezone
 from apps.comun.operaciones import operacion_realizada
 from apps.descuentos.models import DescPorExpiracion
 from apps.inventario.models import ProductoEmpaquetado
-from apps.usuarios.models import Usuario
-from apps.usuarios.servicios import PERMISOS_PROVISORIOS
+from apps.usuarios.tests.ayudantes import crear_usuario, rol_sin_permiso
+from apps.roles.models import Rol
 
 URL_VENTANA = "descuentos:alta_automatica_expiracion"  # la ventana del producto
 URL_CONFIRMAR = "descuentos:aplicar_alta_automatica_expiracion"  # "Confirmar": registra
@@ -143,7 +143,7 @@ def inventario(cliente):
 @pytest.fixture
 def usuario(db):
     """Empleado activo: tiene el permiso de alta del descuento por expiración (D-220)."""
-    return Usuario.objects.create(email="empleado@gama.com", rol="empleado", is_active=True)
+    return crear_usuario(roles=Rol.objects.filter(pk=2), correo_usuario="empleado@gama.com")
 
 
 @pytest.fixture
@@ -154,17 +154,15 @@ def cliente(client, usuario):
 
 
 @pytest.fixture
-def sin_permiso_de_alta():
+def sin_permiso_de_alta(usuario):
     """El empleado pierde el permiso de alta del descuento por expiración."""
-    with patch.dict(PERMISOS_PROVISORIOS, {"descuentos.alta_descuento_expiracion": set()}):
-        yield
+    usuario.roles.set([rol_sin_permiso("descuentos.alta_descuento_expiracion")])
 
 
 @pytest.fixture
-def sin_permiso_de_lotes():
+def sin_permiso_de_lotes(usuario):
     """El empleado pierde el permiso de cargar lotes."""
-    with patch.dict(PERMISOS_PROVISORIOS, {"descuentos.cargar_lotes": set()}):
-        yield
+    usuario.roles.set([rol_sin_permiso("descuentos.cargar_lotes")])
 
 
 @pytest.fixture

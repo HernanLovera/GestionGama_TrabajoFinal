@@ -44,8 +44,8 @@ from django.urls import reverse
 from apps.comun.operaciones import operacion_realizada
 from apps.descuentos.models import DescPorPlazo, Descuento
 from apps.inventario.models import ProductoEmpaquetado
-from apps.usuarios.models import Usuario
-from apps.usuarios.servicios import PERMISOS_PROVISORIOS
+from apps.usuarios.tests.ayudantes import crear_usuario, rol_sin_permiso
+from apps.roles.models import Rol
 
 URL_FORMULARIO = "descuentos:agregar_plazo"
 URL_BUSCAR = "descuentos:buscar_producto_plazo"
@@ -112,7 +112,7 @@ def formulario(elegidos, **cambios):
 @pytest.fixture
 def usuario(db):
     """Empleado activo: tiene los permisos de ver los descuentos y de dar de alta."""
-    return Usuario.objects.create(email="empleado@gama.com", rol="empleado", is_active=True)
+    return crear_usuario(roles=Rol.objects.filter(pk=2), correo_usuario="empleado@gama.com")
 
 
 @pytest.fixture
@@ -123,10 +123,9 @@ def cliente(client, usuario):
 
 
 @pytest.fixture
-def sin_permiso_de_alta():
+def sin_permiso_de_alta(usuario):
     """El empleado conserva el permiso de ver los descuentos, pero no el de alta."""
-    with patch.dict(PERMISOS_PROVISORIOS, {"descuentos.alta_descuento_plazo": set()}):
-        yield
+    usuario.roles.set([rol_sin_permiso("descuentos.alta_descuento_plazo")])
 
 
 @pytest.fixture

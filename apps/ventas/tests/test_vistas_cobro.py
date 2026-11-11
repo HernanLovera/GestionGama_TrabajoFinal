@@ -36,10 +36,9 @@ from freezegun import freeze_time
 
 from apps.descuentos.models import DescPorExpiracion
 from apps.inventario.models import Producto, ProductoEmpaquetado
-from apps.usuarios.servicios import PERMISOS_PROVISORIOS
 from apps.ventas.models import HistorialDescuento, OrdenPago, Venta
 
-from .conftest import momento, nuevo_usuario, vender
+from .conftest import sin_permiso, momento, nuevo_usuario, vender
 
 AHORA = "2026-10-27 13:30:00"  # 10:30 en la hora local (UTC-3)
 SECRETO = "secreto-de-prueba"
@@ -589,9 +588,9 @@ class TestAccesoAlCobro:
         assert la_orden().estado == "Pendiente"
         assert not Venta.objects.exists()
 
-    def test_sin_el_permiso_de_registrar(self, navegador, clave):
+    def test_sin_el_permiso_de_registrar(self, navegador, ana, clave):
         """[CP-757]"""
-        with patch.dict(PERMISOS_PROVISORIOS, {"ventas.registrar_venta": set()}):
+        with sin_permiso(ana, "ventas.registrar_venta"):
             respuestas = [
                 pedir(navegador, "estado_cobro", orden=clave),
                 pedir(navegador, "cancelar_cobro", orden=clave),

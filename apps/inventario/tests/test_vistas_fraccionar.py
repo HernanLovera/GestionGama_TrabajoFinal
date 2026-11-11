@@ -55,8 +55,8 @@ from django.utils import timezone
 from apps.comun.operaciones import operacion_realizada
 from apps.descuentos.models import DescPorExpiracion
 from apps.inventario.models import ProductoEmpaquetado, ProductoFraccionado
-from apps.usuarios.models import Usuario
-from apps.usuarios.servicios import PERMISOS_PROVISORIOS
+from apps.usuarios.tests.ayudantes import crear_usuario, rol_sin_permiso
+from apps.roles.models import Rol
 
 URL_FORMULARIO = "inventario:fraccionar_producto"
 URL_GUARDAR = "inventario:confirmar_fraccionar"  # "Guardar": pide la confirmación
@@ -119,7 +119,7 @@ def stocks(paquete, fraccionado):
 @pytest.fixture
 def usuario(db):
     """Empleado activo: tiene el permiso de fraccionar productos (D-132)."""
-    return Usuario.objects.create(email="empleado@gama.com", rol="empleado", is_active=True)
+    return crear_usuario(roles=Rol.objects.filter(pk=2), correo_usuario="empleado@gama.com")
 
 
 @pytest.fixture
@@ -130,10 +130,9 @@ def cliente(client, usuario):
 
 
 @pytest.fixture
-def sin_permiso_de_fraccionar():
+def sin_permiso_de_fraccionar(usuario):
     """El empleado conserva el permiso de ver el inventario, pero no el de fraccionar (DEP-08)."""
-    with patch.dict(PERMISOS_PROVISORIOS, {"inventario.fraccionar_producto": set()}):
-        yield
+    usuario.roles.set([rol_sin_permiso("inventario.fraccionar_producto")])
 
 
 @pytest.fixture

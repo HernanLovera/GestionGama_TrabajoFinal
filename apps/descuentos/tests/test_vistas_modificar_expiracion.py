@@ -45,8 +45,8 @@ from django.utils import timezone
 
 from apps.comun.operaciones import operacion_realizada
 from apps.descuentos.models import DescPorExpiracion, Descuento
-from apps.usuarios.models import Usuario
-from apps.usuarios.servicios import PERMISOS_PROVISORIOS
+from apps.usuarios.tests.ayudantes import crear_usuario, rol_sin_permiso
+from apps.roles.models import Rol
 
 URL_FORMULARIO = "descuentos:editar_expiracion"
 URL_GUARDAR = "descuentos:confirmar_editar_expiracion"  # "Guardar": pide la confirmación
@@ -116,7 +116,7 @@ def pestana_expiracion(cliente):
 @pytest.fixture
 def usuario(db):
     """Empleado activo: tiene los permisos de ver los descuentos y de modificarlos."""
-    return Usuario.objects.create(email="empleado@gama.com", rol="empleado", is_active=True)
+    return crear_usuario(roles=Rol.objects.filter(pk=2), correo_usuario="empleado@gama.com")
 
 
 @pytest.fixture
@@ -127,10 +127,9 @@ def cliente(client, usuario):
 
 
 @pytest.fixture
-def sin_permiso_de_modificar():
+def sin_permiso_de_modificar(usuario):
     """El empleado conserva el permiso de ver los descuentos, pero no el de modificar."""
-    with patch.dict(PERMISOS_PROVISORIOS, {"descuentos.modificar_descuento_expiracion": set()}):
-        yield
+    usuario.roles.set([rol_sin_permiso("descuentos.modificar_descuento_expiracion")])
 
 
 @pytest.fixture

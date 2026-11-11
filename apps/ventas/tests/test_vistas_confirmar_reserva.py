@@ -36,12 +36,10 @@ from django.urls import reverse
 from freezegun import freeze_time
 
 from apps.inventario.models import Producto
-from apps.usuarios.servicios import PERMISOS_PROVISORIOS
 from apps.ventas.models import Reserva, Venta
 
-from .conftest import en_noviembre, sin_avisos_de_promocion
+from .conftest import sin_permiso, en_noviembre, sin_avisos_de_promocion
 
-SIN_PERMISO = {"ventas.gestionar_reservas": {"gerente"}}
 SIN_STOCK = "no hay stock suficiente para confirmar la reserva."
 OBSOLETA = 'la reserva rva-00000001 se canceló: el descuento "verano" dejó de estar vigente.'
 METODO = "seleccione un método de pago."
@@ -120,7 +118,7 @@ def reloj():
 
 @pytest.mark.django_db
 class TestConfirmarUnaReserva:
-    def test_el_boton_confirmar_y_el_permiso(self, navegador, reloj, reservas_de_promociones):
+    def test_el_boton_confirmar_y_el_permiso(self, navegador, ana, reloj, reservas_de_promociones):
         """[CP-973]"""
         datos = reservas_de_promociones
         pendientes = (datos.primera, datos.segunda, datos.tercera)
@@ -129,7 +127,7 @@ class TestConfirmarUnaReserva:
             assert direccion("confirmar_reserva", reserva.pk) in contenido
             assert direccion("cancelar_reserva", reserva.pk) in contenido
 
-        with patch.dict(PERMISOS_PROVISORIOS, SIN_PERMISO):
+        with sin_permiso(ana, "ventas.gestionar_reservas"):
             contenido = lista_de_reservas(navegador).content.decode()
         for reserva in pendientes:
             assert direccion("confirmar_reserva", reserva.pk) not in contenido
@@ -261,7 +259,7 @@ class TestConfirmarUnaReserva:
         assert estados()["RVA-00000001"] == "Anulada"
         assert not Venta.objects.exists()
 
-    def test_acceso_a_la_confirmacion(self, navegador, reloj, reservas_de_promociones):
+    def test_acceso_a_la_confirmacion(self, navegador, ana, reloj, reservas_de_promociones):
         """[CP-978]"""
         pk = reservas_de_promociones.primera.pk
         sin_sesion = Client()
@@ -277,7 +275,7 @@ class TestConfirmarUnaReserva:
             assert respuesta.status_code == 302, nombre
             assert respuesta.url.startswith(reverse("usuarios:login")), nombre
 
-        with patch.dict(PERMISOS_PROVISORIOS, SIN_PERMISO):
+        with sin_permiso(ana, "ventas.gestionar_reservas"):
             respuestas = [abrir(navegador, pk)] + [
                 enviar(navegador, nombre, pk, metodo_de_pago="Efectivo", cobro_efectuado="on")
                 for nombre in (

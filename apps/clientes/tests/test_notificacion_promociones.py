@@ -44,7 +44,8 @@ from apps.inventario.models import (
     ProductoEmpaquetado,
     Tamano,
 )
-from apps.usuarios.models import Usuario
+from apps.usuarios.tests.ayudantes import crear_usuario
+from apps.roles.models import Rol
 
 DIRECCION = "http://gama.prueba"
 FEBRERO = date(2026, 2, 15)
@@ -207,7 +208,7 @@ def clientes(carlos):
 
 @pytest.fixture
 def gerente(db):
-    return Usuario.objects.create(email="gerente@gama.com", rol="gerente", is_active=True)
+    return crear_usuario(roles=Rol.objects.filter(pk=1), correo_usuario="gerente@gama.com")
 
 
 # ############################################################################

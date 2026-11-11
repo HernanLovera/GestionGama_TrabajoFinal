@@ -16,3 +16,11 @@ CELERY_TASK_ALWAYS_EAGER = True
 # memoria y no llegaría al Redis real.
 CELERY_BROKER_URL = "memory://"
 CELERY_RESULT_BACKEND = "cache+memory://"
+
+# Las contraseñas de los usuarios de prueba se cifran con un algoritmo rápido: el
+# sistema real usa el algoritmo seguro de Django, que a propósito es lento.
+PASSWORD_HASHERS = ["django.contrib.auth.hashers.MD5PasswordHasher"]
+
+# Los intentos de inicio de sesión que cuentan las pruebas quedan en memoria y
+# no llegan al Redis real.
+CACHES = {"default": {"BACKEND": "django.core.cache.backends.locmem.LocMemCache"}}

@@ -1,0 +1,148 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% comment %}
+  PANTALLA DE USUARIOS - Gestion Gama
+  ----------------------------------------------------------------------------
+  Todos los usuarios (pendientes, activos y dados de baja), con la busqueda por
+  nombre o por DNI y el filtro por estado. Solo la ve el gerente.
+
+  La barra superior, las pestanas, el panel de busqueda y la tabla son los de
+  todas las pantallas (pantallas.css, que carga base.html); usuarios.css tiene
+  solo lo propio de la gestion de usuarios.
+{% endcomment %}
+
+{% block title %}Usuarios - Gestion Gama{% endblock %}
+
+{% block extra_css %}
+    <link rel="stylesheet" href="{% static 'css/usuarios.css' %}">
+{% endblock %}
+
+{% block sidebar %}
+    {% include "partials/sidebar.html" %}
+{% endblock %}
+
+{% block clase_layout %}layout-contenido{% endblock %}
+
+{% block content %}
+
+{# ---------- Barra superior: titulo y contador ---------- #}
+<div class="barra-superior">
+    <div class="barra-izquierda">
+        <div class="pantalla-titulo">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                 stroke-width="1.5" aria-hidden="true">
+                <path d="M16 21v-2a4 4 0 00-4-4H6a4 4 0 00-4 4v2"></path>
+                <circle cx="9" cy="7" r="4"></circle>
+                <path d="M22 11l-3 3-1.5-1.5"></path>
+            </svg>
+            <h1>Usuarios</h1>
+            {% comment %}
+              El contador se actualiza junto con la tabla: al estar fuera del
+              fragmento que HTMX reemplaza, se marca con hx-swap-oob desde la
+              respuesta del servidor.
+            {% endcomment %}
+            <span class="contador" id="contador-usuarios">
+                {{ total_resultados }} usuario{% if total_resultados != 1 %}s{% endif %}
+            </span>
+        </div>
+    </div>
+</div>
+
+{% comment %}
+  Pestañas de la gestión de usuarios: la pantalla de usuarios y la de roles.
+  Cada una es una pantalla propia; la pestaña lleva a la otra.
+{% endcomment %}
+<div class="pestanas" role="tablist">
+    <a class="pestana activa"
+        role="tab" aria-selected="true"
+        href="{% url 'usuarios:usuarios' %}">Usuarios</a>
+    <a class="pestana"
+        role="tab" aria-selected="false"
+        href="{% url 'roles:roles' %}">Roles</a>
+</div>
+
+{% comment %}
+  ---------- Busqueda y filtro ----------
+
+  Busca a medida que se escribe, sin boton: al cambiar el texto, el campo o el
+  estado, HTMX pide la tabla y la reemplaza.
+{% endcomment %}
+<form method="get"
+      id="form-busqueda"
+      action="{% url 'usuarios:usuarios' %}"
+      hx-get="{% url 'usuarios:usuarios' %}"
+      hx-target="#tabla-usuarios"
+      hx-swap="outerHTML"
+      hx-push-url="true"
+      hx-trigger="change, keyup changed delay:400ms from:#f-buscar"
+      data-sin-carga>
+    <div class="panel">
+        <div class="panel-cuerpo">
+            <div class="fila-busqueda">
+                <div class="campo-filtro campo-buscar">
+                    <label for="f-buscar">Buscar</label>
+                    <div class="buscar-envoltorio">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                             stroke-width="2" aria-hidden="true">
+                            <circle cx="11" cy="11" r="8"></circle>
+                            <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+                        </svg>
+                        <input type="search" id="f-buscar" name="q"
+                               value="{{ filtros.q }}"
+                               placeholder="Buscar usuario">
+                    </div>
+                </div>
+
+                <div class="campo-filtro campo-tipobusqueda">
+                    <label for="f-campo">Buscar por</label>
+                    <select id="f-campo" name="campo">
+                        <option value="nombre" {% if filtros.campo == "nombre" %}selected{% endif %}>Nombre</option>
+                        <option value="dni" {% if filtros.campo == "dni" %}selected{% endif %}>DNI</option>
+                    </select>
+                </div>
+
+                <div class="campo-filtro campo-estado">
+                    <label for="f-estado">Estado</label>
+                    <select id="f-estado" name="estado">
+                        <option value="" {% if not filtros.estado %}selected{% endif %}>Estado: todos</option>
+                        {% for estado in estados %}
+                        <option value="{{ estado }}" {% if filtros.estado == estado %}selected{% endif %}>{{ estado }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+            </div>
+        </div>
+    </div>
+</form>
+
+{% include "usuarios/partials/_tabla_usuarios.html" %}
+
+<script>
+    /**
+     * Despliega u oculta la fila de detalle de un usuario (la direccion y el
+     * correo). Cada usuario tiene dos filas unidas por su clave: la visible
+     * (data-usuario) y la del detalle (data-detalle-usuario).
+     */
+    function alternarDetalleUsuario(id) {
+        const fila = document.querySelector('[data-usuario="' + id + '"]');
+        const detalle = document.querySelector('[data-detalle-usuario="' + id + '"]');
+        if (!fila || !detalle) return;
+        fila.classList.toggle("abierta");
+        detalle.classList.toggle("abierta");
+    }
+
+    {% comment %}
+      Delegacion de eventos, como en ventas: se escucha en el documento porque
+      HTMX reemplaza la tabla entera al buscar. Un clic en un boton de la fila
+      (ver los roles, modificar o dar de baja) no la despliega.
+    {% endcomment %}
+    document.addEventListener("click", function (evento) {
+        if (evento.target.closest("button")) return;
+        const fila = evento.target.closest(".fila-usuario");
+        if (!fila) return;
+        alternarDetalleUsuario(fila.dataset.usuario);
+    });
+</script>
+
+{% endblock %}

@@ -32,8 +32,9 @@ from freezegun import freeze_time
 
 from apps.comun.operaciones import operacion_realizada
 from apps.inventario.models import Categoria, Marca, Modelo, ProductoEmpaquetado, Tamano
-from apps.usuarios.models import Usuario
 from apps.ventas.models import OrdenPago
+from apps.usuarios.tests.ayudantes import crear_usuario, rol_sin_permiso
+from apps.roles.models import Rol
 
 URL = "inventario:inventario"
 
@@ -66,7 +67,7 @@ def dar_de_baja_sin_validar(objeto):
 @pytest.fixture
 def usuario(db):
     """Empleado activo. Sin contraseña: la sesión se inicia directamente."""
-    return Usuario.objects.create(email="empleado@gama.com", rol="empleado", is_active=True)
+    return crear_usuario(roles=Rol.objects.filter(pk=2), correo_usuario="empleado@gama.com")
 
 
 @pytest.fixture
@@ -84,7 +85,11 @@ def cliente_sin_permiso(db):
     usa los dos.
     """
     otro = Client()
-    otro.force_login(Usuario.objects.create(email="cajero@gama.com", rol="cajero", is_active=True))
+    otro.force_login(
+        crear_usuario(
+            roles=[rol_sin_permiso("inventario.ver_inventario")], correo_usuario="cajero@gama.com"
+        )
+    )
     return otro
 
 

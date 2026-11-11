@@ -291,7 +291,7 @@
                         {% for cajero in cajeros %}
                         <option value="{{ cajero.pk }}"
                                 {% if filtros.cajero == cajero.pk|stringformat:"s" %}selected{% endif %}>
-                            {{ cajero.get_full_name }}
+                            {{ cajero.nombre_usuario }} {{ cajero.apellido_usuario }}
                         </option>
                         {% endfor %}
                     </select>

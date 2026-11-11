@@ -783,6 +783,25 @@
 }
 
 /* ---------------------------------------------------------------------------
+   LISTA DEBAJO DEL DETALLE
+
+   Renglones que acompañan al detalle, por ejemplo los usuarios que pierden un
+   rol al darlo de baja. Tiene una altura máxima y se desplaza, para que los
+   botones queden siempre a la vista.
+   --------------------------------------------------------------------------- */
+.modal-lista {
+    list-style: none;
+    max-height: 200px;
+    overflow-y: auto;
+    margin: -8px 0 18px;
+    padding: 8px 12px;
+    font-size: 0.72rem;
+    line-height: 1.6;
+    color: var(--texto-secundario);
+    border: 1px solid var(--input-border);
+}
+
+/* ---------------------------------------------------------------------------
    NOTA ACLARATORIA
 
    Se usa en el modal del fraccionado para explicar por qué faltan campos que

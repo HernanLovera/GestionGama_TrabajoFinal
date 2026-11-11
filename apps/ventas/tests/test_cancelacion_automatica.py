@@ -47,9 +47,10 @@ from apps.inventario.models import (
     ProductoEmpaquetado,
     Tamano,
 )
-from apps.usuarios.models import Usuario
 from apps.ventas.models import HistorialDescuento, ItemReserva, OrdenPago, Reserva, Venta
 from apps.ventas.servicios import cancelar_reservas_obsoletas
+from apps.usuarios.tests.ayudantes import crear_usuario
+from apps.roles.models import Rol
 
 from .conftest import vender
 
@@ -246,8 +247,8 @@ def datos(datos_paquete):
     d.carlos = Cliente.crear(
         "Carlos", "Benítez", "28456789", "carlos.benitez@correo.com", "3758421100"
     )
-    d.gerente = Usuario.objects.create(email="gerente@gama.com", rol="gerente", is_active=True)
-    d.cajero = Usuario.objects.create(email="cajero1@gama.com", rol="empleado", is_active=True)
+    d.gerente = crear_usuario(roles=Rol.objects.filter(pk=1), correo_usuario="gerente@gama.com")
+    d.cajero = crear_usuario(roles=Rol.objects.filter(pk=2), correo_usuario="cajero1@gama.com")
     d.tornillos = ProductoEmpaquetado.crear(**datos_paquete)
     d.latex = ProductoEmpaquetado.crear(
         **dict(

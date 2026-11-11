@@ -44,6 +44,7 @@ INSTALLED_APPS = [
     "django_htmx",
     "django_celery_beat",
     "apps.usuarios",
+    "apps.roles",
     "apps.inventario",
     "apps.ventas",
     "apps.clientes",
@@ -65,6 +66,7 @@ MIDDLEWARE = [
     "django_htmx.middleware.HtmxMiddleware",
     # Después de HtmxMiddleware, que marca los pedidos de HTMX (request.htmx).
     "apps.comun.middleware.SesionVencidaHtmxMiddleware",
+    "apps.comun.middleware.SinCacheMiddleware",
 ]
 
 ROOT_URLCONF = "config.urls"
@@ -246,6 +248,12 @@ CELERY_BEAT_SCHEDULE = {
         # que vencieron, aunque nadie esté usando el sistema.
         "schedule": crontab(minute="*"),
     },
+    "avisar-sesiones-vencidas": {
+        "task": "apps.usuarios.tasks.avisar_sesiones_vencidas",
+        # Cada 5 minutos: avisa al gerente de las sesiones que vencieron por
+        # inactividad y las borra.
+        "schedule": crontab(minute="*/5"),
+    },
 }
 
 # ============================================================================
@@ -272,6 +280,7 @@ EMAIL_PORT = config("EMAIL_PORT", default=25, cast=int)
 EMAIL_HOST_USER = config("EMAIL_HOST_USER", default="")
 EMAIL_HOST_PASSWORD = config("EMAIL_HOST_PASSWORD", default="")
 EMAIL_USE_TLS = config("EMAIL_USE_TLS", default=False, cast=bool)
+EMAIL_USE_SSL = config("EMAIL_USE_SSL", default=False, cast=bool)
 DEFAULT_FROM_EMAIL = config("DEFAULT_FROM_EMAIL", default="webmaster@localhost")
 # Tiempo máximo de espera del servidor: si no responde, el envío falla.
 EMAIL_TIMEOUT = 10

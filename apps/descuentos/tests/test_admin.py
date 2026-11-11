@@ -16,7 +16,8 @@ from django.contrib import admin, messages
 from django.test import RequestFactory
 
 from apps.descuentos.models import DescPorExpiracion, DescPorPlazo, Lote
-from apps.usuarios.models import Usuario
+from apps.usuarios.tests.ayudantes import crear_usuario
+from apps.roles.models import Rol
 
 from .conftest import HOY
 from .test_models import en
@@ -26,8 +27,11 @@ from .test_models import en
 def pedido(db):
     """Un pedido del admin, de un gerente con acceso al admin."""
     pedido = RequestFactory().get("/admin/")
-    pedido.user = Usuario.objects.create(
-        email="gerente@gama.com", rol="gerente", is_active=True, is_staff=True, is_superuser=True
+    pedido.user = crear_usuario(
+        roles=Rol.objects.filter(pk=1),
+        correo_usuario="gerente@gama.com",
+        is_staff=True,
+        is_superuser=True,
     )
     return pedido
 

@@ -249,7 +249,9 @@ class EnlaceReserva(models.Model):
         Si no se puede usar, lanza el error con el mensaje para el cliente, en
         este orden: un código que no existe, el de un correo que no salió o el
         de un cliente dado de baja no son válidos (el mismo mensaje, para no
-        dar información a quien pruebe códigos); después, si ya se usó; si
+        dar información a quien pruebe códigos); después, si ya se usó; si un
+        aviso nuevo de la misma promoción lo reemplazó (solo vale el último
+        enlace de cada promoción, aunque el correo nuevo no haya salido); si
         pasaron más de 24 horas desde el envío; y si el descuento ya no se
         aplica o no le queda ningún producto para reservar.
 
@@ -269,6 +271,14 @@ class EnlaceReserva(models.Model):
         if enlace.fecha_hora_uso is not None:
             raise ValidationError(
                 "El enlace ya fue utilizado para realizar una reserva.", code="enlace"
+            )
+        posteriores = cls.objects.filter(
+            cliente_id=enlace.cliente_id, descuento_id=enlace.descuento_id, pk__gt=enlace.pk
+        )
+        if posteriores.exists():
+            raise ValidationError(
+                "El enlace ya no es válido: te enviamos uno más nuevo para esta promoción.",
+                code="enlace",
             )
         if ahora > enlace.vencimiento:
             raise ValidationError(

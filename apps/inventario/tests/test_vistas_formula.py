@@ -42,7 +42,8 @@ from django.urls import reverse
 
 from apps.comun.operaciones import operacion_realizada
 from apps.inventario.models import FormulaCalculo, ProductoEmpaquetado
-from apps.usuarios.models import Usuario
+from apps.usuarios.tests.ayudantes import crear_usuario
+from apps.roles.models import Rol
 
 URL_FORMULARIO = "inventario:modificar_formula"
 URL_GUARDAR = "inventario:confirmar_formula"  # "Guardar": pide la contraseña
@@ -99,8 +100,8 @@ def precio(producto):
 @pytest.fixture
 def gerente(db):
     """Gerente activo, con contraseña: tiene el permiso de modificar la fórmula."""
-    return Usuario.objects.create_user(
-        email="gerente@gama.com", password=CONTRASENA, rol="gerente", is_active=True
+    return crear_usuario(
+        roles=Rol.objects.filter(pk=1), correo_usuario="gerente@gama.com", password=CONTRASENA
     )
 
 
@@ -114,7 +115,7 @@ def cliente(client, gerente):
 @pytest.fixture
 def cliente_empleado(db, client):
     """Cliente con una sesión iniciada por un empleado: no puede modificar la fórmula."""
-    empleado = Usuario.objects.create(email="empleado@gama.com", rol="empleado", is_active=True)
+    empleado = crear_usuario(roles=Rol.objects.filter(pk=2), correo_usuario="empleado@gama.com")
     client.force_login(empleado)
     return client
 

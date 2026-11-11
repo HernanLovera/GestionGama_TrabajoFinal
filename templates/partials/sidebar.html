@@ -9,7 +9,7 @@
   VISIBILIDAD SEGUN EL USUARIO
   El boton de cada pantalla se muestra solo si el usuario tiene el permiso de
   verla (filtro tiene_permiso, de usuarios/templatetags/permisos.py). Las
-  pantallas que todavia no tienen su permiso se muestran segun user.rol.
+  pantallas de administracion se muestran solo al gerente (filtro es_gerente).
   Importante: esto oculta los enlaces, NO protege las vistas. Cada vista
   controla el permiso del lado del servidor de todas formas, porque un usuario
   podria escribir la direccion a mano.
@@ -149,7 +149,7 @@
           Pantallas restringidas al rol Gerente. El empleado no debe ver
           siquiera los enlaces.
         {% endcomment %}
-        {% if user.rol == "gerente" %}
+        {% if user|es_gerente %}
 
         <span class="sidebar-grupo">Administracion</span>
 
@@ -189,7 +189,13 @@
             <span class="etiqueta">Auditoria</span>
         </a>
 
-        <a href="#" class="sidebar-item" data-etiqueta="Usuarios">
+        {% comment %}
+          La gestion de usuarios tiene dos pantallas, usuarios y roles: el boton
+          lleva a la de usuarios y se marca como activo en las dos.
+        {% endcomment %}
+        <a href="{% url 'usuarios:usuarios' %}" data-sin-carga
+           class="sidebar-item {% if request.resolver_match.url_name == 'usuarios' or request.resolver_match.app_name == 'roles' %}activo{% endif %}"
+           data-etiqueta="Usuarios">
             <span class="icono-caja">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
                      stroke-width="1.5" aria-hidden="true">
@@ -210,16 +216,13 @@
 
         <div class="sidebar-usuario">
             {% comment %}
-              Inicial del usuario para el avatar. Si no cargo su nombre, se usa
-              la primera letra del correo, que siempre existe por ser el
-              identificador del sistema.
+              Inicial del nombre del usuario para el avatar, su nombre completo
+              y sus roles.
             {% endcomment %}
-            <span class="avatar">
-                {% if user.first_name %}{{ user.first_name.0|upper }}{% else %}{{ user.email.0|upper }}{% endif %}
-            </span>
+            <span class="avatar">{{ user.nombre_usuario.0|upper }}</span>
             <div class="datos">
-                <p class="nombre">{{ user.get_full_name|default:user.email }}</p>
-                <p class="rol">{{ user.get_rol_display }}</p>
+                <p class="nombre">{{ user.nombre_usuario }} {{ user.apellido_usuario }}</p>
+                <p class="rol">{{ user.roles.all|join:", " }}</p>
             </div>
         </div>
 
@@ -241,27 +244,21 @@
         {% comment %}
           Cierre de sesion.
 
-          Es un formulario POST y no un enlace: si el cierre de sesion
-          respondiera a un GET, bastaria con que una pagina externa incluyera
-          una imagen apuntando a esa URL para desloguear al usuario sin su
-          intervencion. Django exige POST para esta operacion desde la
-          version 4.1.
-
-          El token CSRF que genera este formulario tambien habilita la peticion
-          de cambio de tema, que lo lee desde la cookie.
+          El boton abre la ventana que pide confirmar el cierre; el cierre en
+          si lo envia el boton Aceptar de esa ventana (por POST).
         {% endcomment %}
-        <form method="post" action="{% url 'usuarios:logout' %}" class="sidebar-form" data-mensaje-carga="Cerrando sesion...">
-            {# Token CSRF para proteger el formulario #}
-            {% csrf_token %}
-            <button type="submit" class="sidebar-accion">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                     stroke-width="1.5" aria-hidden="true">
-                    <path d="M9 21H5a2 2 0 01-2-2V5a2 2 0 012-2h4"></path>
-                    <path d="M16 17l5-5-5-5M21 12H9"></path>
-                </svg>
-                <span class="etiqueta">Cerrar sesion</span>
-            </button>
-        </form>
+        <button type="button" class="sidebar-accion"
+                hx-get="{% url 'usuarios:confirmar_cierre' %}"
+                hx-target="#modal-contenedor"
+                hx-swap="innerHTML"
+                data-sin-carga>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                 stroke-width="1.5" aria-hidden="true">
+                <path d="M9 21H5a2 2 0 01-2-2V5a2 2 0 012-2h4"></path>
+                <path d="M16 17l5-5-5-5M21 12H9"></path>
+            </svg>
+            <span class="etiqueta">Cerrar sesión</span>
+        </button>
 
     </div>
 </aside>

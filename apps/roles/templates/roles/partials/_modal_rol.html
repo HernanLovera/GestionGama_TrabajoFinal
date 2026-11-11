@@ -1,0 +1,94 @@
+{% comment %}
+  ALTA Y MODIFICACION DE UN ROL - Gestion Gama (CU-70, CU-71)
+  ----------------------------------------------------------------------------
+  La misma ventana para las dos operaciones: el titulo y a donde se envia
+  llegan en el contexto; en la modificacion, los datos y los permisos del rol
+  llegan cargados.
+
+  El nombre, la descripcion y los permisos, agrupados por modulo: cada modulo
+  tiene una fila de titulo y debajo sus permisos, con su descripcion y su
+  casilla. La tabla se desplaza dentro de la ventana, para que los botones
+  queden siempre a la vista.
+
+  Al presionar "Aceptar" se controlan los datos y se pide la confirmacion;
+  recien al aceptarla se registra. "Cancelar" cierra la ventana sin guardar.
+{% endcomment %}
+
+<div class="modal-fondo">
+    <div class="modal-caja modal-caja-rol" role="dialog" aria-modal="true" aria-labelledby="titulo-rol">
+        <div class="modal-contenido">
+
+            <h2 class="modal-titulo modal-titulo-centrado" id="titulo-rol">{{ titulo }}</h2>
+
+            <form hx-post="{{ url_confirmar }}"
+                  hx-target="#modal-contenedor"
+                  hx-swap="innerHTML"
+                  data-sin-carga>
+                {% csrf_token %}
+
+                <div class="rol-campo">
+                    <label for="id_nombre_rol">Nombre del rol</label>
+                    <div>
+                        <input type="text" name="nombre_rol" id="id_nombre_rol"
+                               value="{{ form.nombre_rol.value|default_if_none:'' }}"
+                               autocomplete="off" autofocus>
+                        {% for error in form.nombre_rol.errors %}
+                            <p class="rol-error">{{ error }}</p>
+                        {% endfor %}
+                    </div>
+                </div>
+
+                <div class="rol-campo">
+                    <label for="id_descripcion">Descripción</label>
+                    <div>
+                        <textarea name="descripcion" id="id_descripcion" rows="4">{{ form.descripcion.value|default_if_none:'' }}</textarea>
+                        {% for error in form.descripcion.errors %}
+                            <p class="rol-error">{{ error }}</p>
+                        {% endfor %}
+                    </div>
+                </div>
+
+                <p class="rol-permisos-titulo">Permisos</p>
+                <div class="rol-permisos">
+                    <table class="tabla tabla-permisos">
+                        <thead>
+                            <tr>
+                                <th>Descripción</th>
+                                <th class="centro"></th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for modulo, permisos in grupos %}
+                            <tr class="fila-modulo">
+                                <td colspan="2">{{ modulo }}</td>
+                            </tr>
+                            {% for permiso in permisos %}
+                            <tr>
+                                <td><label for="permiso-{{ permiso.pk }}">{{ permiso.descripcion }}</label></td>
+                                <td class="centro">
+                                    <input type="checkbox" name="permisos" id="permiso-{{ permiso.pk }}"
+                                           value="{{ permiso.pk }}"{% if permiso.marcado %} checked{% endif %}>
+                                </td>
+                            </tr>
+                            {% endfor %}
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+                {% for error in form.permisos.errors %}
+                    <p class="rol-error">{{ error }}</p>
+                {% endfor %}
+                {% for error in form.non_field_errors %}
+                    <p class="rol-error">{{ error }}</p>
+                {% endfor %}
+
+                <div class="modal-acciones modal-acciones-centradas">
+                    <button type="submit" class="btn btn-primario">Aceptar</button>
+                    <button type="button" class="btn btn-secundario"
+                            onclick="cerrarModal()">Cancelar</button>
+                </div>
+            </form>
+
+        </div>
+    </div>
+</div>

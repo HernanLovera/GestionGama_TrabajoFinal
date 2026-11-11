@@ -41,8 +41,8 @@ from django.utils import timezone
 
 from apps.comun.operaciones import operacion_realizada
 from apps.descuentos.models import DescPorPlazo, Descuento
-from apps.usuarios.models import Usuario
-from apps.usuarios.servicios import PERMISOS_PROVISORIOS
+from apps.usuarios.tests.ayudantes import crear_usuario, rol_sin_permiso
+from apps.roles.models import Rol
 
 URL_ACTIVAR = "descuentos:activar_plazo"
 URL_DESACTIVAR = "descuentos:desactivar_plazo"
@@ -101,7 +101,7 @@ def estado(descuento):
 @pytest.fixture
 def usuario(db):
     """Empleado activo: tiene los permisos de ver los descuentos y de activarlos o desactivarlos."""
-    return Usuario.objects.create(email="empleado@gama.com", rol="empleado", is_active=True)
+    return crear_usuario(roles=Rol.objects.filter(pk=2), correo_usuario="empleado@gama.com")
 
 
 @pytest.fixture
@@ -112,10 +112,9 @@ def cliente(client, usuario):
 
 
 @pytest.fixture
-def sin_permiso():
+def sin_permiso(usuario):
     """El empleado puede ver los descuentos, pero no activarlos ni desactivarlos."""
-    with patch.dict(PERMISOS_PROVISORIOS, {"descuentos.act_desac_descuento": set()}):
-        yield
+    usuario.roles.set([rol_sin_permiso("descuentos.act_desac_descuento")])
 
 
 @pytest.fixture

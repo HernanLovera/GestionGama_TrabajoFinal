@@ -1,3 +1,4 @@
+{% load permisos %}
 {% comment %}
   PANEL DE NOTIFICACIONES - Gestion Gama
   ----------------------------------------------------------------------------
@@ -82,7 +83,7 @@
                 role="tab" aria-selected="false"
                 onclick="filtrarNotificaciones(this)">No leidos</button>
 
-        {% if user.rol == "gerente" %}
+        {% if user|es_gerente %}
         <button type="button" class="notif-pestana" data-filtro="gestion"
                 role="tab" aria-selected="false"
                 onclick="filtrarNotificaciones(this)">Gestion</button>
