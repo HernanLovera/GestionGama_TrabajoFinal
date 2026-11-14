@@ -22,7 +22,7 @@ class LoginForm(forms.Form):
     - El estado de la cuenta (pendiente o dada de baja) se informa solo si la
       contraseña es correcta, por la misma razón.
     - Después de 5 intentos seguidos con credenciales inválidas, el dispositivo
-      queda bloqueado 5 minutos: durante el bloqueo se rechaza cualquier
+      queda bloqueado 20 segundos: durante el bloqueo se rechaza cualquier
       intento, sin controlar las credenciales ni contarlo. Al empezar el
       bloqueo se avisa al gerente.
 
@@ -52,7 +52,8 @@ class LoginForm(forms.Form):
         clave_intentos = f"inicio_de_sesion:intentos:{self.dispositivo}"
         if cache.get(clave_bloqueo):
             raise ValidationError(
-                "Demasiados intentos fallidos. Intente nuevamente en 5 minutos.", code="bloqueo"
+                "Demasiados intentos fallidos. Intente nuevamente en 20 segundos.",
+                code="bloqueo",
             )
 
         correo = self.cleaned_data.get("correo")
@@ -65,8 +66,8 @@ class LoginForm(forms.Form):
         if usuario is None or not usuario.check_password(contrasena):
             intentos = (cache.get(clave_intentos) or 0) + 1
             if intentos >= 5:
-                # El bloqueo dura 5 minutos (300 segundos) desde el quinto fallo.
-                cache.set(clave_bloqueo, True, 300)
+                # El bloqueo dura 20 segundos desde el quinto fallo.
+                cache.set(clave_bloqueo, True, 20)
                 cache.delete(clave_intentos)
                 operacion_realizada.send_robust(
                     sender=None,
@@ -299,7 +300,8 @@ class RolesUsuarioForm(forms.Form):
                 self.add_error(None, "El rol de gerente no se puede asignar.")
             elif rol.baja:
                 self.add_error(
-                    None, f"No se puede asignar el rol {rol.nombre_rol}: está dado de baja."
+                    None,
+                    f"No se puede asignar el rol {rol.nombre_rol}: está dado de baja.",
                 )
             else:
                 asignables.append(rol)
@@ -344,7 +346,12 @@ class DatosPropiosForm(forms.ModelForm):
 
     class Meta:
         model = Usuario
-        fields = ["nombre_usuario", "apellido_usuario", "telefono_usuario", "direccion_usuario"]
+        fields = [
+            "nombre_usuario",
+            "apellido_usuario",
+            "telefono_usuario",
+            "direccion_usuario",
+        ]
         labels = {
             "nombre_usuario": "Nombre",
             "apellido_usuario": "Apellido",

@@ -1,0 +1,36 @@
+# El sistema web: Gunicorn ejecuta Django y atiende los pedidos que le pasa
+# Nginx. Escucha solo dentro del servidor (127.0.0.1): desde afuera se entra
+# únicamente por Nginx.
+#
+# Se instala con:
+#   sudo cp deploy/gama-web.service /etc/systemd/system/
+#   sudo systemctl daemon-reload
+#   sudo systemctl enable --now gama-web
+# Errores: journalctl -u gama-web -n 100
+
+[Unit]
+Description=Gestion Gama - sistema web (Gunicorn)
+After=network.target postgresql.service redis-server.service
+
+[Service]
+User=gama
+WorkingDirectory=/srv/gestiongama/app
+# El .env del servidor: datos de la base, el correo, Google, el dominio y la
+# configuración que se usa (DJANGO_SETTINGS_MODULE).
+EnvironmentFile=/srv/gestiongama/app/.env
+# Dos procesos con dos hilos cada uno alcanzan para el negocio y entran en la
+# memoria del servidor (1 GiB). Un pedido que tarda más de 60 segundos se corta.
+# Cada proceso se renueva después de 500 pedidos, para que no acumule memoria.
+ExecStart=/srv/gestiongama/app/venv/bin/gunicorn config.wsgi:application \
+    --bind 127.0.0.1:8000 \
+    --workers 2 \
+    --threads 2 \
+    --timeout 60 \
+    --max-requests 500 \
+    --max-requests-jitter 50
+# Si se cae, systemd lo vuelve a levantar.
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

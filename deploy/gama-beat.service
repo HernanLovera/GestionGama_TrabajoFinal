@@ -1,0 +1,31 @@
+# Celery beat: dispara las tareas programadas (la revisión de descuentos y de
+# lotes a medianoche, el vencimiento de las órdenes de pago, las sesiones
+# vencidas y los registros vencidos). Las ejecuta el worker.
+#
+# Tiene que haber UNA sola instancia de beat: con dos, cada tarea se
+# ejecutaría dos veces.
+#
+# Se instala con:
+#   sudo cp deploy/gama-beat.service /etc/systemd/system/
+#   sudo systemctl daemon-reload
+#   sudo systemctl enable --now gama-beat
+# Errores: journalctl -u gama-beat -n 100
+
+[Unit]
+Description=Gestion Gama - tareas programadas (Celery beat)
+After=gama-celery.service
+
+[Service]
+User=gama
+WorkingDirectory=/srv/gestiongama/app
+EnvironmentFile=/srv/gestiongama/app/.env
+# El archivo donde beat anota cuándo corrió cada tarea va fuera de la carpeta
+# del código, para que no se mezcle con el repositorio.
+ExecStart=/srv/gestiongama/app/venv/bin/celery -A config beat \
+    --loglevel=INFO \
+    --schedule=/srv/gestiongama/celerybeat-schedule
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
