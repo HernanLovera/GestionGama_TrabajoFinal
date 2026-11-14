@@ -1,0 +1,33 @@
+{% comment %}
+  ROLES DEL USUARIO - Gestion Gama (CU-53)
+  ----------------------------------------------------------------------------
+  La ventana con los roles asignados al usuario: el nombre y la descripcion de
+  cada uno. Es una consulta: solo ofrece cerrarla.
+{% endcomment %}
+<div class="modal-fondo">
+    <div class="modal-caja modal-caja-angosta" role="dialog" aria-modal="true"
+         aria-labelledby="titulo-roles-usuario">
+        <div class="modal-contenido">
+            <p class="modal-advertencia" id="titulo-roles-usuario">
+                Roles de {{ usuario.nombre_usuario }} {{ usuario.apellido_usuario }}
+            </p>
+
+            {% if roles %}
+            <ul class="lista-roles-usuario">
+                {% for rol in roles %}
+                <li>
+                    <span class="rol-nombre">{{ rol.nombre_rol }}</span>
+                    <span class="rol-descripcion">{{ rol.descripcion }}</span>
+                </li>
+                {% endfor %}
+            </ul>
+            {% else %}
+            <p class="modal-detalle">El usuario no tiene roles asignados.</p>
+            {% endif %}
+
+            <div class="modal-acciones">
+                <button type="button" class="btn btn-secundario" onclick="cerrarModal()">Cerrar</button>
+            </div>
+        </div>
+    </div>
+</div>

@@ -131,12 +131,6 @@
 
     document.addEventListener("focusout", ocultar);
 
-    // Escape cierra el tooltip, convención habitual en cualquier elemento
-    // superpuesto.
-    document.addEventListener("keydown", function (evento) {
-        if (evento.key === "Escape") ocultar();
-    });
-
     /*
      * El globo va posicionado con coordenadas de ventana, que dejan de ser
      * válidas al hacer scroll o redimensionar. En lugar de recalcularlas, se

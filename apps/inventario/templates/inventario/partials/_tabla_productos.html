@@ -1,3 +1,4 @@
+{% load permisos %}
 {% comment %}
   TABLA DE PRODUCTOS - Gestion Gama
   ----------------------------------------------------------------------------
@@ -48,7 +49,19 @@
                 {% endcomment %}
                 {% for producto in productos %}
 
-                {% with fid=producto.tipo_display|lower %}
+                {% comment %}
+                  fid identifica la fila para el despliegue; item es la
+                  instancia concreta del producto.
+
+                  Hace falta porque el listado devuelve instancias de Producto,
+                  la tabla padre, que no tiene los campos propios de cada tipo:
+                  el precio de compra y el umbral viven en la tabla del
+                  empaquetado, y el paquete de origen en la del fraccionado.
+
+                  Se resuelve una vez por fila y no en cada campo, para no
+                  repetir la misma resolución seis veces.
+                {% endcomment %}
+                {% with fid=producto.tipo_producto item=producto.obtener_inst_hija %}
 
                 <tr class="fila-producto" data-producto="{{ fid }}-{{ producto.pk }}">
                     <td class="col-nombre">
@@ -60,9 +73,23 @@
                                 </svg>
                             </span>
                             {{ producto.nombre }}
+                            <button type="button" class="btn-icono historial"
+                                    hx-get="{% url 'inventario:historial_producto' producto.pk %}"
+                                    hx-target="#modal-contenedor"
+                                    hx-swap="innerHTML"
+                                    data-sin-carga
+                                    data-tooltip="Historial de cambios"
+                                    aria-label="Ver el historial de cambios de {{ producto.nombre }}">
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                                     stroke-width="2" aria-hidden="true">
+                                    <path d="M3 12a9 9 0 1 0 3-6.7"></path>
+                                    <polyline points="3 3 3 9 9 9"></polyline>
+                                    <polyline points="12 7 12 12 15 14"></polyline>
+                                </svg>
+                            </button>
                         </span>
                     </td>
-                    <td class="col-codigo">{{ producto.codigo }}</td>
+                    <td class="col-codigo">{{ producto.cod_producto }}</td>
 
                     {# El tipo se resuelve con el discriminador del modelo #}
                     <td>
@@ -79,62 +106,62 @@
                     <td>{% if producto.tamano %}{{ producto.tamano }}{% else %}<span class="vacio">&mdash;</span>{% endif %}</td>
 
                     {% comment %}
-                      Los precios de fraccionados suelen ser fracciones pequenas
-                      (un gramo, un tornillo), asi que se muestran con dos
-                      decimales; los de empaquetados, redondeados a entero.
+                      Precio con separador de miles y dos decimales, segun el
+                      idioma del sistema (por ejemplo, "2.240,00").
                     {% endcomment %}
                     <td class="num">
                         {% if producto.precio_venta %}
-                            {% if producto.es_fraccionado %}
-                                $ {{ producto.precio_venta|floatformat:"2g" }}
-                            {% else %}
-                                $ {{ producto.precio_venta|floatformat:"0g" }}
-                            {% endif %}
+                            $ {{ producto.precio_venta|floatformat:"2g" }}
                         {% else %}
                             <span class="vacio">&mdash;</span>
                         {% endif %}
                     </td>
 
                     {% comment %}
-                      El estado de stock lo calcula el modelo al guardar
-                      (metodo calcular_estado) y queda persistido en el campo
-                      "estado". Aca solo se lee: la logica de negocio no se
-                      duplica en el template.
+                      El estado de stock lo calcula el modelo al guardar y queda
+                      en el campo "estado_stock". Aca solo se lee: la regla no se
+                      duplica en la plantilla.
+
+                      Sin stock y stock bajo se marcan con una alerta; el nombre
+                      del estado aparece al pasar el mouse. El fraccionado no
+                      tiene umbral, asi que nunca esta en stock bajo.
                     {% endcomment %}
-                    {% if producto.estado == "sin_stock" %}
+                    {% if producto.estado_stock == "Sin stock" %}
                         <td class="num stock stock-cero">
-                            <span class="stock-alerta" title="{{ producto.get_estado_display }}">
+                            <span class="stock-alerta" title="{{ item.get_estado_stock_display }}">
                                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
                                      stroke-width="2" aria-hidden="true">
                                     <path d="M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z"></path>
                                     <line x1="12" y1="9" x2="12" y2="13"></line>
                                     <line x1="12" y1="17" x2="12.01" y2="17"></line>
                                 </svg>
-                                {{ producto.stock_texto }}
+                                {{ producto.cant_stock_texto }}
                             </span>
                         </td>
-                    {% elif producto.estado == "bajo_stock" %}
+                    {% elif producto.estado_stock == "Stock bajo" %}
                         <td class="num stock stock-bajo">
-                            <span class="stock-alerta" title="{{ producto.get_estado_display }}">
+                            <span class="stock-alerta" title="{{ item.get_estado_stock_display }}">
                                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
                                      stroke-width="2" aria-hidden="true">
                                     <path d="M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z"></path>
                                     <line x1="12" y1="9" x2="12" y2="13"></line>
                                     <line x1="12" y1="17" x2="12.01" y2="17"></line>
                                 </svg>
-                                {{ producto.stock_texto }}
+                                {{ producto.cant_stock_texto }}
                             </span>
                         </td>
                     {% else %}
-                        <td class="num stock" title="{{ producto.get_estado_display }}">
-                            {{ producto.stock_texto }}
+                        <td class="num stock" title="{{ item.get_estado_stock_display }}">
+                            {{ producto.cant_stock_texto }}
                         </td>
                     {% endif %}
 
                     <td class="acciones">
+                        {# Modificar: solo con el permiso de modificar productos #}
+                        {% if user|tiene_permiso:"inventario.modificar_producto" %}
                         <button type="button" class="btn-icono editar"
                                 aria-label="Modificar {{ producto.nombre }}"
-                                hx-get="{% url 'inventario:editar_producto' fid producto.pk %}"
+                                hx-get="{% url 'inventario:editar_producto' producto.pk %}"
                                 hx-target="#modal-contenedor"
                                 hx-swap="innerHTML"
                                 data-sin-carga>
@@ -144,17 +171,32 @@
                                 <path d="M18.5 2.5a2.12 2.12 0 013 3L12 15l-4 1 1-4 9.5-9.5z"></path>
                             </svg>
                         </button>
+                        {% endif %}
 
                         {% comment %}
-                          El empaquetado lleva baja; el fraccionado, en su lugar,
-                          lleva el botón de fraccionar. No se da de baja por
-                          separado —nace y muere con su paquete— y en cambio sí
-                          necesita una vía para reponer sus unidades sueltas.
+                          Baja y fraccionar son solo de los empaquetados. El fraccionado
+                          no se da de baja por separado (nace y muere con su paquete) y
+                          se repone fraccionando su paquete, que lleva el botón de
+                          fraccionar si es fraccionable y el usuario tiene el permiso.
                         {% endcomment %}
-                        {% if producto.es_fraccionado %}
+                        {% if not producto.es_fraccionado %}
+                        {% if user|tiene_permiso:"inventario.baja_producto" %}
+                        <button type="button" class="btn-icono eliminar"
+                                aria-label="Dar de baja {{ producto.nombre }}"
+                                hx-get="{% url 'inventario:eliminar_producto' producto.pk %}"
+                                hx-target="#modal-contenedor"
+                                hx-swap="innerHTML"
+                                data-sin-carga>
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                                 stroke-width="1.5" aria-hidden="true">
+                                <path d="M3 6h18M8 6V4a1 1 0 011-1h6a1 1 0 011 1v2m3 0v14a2 2 0 01-2 2H7a2 2 0 01-2-2V6"></path>
+                            </svg>
+                        </button>
+                        {% endif %}
+                        {% if item.es_fraccionable and user|tiene_permiso:"inventario.fraccionar_producto" %}
                         <button type="button" class="btn-icono fraccionar"
-                                aria-label="Fraccionar paquetes para {{ producto.nombre }}"
-                                hx-get="{% url 'inventario:fraccionar_producto' producto.pk %}"
+                                aria-label="Fraccionar paquetes de {{ producto.nombre }}"
+                                hx-get="{% url 'inventario:fraccionar_producto' item.pk %}"
                                 hx-target="#modal-contenedor"
                                 hx-swap="innerHTML"
                                 data-sin-carga>
@@ -167,18 +209,7 @@
                                 <line x1="8.12" y1="8.12" x2="12" y2="12"></line>
                             </svg>
                         </button>
-                        {% else %}
-                        <button type="button" class="btn-icono eliminar"
-                                aria-label="Dar de baja {{ producto.nombre }}"
-                                hx-get="{% url 'inventario:eliminar_producto' fid producto.pk %}"
-                                hx-target="#modal-contenedor"
-                                hx-swap="innerHTML"
-                                data-sin-carga>
-                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                                 stroke-width="1.5" aria-hidden="true">
-                                <path d="M3 6h18M8 6V4a1 1 0 011-1h6a1 1 0 011 1v2m3 0v14a2 2 0 01-2 2H7a2 2 0 01-2-2V6"></path>
-                            </svg>
-                        </button>
+                        {% endif %}
                         {% endif %}
                     </td>
                 </tr>
@@ -195,24 +226,27 @@
                               - El fraccionado muestra su paquete de origen. No
                                 tiene precio de compra propio: no se compra por
                                 separado, se obtiene al abrir un paquete.
+                              - Solo el empaquetado tiene umbral minimo y
+                                cantidad de reposicion: es el que se le pide al
+                                proveedor.
                             {% endcomment %}
                             {% if producto.es_fraccionado %}
 
                                 <div class="detalle-campo">
                                     <span class="etiqueta">Paquete de origen</span>
-                                    <span class="valor">{{ producto.paquete_origen.nombre }}</span>
+                                    <span class="valor">{{ item.producto_origen.nombre }}</span>
                                 </div>
 
                                 <div class="detalle-campo">
                                     <span class="etiqueta">Codigo del paquete</span>
-                                    <span class="valor numero">{{ producto.paquete_origen.codigo }}</span>
+                                    <span class="valor numero">{{ item.producto_origen.cod_producto }}</span>
                                 </div>
 
                                 <div class="detalle-campo">
                                     <span class="etiqueta">Precio de compra del paquete</span>
                                     <span class="valor numero">
-                                        {% if producto.paquete_origen.precio_compra %}
-                                            $ {{ producto.paquete_origen.precio_compra|floatformat:"0g" }}
+                                        {% if item.producto_origen.precio_compra %}
+                                            $ {{ item.producto_origen.precio_compra|floatformat:"2g" }}
                                         {% else %}
                                             &mdash;
                                         {% endif %}
@@ -221,7 +255,7 @@
 
                                 <div class="detalle-campo">
                                     <span class="etiqueta">Contenido del paquete</span>
-                                    <span class="valor numero">{{ producto.paquete_origen.unidades_por_paquete_texto }}</span>
+                                    <span class="valor numero">{{ item.producto_origen.cant_paquete_texto }}</span>
                                 </div>
 
                                 <div class="indicador-check {% if producto.es_expirable %}si{% else %}no{% endif %}"
@@ -245,8 +279,8 @@
                                 <div class="detalle-campo">
                                     <span class="etiqueta">Precio de compra</span>
                                     <span class="valor numero">
-                                        {% if producto.precio_compra %}
-                                            $ {{ producto.precio_compra|floatformat:"0g" }}
+                                        {% if item.precio_compra %}
+                                            $ {{ item.precio_compra|floatformat:"2g" }}
                                         {% else %}
                                             &mdash;
                                         {% endif %}
@@ -255,7 +289,7 @@
 
                                 <div class="detalle-campo">
                                     <span class="etiqueta">Unidad / peso por paquete</span>
-                                    <span class="valor numero">{{ producto.unidades_por_paquete_texto }}</span>
+                                    <span class="valor numero">{{ item.cant_paquete_texto }}</span>
                                 </div>
 
                                 {% comment %}
@@ -271,9 +305,9 @@
                                   el DOM; el CSS decide cual mostrar segun la
                                   clase si/no.
                                 {% endcomment %}
-                                <div class="indicador-check {% if producto.es_fraccionable %}si{% else %}no{% endif %}"
+                                <div class="indicador-check {% if item.es_fraccionable %}si{% else %}no{% endif %}"
                                      role="img"
-                                     aria-label="Este producto {% if not producto.es_fraccionable %}no {% endif %}es fraccionable">
+                                     aria-label="Este producto {% if not item.es_fraccionable %}no {% endif %}es fraccionable">
                                     <span class="caja" aria-hidden="true">
                                         <svg class="icono-si" viewBox="0 0 24 24" fill="none"
                                              stroke="currentColor" stroke-width="3">
@@ -285,7 +319,7 @@
                                         </svg>
                                     </span>
                                     <span class="texto">
-                                        {% if producto.es_fraccionable %}Fraccionable{% else %}No fraccionable{% endif %}
+                                        {% if item.es_fraccionable %}Fraccionable{% else %}No fraccionable{% endif %}
                                     </span>
                                 </div>
 
@@ -311,7 +345,7 @@
 
                             <div class="detalle-campo">
                                 <span class="etiqueta">Medicion</span>
-                                <span class="valor">{{ producto.get_medicion_display }}</span>
+                                <span class="valor">{{ producto.get_tipo_medicion_display }}</span>
                             </div>
 
                             {% comment %}
@@ -330,11 +364,13 @@
                             <div class="detalle-grupo">
                                 <div class="detalle-campo">
                                     <span class="etiqueta">Umbral minimo</span>
-                                    <span class="valor numero">{{ producto.umbral_minimo }}</span>
+                                    <span class="valor numero">{{ item.umbral_minimo }}</span>
                                 </div>
+                                {# Modificar el umbral: solo con el permiso de modificar productos #}
+                                {% if user|tiene_permiso:"inventario.modificar_producto" %}
                                 <button type="button" class="btn-icono editar"
                                         aria-label="Modificar umbral minimo de {{ producto.nombre }}"
-                                        hx-get="{% url 'inventario:editar_umbral' fid producto.pk %}"
+                                        hx-get="{% url 'inventario:editar_umbral' producto.pk %}"
                                         hx-target="#modal-contenedor"
                                         hx-swap="innerHTML"
                                         data-sin-carga>
@@ -344,14 +380,48 @@
                                         <path d="M18.5 2.5a2.12 2.12 0 013 3L12 15l-4 1 1-4 9.5-9.5z"></path>
                                     </svg>
                                 </button>
+                                {% endif %}
+                            </div>
+
+                            <div class="detalle-campo">
+                                <span class="etiqueta">Cantidad de reposicion</span>
+                                <span class="valor numero">{{ item.cant_reposicion }}</span>
+                            </div>
+
+                            {# get_estado_stock_display devuelve la etiqueta legible del choice #}
+                            <div class="detalle-campo">
+                                <span class="etiqueta">Estado de stock</span>
+                                <span class="valor">{{ item.get_estado_stock_display }}</span>
                             </div>
                             {% endif %}
 
-                            {# get_estado_display devuelve la etiqueta legible del choice #}
-                            <div class="detalle-campo">
-                                <span class="etiqueta">Estado de stock</span>
-                                <span class="valor">{{ producto.get_estado_display }}</span>
-                            </div>
+                            {% comment %}
+                              Los lotes de un producto expirable: el boton abre su
+                              ventana y, a la izquierda, el aviso de las unidades
+                              que faltan cargar (como en la pantalla de descuentos).
+                            {% endcomment %}
+                            {% if producto.es_expirable %}
+                            <span class="celda-lotes">
+                                {% if producto.por_cargar > 0 %}
+                                <span class="aviso-lotes" tabindex="0"
+                                      data-tooltip="Faltan cargar {{ producto.por_cargar|floatformat:"-2" }} unidades"
+                                      aria-label="Faltan cargar {{ producto.por_cargar|floatformat:"-2" }} unidades">
+                                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                                         aria-hidden="true">
+                                        <path d="M12 3 2 21h20L12 3z"></path>
+                                        <line x1="12" y1="10" x2="12" y2="14"></line>
+                                        <line x1="12" y1="17.5" x2="12" y2="17.6"></line>
+                                    </svg>
+                                </span>
+                                {% endif %}
+                                <button type="button" class="btn-tabla"
+                                        hx-get="{% url 'inventario:ver_lotes' producto.pk %}"
+                                        hx-target="#modal-contenedor"
+                                        hx-swap="innerHTML"
+                                        data-sin-carga
+                                        aria-label="Ver los lotes de {{ producto.nombre }}">Ver lotes</button>
+                            </span>
+                            {% endif %}
 
                         </div>
                     </td>
@@ -360,10 +430,7 @@
                 {% endwith %}
 
                 {% empty %}
-                {% comment %}
-                  Estado vacio, previsto en la excepcion del CU-07: ningun
-                  producto coincide con los filtros aplicados.
-                {% endcomment %}
+                {# Estado vacio: ningun producto coincide con los filtros aplicados #}
                 <tr>
                     <td colspan="10">
                         <div class="estado-vacio">

@@ -1,0 +1,51 @@
+{% comment %}
+  MODIFICAR MIS DATOS - Gestion Gama
+  ----------------------------------------------------------------------------
+  El formulario con los datos que el usuario modifica de su propia cuenta,
+  completo con la informacion actual. Cada error se muestra debajo de su dato.
+
+  "Confirmar" controla los datos y pide la confirmacion; recien al aceptarla se
+  guarda. "Cancelar" vuelve a la consulta de la cuenta sin cambiar nada.
+{% endcomment %}
+
+<div class="modal-fondo">
+    <div class="modal-caja" role="dialog" aria-modal="true" aria-labelledby="titulo-mis-datos">
+        <div class="modal-contenido">
+
+            <h2 class="modal-titulo" id="titulo-mis-datos">Modificar mis datos</h2>
+
+            <form hx-post="{% url 'usuarios:confirmar_mi_cuenta' %}"
+                  hx-target="#modal-contenedor"
+                  hx-swap="innerHTML"
+                  data-sin-carga>
+                {% csrf_token %}
+
+                {% for campo in form %}
+                <div class="modal-campo modal-campo-ancho">
+                    <label for="{{ campo.id_for_label }}">{{ campo.label }}:</label>
+                    <input type="text" name="{{ campo.html_name }}" id="{{ campo.id_for_label }}"
+                           value="{{ campo.value|default_if_none:'' }}"
+                           placeholder="{{ campo.field.widget.attrs.placeholder }}"
+                           autocomplete="off" {% if forloop.first %}autofocus{% endif %}>
+                </div>
+                {% if campo.errors %}
+                <div class="modal-error" role="alert">
+                    {% for error in campo.errors %}
+                    <p>{{ error }}</p>
+                    {% endfor %}
+                </div>
+                {% endif %}
+                {% endfor %}
+
+                <div class="modal-acciones">
+                    <button type="submit" class="btn btn-primario">Confirmar</button>
+                    <button type="button" class="btn btn-secundario"
+                            hx-get="{% url 'usuarios:mi_cuenta' %}"
+                            hx-target="#modal-contenedor" hx-swap="innerHTML"
+                            data-sin-carga>Cancelar</button>
+                </div>
+            </form>
+
+        </div>
+    </div>
+</div>

@@ -74,6 +74,11 @@
    --error-bg: rgba(255, 80, 80, 0.08);
    --error-border: rgba(255, 80, 80, 0.35);
 
+   /* ---- Mensajes de éxito ---- */
+   --exito-texto: #4ade80;
+   --exito-bg: rgba(74, 222, 128, 0.08);
+   --exito-border: rgba(74, 222, 128, 0.45);
+
    /* ---- Fondo global animado ---- */
    --fondo-base: #050505;
    --fondo-vineta: #000000;
@@ -168,6 +173,10 @@
    --error-texto: #8f1d1d;
    --error-bg: rgba(180, 30, 30, 0.07);
    --error-border: rgba(180, 30, 30, 0.3);
+
+   --exito-texto: #16803d;
+   --exito-bg: rgba(22, 128, 61, 0.08);
+   --exito-border: rgba(22, 128, 61, 0.4);
 
    /* ---- Fondo global animado ---- */
    --fondo-base: #f4f1ea;

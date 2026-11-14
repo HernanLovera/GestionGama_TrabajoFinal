@@ -1,0 +1,210 @@
+/* ============================================================================
+   PAGINA DE RESERVA DEL CLIENTE — Gestión Gama
+   ----------------------------------------------------------------------------
+   La página que abre el enlace del correo de la promoción: un panel centrado,
+   sin la barra lateral, con la tabla de la promoción o un mensaje. Usa los
+   colores de temas.css y los botones de pantallas.css (que carga base.html).
+
+   En el celular, la tabla se desplaza de costado dentro del panel, para no
+   cortar ninguna columna.
+   ============================================================================ */
+
+.reserva-pantalla {
+    min-height: 100vh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 24px 16px;
+    box-sizing: border-box;
+}
+
+.reserva-panel {
+    position: relative;
+    width: 100%;
+    max-width: 980px;
+    padding: 36px 36px 32px;
+    background: var(--card-bg);
+    border: 1px solid var(--card-border);
+    box-shadow: var(--card-sombra);
+    box-sizing: border-box;
+}
+
+/* La línea dorada del borde superior, como en las ventanas del sistema. */
+.reserva-panel::before {
+    content: "";
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    height: 2px;
+    background: linear-gradient(90deg, transparent, var(--acento), transparent);
+}
+
+.reserva-panel-mensaje {
+    max-width: 640px;
+    text-align: center;
+}
+
+.reserva-titulo {
+    margin: 0 0 18px;
+    text-align: center;
+    font-size: 1.3rem;
+    font-weight: 600;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--input-texto);
+}
+
+.reserva-promocion {
+    margin: 0 0 6px;
+    text-align: center;
+    color: var(--acento);
+}
+
+.reserva-lote {
+    margin: 0 0 4px;
+    text-align: center;
+    font-size: 0.9rem;
+    color: var(--texto-secundario);
+}
+
+.reserva-formulario {
+    margin-top: 22px;
+}
+
+.reserva-errores {
+    margin-bottom: 16px;
+    padding: 10px 14px;
+    background: var(--error-bg);
+    border: 1px solid var(--error-border);
+    color: var(--error-texto);
+    font-size: 0.9rem;
+}
+
+.reserva-errores p {
+    margin: 0;
+}
+
+.reserva-tabla-contenedor {
+    overflow-x: auto;
+}
+
+.reserva-tabla {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.95rem;
+}
+
+.reserva-tabla th {
+    padding: 14px 16px;
+    background: var(--input-bg);
+    border-bottom: 1px solid var(--acento);
+    color: var(--texto-secundario);
+    font-size: 0.72rem;
+    font-weight: 500;
+    letter-spacing: 0.12em;
+    text-align: left;
+    text-transform: uppercase;
+    white-space: nowrap;
+}
+
+.reserva-tabla td {
+    padding: 12px 16px;
+    border-bottom: 1px solid var(--linea);
+    color: var(--input-texto);
+    vertical-align: middle;
+}
+
+.reserva-tabla .numero {
+    text-align: right;
+    white-space: nowrap;
+}
+
+.reserva-tabla .centro {
+    text-align: center;
+}
+
+.reserva-tabla .acento {
+    color: var(--acento);
+}
+
+.reserva-cantidad {
+    width: 90px;
+    padding: 8px 10px;
+    background: var(--input-bg);
+    border: 1px solid var(--input-border);
+    color: var(--input-texto);
+    text-align: center;
+    font: inherit;
+}
+
+.reserva-cantidad:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+}
+
+.reserva-casilla {
+    width: 20px;
+    height: 20px;
+    accent-color: var(--acento);
+    cursor: pointer;
+}
+
+.reserva-error-fila {
+    display: block;
+    margin-top: 6px;
+    font-size: 0.8rem;
+    color: var(--error-texto);
+    white-space: normal;
+}
+
+.reserva-total {
+    margin: 18px 0 0;
+    text-align: right;
+    color: var(--input-texto);
+}
+
+#reserva-total {
+    color: var(--acento);
+    font-weight: 600;
+}
+
+.reserva-acciones {
+    display: flex;
+    justify-content: center;
+    flex-wrap: wrap;
+    gap: 12px;
+    margin-top: 22px;
+}
+
+.reserva-acciones .btn {
+    text-decoration: none;
+}
+
+.reserva-mensaje {
+    margin: 0;
+    color: var(--input-texto);
+    line-height: 1.6;
+}
+
+.reserva-resaltado {
+    color: var(--acento);
+    font-weight: 600;
+}
+
+.reserva-despues {
+    margin: 14px 0 0;
+    color: var(--texto-secundario);
+    font-size: 0.9rem;
+}
+
+@media (max-width: 600px) {
+    .reserva-panel {
+        padding: 28px 16px 24px;
+    }
+
+    .reserva-tabla th,
+    .reserva-tabla td {
+        padding: 10px 8px;
+    }
+}

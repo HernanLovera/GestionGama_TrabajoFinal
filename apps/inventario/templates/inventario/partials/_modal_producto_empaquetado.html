@@ -1,11 +1,15 @@
 {% comment %}
-  MODAL DE EDICION DE PRODUCTO EMPAQUETADO - Gestion Gama (CU-02)
+  MODAL DE MODIFICACION DE PRODUCTO EMPAQUETADO - Gestion Gama
   ----------------------------------------------------------------------------
-  Los campos llegan precargados con los valores actuales del producto.
+  Solo trae los datos que se pueden modificar, precargados con los valores
+  actuales del producto. "Aceptar" valida y pide la confirmacion.
+
+  Si el usuario no tiene el permiso de modificar o el producto no existe, el
+  modal solo muestra el aviso (variable aviso).
 
   No se incluyen el precio de venta ni el estado de stock: los calcula el
-  sistema al guardar, a partir del precio de compra y la formula vigente
-  (CU-08). Ofrecerlos como campos editables invitaria a cargar valores que el
+  sistema al guardar, a partir del precio de compra y la formula vigente.
+  Ofrecerlos como campos editables invitaria a cargar valores que el
   propio save() sobreescribiria de inmediato.
 
   Tampoco esta el umbral minimo, que tiene su propio flujo desde el detalle de
@@ -20,7 +24,16 @@
 
             <h2 class="modal-titulo" id="titulo-editar-emp">Editar producto</h2>
 
-            <form hx-post="{% url 'inventario:confirmar_producto' tipo producto.pk %}"
+            {% if aviso %}
+            <div class="modal-error" role="alert">
+                <p>{{ aviso }}</p>
+            </div>
+            <div class="modal-acciones">
+                <button type="button" class="btn btn-secundario"
+                        onclick="cerrarModal()">Cerrar</button>
+            </div>
+            {% else %}
+            <form hx-post="{% url 'inventario:confirmar_edicion_producto' producto.pk %}"
                   hx-target="#modal-contenedor"
                   hx-swap="innerHTML"
                   data-sin-carga>
@@ -40,30 +53,42 @@
                     <label for="id_nombre">Nombre:</label>
                     <input type="text" name="nombre" id="id_nombre"
                            value="{{ form.nombre.value|default:"" }}"
-                           maxlength="150" placeholder="Texto" autocomplete="off">
+                           maxlength="89" placeholder="Texto" autocomplete="off">
                 </div>
 
                 <div class="modal-campo modal-campo-ancho">
                     <label for="id_marca">Marca:</label>
-                    <input type="text" name="marca" id="id_marca"
-                           value="{{ form.marca.value|default:"" }}"
-                           maxlength="80" placeholder="Texto" autocomplete="off">
+                    {% comment %}
+                      El value es el ID y no el nombre: la marca es una clave
+                      foranea. El nombre podria cambiar sin que la asignacion
+                      se rompa.
+                    {% endcomment %}
+                    <select name="marca" id="id_marca">
+                        <option value="">Seleccionar...</option>
+                        {% for marca in form.fields.marca.queryset %}
+                            <option value="{{ marca.pk }}"
+                                {% if form.marca.value|stringformat:"s" == marca.pk|stringformat:"s" %}selected{% endif %}>
+                                {{ marca.nombre }}
+                            </option>
+                        {% endfor %}
+                    </select>
                 </div>
 
                 <div class="modal-campo modal-campo-ancho">
                     <label for="id_modelo">Modelo:</label>
-                    <input type="text" name="modelo" id="id_modelo"
-                           value="{{ form.modelo.value|default:"" }}"
-                           maxlength="80" placeholder="Texto" autocomplete="off">
+                    <select name="modelo" id="id_modelo">
+                        <option value="">Seleccionar...</option>
+                        {% for modelo in form.fields.modelo.queryset %}
+                            <option value="{{ modelo.pk }}"
+                                {% if form.modelo.value|stringformat:"s" == modelo.pk|stringformat:"s" %}selected{% endif %}>
+                                {{ modelo.nombre }}
+                            </option>
+                        {% endfor %}
+                    </select>
                 </div>
 
                 <div class="modal-campo modal-campo-ancho">
                     <label for="id_categoria">Categoria:</label>
-                    {% comment %}
-                      El value es el ID y no el nombre: la categoria es una
-                      clave foranea. El nombre podria cambiar sin que la
-                      asignacion se rompa.
-                    {% endcomment %}
                     <select name="categoria" id="id_categoria">
                         <option value="">Seleccionar...</option>
                         {% for categoria in form.fields.categoria.queryset %}
@@ -77,16 +102,15 @@
 
                 <div class="modal-campo modal-campo-ancho">
                     <label for="id_tamano">Tamano:</label>
-                    <input type="text" name="tamano" id="id_tamano"
-                           value="{{ form.tamano.value|default:"" }}"
-                           maxlength="60" placeholder="Texto" autocomplete="off">
-                </div>
-
-                <div class="modal-campo modal-campo-ancho">
-                    <label for="id_cantidad_stock">Stock:</label>
-                    <input type="number" name="cantidad_stock" id="id_cantidad_stock"
-                           value="{{ form.cantidad_stock.value|default:"" }}"
-                           min="0" step="1" placeholder="0" autocomplete="off">
+                    <select name="tamano" id="id_tamano">
+                        <option value="">Seleccionar...</option>
+                        {% for tamano in form.fields.tamano.queryset %}
+                            <option value="{{ tamano.pk }}"
+                                {% if form.tamano.value|stringformat:"s" == tamano.pk|stringformat:"s" %}selected{% endif %}>
+                                {{ tamano.nombre }}
+                            </option>
+                        {% endfor %}
+                    </select>
                 </div>
 
                 <div class="modal-campo modal-campo-ancho">
@@ -96,12 +120,20 @@
                            min="0" step="0.01" placeholder="$ 0,00" autocomplete="off">
                 </div>
 
+                <div class="modal-campo modal-campo-ancho">
+                    <label for="id_cant_reposicion">Cant. reposicion:</label>
+                    <input type="number" name="cant_reposicion" id="id_cant_reposicion"
+                           value="{{ form.cant_reposicion.value|default_if_none:'' }}"
+                           min="1" step="1" placeholder="0" autocomplete="off">
+                </div>
+
                 <div class="modal-acciones">
                     <button type="submit" class="btn btn-primario">Aceptar</button>
                     <button type="button" class="btn btn-secundario"
                             onclick="cerrarModal()">Cancelar</button>
                 </div>
             </form>
+            {% endif %}
 
         </div>
     </div>

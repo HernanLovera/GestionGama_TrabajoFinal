@@ -1,0 +1,118 @@
+/* ===========================================================================
+   PANTALLA DEL REGISTRO — Gestión Gama
+   ---------------------------------------------------------------------------
+   Se suma a login.css, que da la tarjeta, los campos, los colores y el botón
+   principal. Acá va solo lo propio del registro: la tarjeta más ancha, la
+   grilla de dos columnas con los campos anchos, el campo de la contraseña con
+   el botón del ojo, los dos botones de abajo y el resumen de la ventana.
+   =========================================================================== */
+
+.registro-card {
+    max-width: 640px;
+    width: 100%;
+}
+
+.registro-encabezado {
+    display: flex;
+    align-items: center;
+}
+
+.registro-subtitulo {
+    margin: 0 0 0 auto;
+    color: var(--acento);
+    font-size: 0.65rem;
+    font-weight: 500;
+    letter-spacing: 2px;
+    text-transform: uppercase;
+}
+
+.registro-grilla {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+}
+
+.registro-celda-ancha {
+    grid-column: 1 / -1;
+}
+
+/* El campo de la contraseña y su ojo, dentro del recuadro del campo. */
+.registro-password {
+    align-items: center;
+}
+
+.registro-password input {
+    padding: 0;
+    border: none;
+    background: transparent;
+}
+
+.registro-acciones {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+    margin-top: 14px;
+}
+
+.registro-btn {
+    margin-top: 0;
+}
+
+.registro-cancelar {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 10px;
+    background: var(--input-bg);
+    border: 1px solid var(--input-border);
+    color: var(--texto-secundario);
+    font-size: 0.7rem;
+    letter-spacing: 2px;
+    text-transform: uppercase;
+    text-decoration: none;
+    transition: all 0.3s ease;
+}
+
+.registro-cancelar:hover {
+    border-color: var(--acento);
+    color: var(--acento);
+}
+
+/* El resumen de los datos en la ventana de la confirmación. */
+.registro-resumen {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    gap: 4px 14px;
+    margin: 12px 0 16px;
+    font-size: 0.8rem;
+}
+
+.registro-resumen dt {
+    color: var(--texto-secundario);
+}
+
+.registro-resumen dd {
+    margin: 0;
+    color: var(--input-texto);
+}
+
+@media (max-width: 560px) {
+    .registro-grilla,
+    .registro-acciones {
+        grid-template-columns: 1fr;
+    }
+}
+
+/* La pregunta de la página de la vinculación con Google. */
+.vincular-pregunta {
+    margin: 10px 0 4px;
+    color: var(--input-texto);
+    font-size: 0.85rem;
+    line-height: 1.5;
+    text-align: center;
+}
+
+.registro-acciones form,
+.registro-acciones form button {
+    width: 100%;
+}

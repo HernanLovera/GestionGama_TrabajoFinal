@@ -1,10 +1,19 @@
 {% load l10n %}
 {% comment %}
-  ALTA DE PRODUCTO - Gestion Gama (CU-01 / CU-04)
+  ALTA DE PRODUCTO - Gestion Gama
   ----------------------------------------------------------------------------
   El alta es siempre de un producto empaquetado. Si se lo marca como
   fraccionable, el sistema crea tambien su producto fraccionado derivado, sin
   que el usuario tenga que darlo de alta por separado.
+
+  Al presionar "Agregar" se validan los datos y se pide la confirmacion;
+  recien al confirmar se registra. Los datos opcionales (stock, precio de
+  compra, umbral y reposicion) pueden quedar vacios: toman su valor por
+  defecto. Los codigos se pueden escribir en minusculas: se guardan en
+  mayusculas.
+
+  Sin el permiso de alta (sin_acceso), el modal solo informa que no tiene
+  acceso.
 
   DISPOSICION EN DOS COLUMNAS
 
@@ -36,6 +45,11 @@
                 </button>
             </div>
 
+            {% if sin_acceso %}
+            <div class="modal-error" role="alert">
+                <p>No tiene acceso para dar de alta productos.</p>
+            </div>
+            {% else %}
             <form hx-post="{% url 'inventario:confirmar_agregar' %}"
                   hx-target="#modal-contenedor"
                   hx-swap="innerHTML"
@@ -51,29 +65,41 @@
                             <label for="id_nombre">Nombre:</label>
                             <input type="text" name="nombre" id="id_nombre"
                                    value="{{ form.nombre.value|default_if_none:'' }}"
-                                   maxlength="150" placeholder="Texto" autocomplete="off"
+                                   maxlength="89" placeholder="Texto" autocomplete="off"
                                    required autofocus>
                         </div>
 
                         <div class="modal-campo modal-campo-ancho">
-                            <label for="id_codigo">Codigo:</label>
-                            <input type="text" name="codigo" id="id_codigo"
-                                   value="{{ form.codigo.value|default_if_none:'' }}"
-                                   maxlength="30" placeholder="Texto" autocomplete="off" required>
+                            <label for="id_cod_producto">Codigo:</label>
+                            <input type="text" name="cod_producto" id="id_cod_producto"
+                                   value="{{ form.cod_producto.value|default_if_none:'' }}"
+                                   maxlength="20" placeholder="Letras y numeros" autocomplete="off" required>
                         </div>
 
                         <div class="modal-campo modal-campo-ancho">
                             <label for="id_marca">Marca:</label>
-                            <input type="text" name="marca" id="id_marca"
-                                   value="{{ form.marca.value|default_if_none:'' }}"
-                                   maxlength="80" placeholder="Texto" autocomplete="off" required>
+                            <select name="marca" id="id_marca" required>
+                                <option value="">Seleccionar...</option>
+                                {% for marca in form.fields.marca.queryset %}
+                                    <option value="{{ marca.pk }}"
+                                        {% if form.marca.value|stringformat:"s" == marca.pk|stringformat:"s" %}selected{% endif %}>
+                                        {{ marca.nombre }}
+                                    </option>
+                                {% endfor %}
+                            </select>
                         </div>
 
                         <div class="modal-campo modal-campo-ancho">
                             <label for="id_modelo">Modelo:</label>
-                            <input type="text" name="modelo" id="id_modelo"
-                                   value="{{ form.modelo.value|default_if_none:'' }}"
-                                   maxlength="80" placeholder="Texto" autocomplete="off" required>
+                            <select name="modelo" id="id_modelo" required>
+                                <option value="">Seleccionar...</option>
+                                {% for modelo in form.fields.modelo.queryset %}
+                                    <option value="{{ modelo.pk }}"
+                                        {% if form.modelo.value|stringformat:"s" == modelo.pk|stringformat:"s" %}selected{% endif %}>
+                                        {{ modelo.nombre }}
+                                    </option>
+                                {% endfor %}
+                            </select>
                         </div>
 
                         <div class="modal-campo modal-campo-ancho">
@@ -91,9 +117,15 @@
 
                         <div class="modal-campo modal-campo-ancho">
                             <label for="id_tamano">Tamano:</label>
-                            <input type="text" name="tamano" id="id_tamano"
-                                   value="{{ form.tamano.value|default_if_none:'' }}"
-                                   maxlength="60" placeholder="Texto" autocomplete="off" required>
+                            <select name="tamano" id="id_tamano" required>
+                                <option value="">Seleccionar...</option>
+                                {% for tamano in form.fields.tamano.queryset %}
+                                    <option value="{{ tamano.pk }}"
+                                        {% if form.tamano.value|stringformat:"s" == tamano.pk|stringformat:"s" %}selected{% endif %}>
+                                        {{ tamano.nombre }}
+                                    </option>
+                                {% endfor %}
+                            </select>
                         </div>
 
                         {% comment %}
@@ -105,7 +137,7 @@
                           bolsas del mismo cemento compradas con meses de
                           diferencia vencen en momentos distintos.
 
-                          Habilita los descuentos por expiracion (RF-09).
+                          Habilita los descuentos por expiracion.
                         {% endcomment %}
                         <div class="modal-campo modal-campo-ancho">
                             <label for="id_es_expirable">
@@ -127,10 +159,10 @@
                     <div class="formulario-columna">
 
                         <div class="modal-campo modal-campo-ancho">
-                            <label for="id_cantidad_stock">Stock:</label>
-                            <input type="number" name="cantidad_stock" id="id_cantidad_stock"
-                                   value="{{ form.cantidad_stock.value|default_if_none:'0' }}"
-                                   min="0" step="1" placeholder="0" autocomplete="off" required>
+                            <label for="id_cant_stock">Stock:</label>
+                            <input type="number" name="cant_stock" id="id_cant_stock"
+                                   value="{{ form.cant_stock.value|default_if_none:''|unlocalize }}"
+                                   min="0" step="1" placeholder="0" autocomplete="off">
                         </div>
 
                         <div class="modal-campo modal-campo-ancho">
@@ -144,23 +176,23 @@
                             {% endcomment %}
                             <input type="number" name="precio_compra" id="id_precio_compra"
                                    value="{{ form.precio_compra.value|default_if_none:''|unlocalize }}"
-                                   min="0" step="0.01" placeholder="$ 0,00" autocomplete="off" required>
+                                   min="0" step="0.01" placeholder="$ 0,00" autocomplete="off">
                         </div>
 
                         <div class="modal-campo modal-campo-ancho">
-                            <label for="id_medicion">Medicion:</label>
+                            <label for="id_tipo_medicion">Medicion:</label>
                             {% comment %}
                               Define si el producto se cuenta por unidades o se
                               pesa. Es determinante para el calculo del precio
-                              del fraccionado derivado (RF-02), asi que se pide
+                              del fraccionado derivado, asi que se pide
                               en el alta y no despues.
                             {% endcomment %}
-                            <select name="medicion" id="id_medicion" required>
+                            <select name="tipo_medicion" id="id_tipo_medicion" required>
                                 <option value="">Seleccionar...</option>
-                                {% for valor, etiqueta in form.fields.medicion.choices %}
+                                {% for valor, etiqueta in form.fields.tipo_medicion.choices %}
                                     {% if valor %}
                                     <option value="{{ valor }}"
-                                        {% if form.medicion.value == valor %}selected{% endif %}>
+                                        {% if form.tipo_medicion.value == valor %}selected{% endif %}>
                                         {{ etiqueta }}
                                     </option>
                                     {% endif %}
@@ -169,17 +201,24 @@
                         </div>
 
                         <div class="modal-campo modal-campo-ancho">
-                            <label for="id_cantidad_por_paquete">Cant. paquete:</label>
-                            <input type="number" name="cantidad_por_paquete" id="id_cantidad_por_paquete"
-                                   value="{{ form.cantidad_por_paquete.value|default_if_none:'1'|unlocalize }}"
+                            <label for="id_cant_paquete">Cant. paquete:</label>
+                            <input type="number" name="cant_paquete" id="id_cant_paquete"
+                                   value="{{ form.cant_paquete.value|default_if_none:''|unlocalize }}"
                                    min="0" step="0.01" placeholder="0" autocomplete="off" required>
                         </div>
 
                         <div class="modal-campo modal-campo-ancho">
                             <label for="id_umbral_minimo">Umbral minimo:</label>
                             <input type="number" name="umbral_minimo" id="id_umbral_minimo"
-                                   value="{{ form.umbral_minimo.value|default_if_none:'30' }}"
-                                   min="0" step="1" placeholder="0" autocomplete="off" required>
+                                   value="{{ form.umbral_minimo.value|default_if_none:''|unlocalize }}"
+                                   min="0" step="1" placeholder="30" autocomplete="off">
+                        </div>
+
+                        <div class="modal-campo modal-campo-ancho">
+                            <label for="id_cant_reposicion">Cant. reposicion:</label>
+                            <input type="number" name="cant_reposicion" id="id_cant_reposicion"
+                                   value="{{ form.cant_reposicion.value|default_if_none:''|unlocalize }}"
+                                   min="0" step="1" placeholder="50" autocomplete="off">
                         </div>
 
                         {% comment %}
@@ -211,10 +250,10 @@
                         </div>
 
                         <div class="modal-campo modal-campo-ancho">
-                            <label for="id_codigo_fraccionado">Cod. fracc.:</label>
-                            <input type="text" name="codigo_fraccionado" id="id_codigo_fraccionado"
-                                   value="{{ form.codigo_fraccionado.value|default_if_none:'' }}"
-                                   maxlength="30" placeholder="Codigo del fraccionado"
+                            <label for="id_cod_fraccionable">Cod. fracc.:</label>
+                            <input type="text" name="cod_fraccionable" id="id_cod_fraccionable"
+                                   value="{{ form.cod_fraccionable.value|default_if_none:'' }}"
+                                   maxlength="20" placeholder="Codigo del fraccionado"
                                    autocomplete="off" disabled>
                         </div>
 
@@ -245,6 +284,7 @@
                             onclick="cerrarModal()">Cancelar</button>
                 </div>
             </form>
+            {% endif %}
 
         </div>
     </div>
@@ -270,7 +310,7 @@
      */
     function alternarCodigoFraccionado() {
         const casilla = document.getElementById("id_es_fraccionable");
-        const campo = document.getElementById("id_codigo_fraccionado");
+        const campo = document.getElementById("id_cod_fraccionable");
         if (!casilla || !campo) return;
 
         campo.disabled = !casilla.checked;

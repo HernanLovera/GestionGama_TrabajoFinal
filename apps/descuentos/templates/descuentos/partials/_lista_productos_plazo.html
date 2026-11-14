@@ -1,0 +1,40 @@
+{% comment %}
+  LISTA DE PRODUCTOS DEL ALTA DE DESCUENTO POR PLAZO - Gestion Gama
+  ----------------------------------------------------------------------------
+  Los productos que el usuario fue agregando. Cada uno lleva su campo oculto
+  "productos" con su id: es lo que se envia al guardar.
+
+  Es tambien la respuesta al elegir una sugerencia: el sistema devuelve la
+  lista actualizada (o la misma, con el motivo por el que no se agrego) y
+  reemplaza a la anterior.
+{% endcomment %}
+
+<div class="elegidos-lista" id="lista-productos">
+    {% if sin_acceso %}
+    <div class="modal-error" role="alert">
+        <p>No tiene acceso para dar de alta descuentos por plazo.</p>
+    </div>
+    {% else %}
+        {% if error %}
+        <div class="modal-error" role="alert"><p>{{ error }}</p></div>
+        {% endif %}
+
+        {% for producto in elegidos %}
+        <div class="elegido-item">
+            <input type="hidden" name="productos" value="{{ producto.pk }}">
+            <span class="item-nombre">{{ producto.nombre }}</span>
+            <span class="item-separador">&ndash;</span>
+            <span class="item-codigo">{{ producto.cod_producto }}</span>
+            <button type="button" class="btn-quitar" onclick="quitarProducto(this)"
+                    aria-label="Quitar {{ producto.nombre }} de la lista">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                     stroke-width="1.7" aria-hidden="true">
+                    <path d="M3 6h18M8 6V4a1 1 0 011-1h6a1 1 0 011 1v2m3 0v14a2 2 0 01-2 2H7a2 2 0 01-2-2V6"></path>
+                </svg>
+            </button>
+        </div>
+        {% empty %}
+        <p class="elegidos-vacio">Todavia no agregaste ningun producto.</p>
+        {% endfor %}
+    {% endif %}
+</div>

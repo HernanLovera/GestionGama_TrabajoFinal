@@ -1,145 +1,117 @@
 """
-Comando para poblar el inventario con productos de prueba.
+Comando para poblar el inventario con los artículos de ejemplo.
 
 Uso:
     python manage.py poblar_inventario
-    python manage.py poblar_inventario --cantidad 80
+    python manage.py poblar_inventario --cantidad 150
     python manage.py poblar_inventario --limpiar
 
-Genera productos empaquetados y, a partir de los que son fraccionables, sus
-productos fraccionados correspondientes. Estos ultimos nacen con stock cero:
-no hay unidades sueltas hasta que alguien abra un paquete (CU-10).
+Carga los artículos del catálogo articulos_ferreteria.md (1000 artículos de
+ferretería), en su orden, como productos empaquetados dados de alta con la
+misma operación que la pantalla (ProductoEmpaquetado.crear). De cada artículo
+toma el nombre, el precio de compra, si es fraccionable, la cantidad por
+paquete, el tipo de medición, si es expirable, la categoría, el modelo, el
+tamaño y la marca. El código es el del catálogo sin el guion (el sistema solo
+admite letras mayúsculas y números) y el fraccionado lleva el mismo código con
+una F al final; nace con stock cero.
+
+El catálogo no trae el stock, el umbral mínimo ni la cantidad de reposición:
+se eligen al azar, con una semilla fija. Los expirables con stock se cargan
+con sus lotes, con la misma operación que la ventana de los lotes
+(cargar_lotes): todos con todas sus unidades, salvo uno, que queda con unidades
+por cargar para ver el aviso de las pantallas.
 
 Los datos son ficticios y solo sirven para desarrollo: no deben cargarse en el
 entorno del negocio.
 """
 
 import random
+import re
+from datetime import timedelta
 from decimal import Decimal
+from pathlib import Path
 
 from django.core.management.base import BaseCommand
 from django.db import transaction
+from django.utils import timezone
 
+from apps.descuentos.models import Descuento
 from apps.inventario.models import (
-    CategoriaProducto,
+    Categoria,
+    Marca,
+    Modelo,
+    Producto,
     ProductoEmpaquetado,
     ProductoFraccionado,
+    Tamano,
 )
 
-# ----------------------------------------------------------------------------
-# Catálogo de productos de ejemplo
-#
-# Cada entrada define: (nombre base, categoría, prefijo de código, tamaños
-# posibles, si es fraccionable, unidad de medición)
-# ----------------------------------------------------------------------------
-CATALOGO = [
-    # (nombre base, categoría, prefijo, tamaños, fraccionable, medición, expira)
-    (
-        "Martillo carpintero",
-        "Herramientas",
-        "HRM",
-        ["300 g", "500 g", "800 g"],
-        False,
-        "unidades",
-        False,
-    ),
-    (
-        "Destornillador Phillips",
-        "Herramientas",
-        "HRM",
-        ["PH0", "PH1", "PH2", "PH3"],
-        False,
-        "unidades",
-        False,
-    ),
-    (
-        "Destornillador plano",
-        "Herramientas",
-        "HRM",
-        ["3 mm", "5 mm", "8 mm"],
-        False,
-        "unidades",
-        False,
-    ),
-    ("Pinza universal", "Herramientas", "HRM", ['6"', '7"', '8"'], False, "unidades", False),
-    ("Llave ajustable", "Herramientas", "HRM", ['6"', '10"', '12"'], False, "unidades", False),
-    ("Serrucho de mano", "Herramientas", "HRM", ['16"', '20"', '22"'], False, "unidades", False),
-    ("Cinta metrica", "Herramientas", "HRM", ["3 m", "5 m", "8 m"], False, "unidades", False),
-    (
-        "Nivel de burbuja",
-        "Herramientas",
-        "HRM",
-        ["30 cm", "60 cm", "100 cm"],
-        False,
-        "unidades",
-        False,
-    ),
-    ("Alicate de corte", "Herramientas", "HRM", ['5"', '7"'], False, "unidades", False),
-    (
-        "Juego de llaves Allen",
-        "Herramientas",
-        "HRM",
-        ["9 piezas", "13 piezas"],
-        False,
-        "unidades",
-        False,
-    ),
-    (
-        "Caja de tornillos",
-        "Fijaciones",
-        "FIJ",
-        ["4x25 mm", "6x40 mm", "8x60 mm"],
-        True,
-        "unidades",
-        False,
-    ),
-    ("Caja de clavos", "Fijaciones", "FIJ", ['1"', '2"', '3"'], True, "peso", False),
-    ("Tarugos plasticos", "Fijaciones", "FIJ", ["6 mm", "8 mm", "10 mm"], True, "unidades", False),
-    ("Tuercas hexagonales", "Fijaciones", "FIJ", ["M6", "M8", "M10"], True, "unidades", False),
-    ("Arandelas planas", "Fijaciones", "FIJ", ["M6", "M8", "M10"], True, "unidades", False),
-    ("Remaches pop", "Fijaciones", "FIJ", ["3.2 mm", "4.0 mm", "4.8 mm"], True, "unidades", False),
-    # Las pinturas y solventes tienen vida útil: se secan, se separan o pierden
-    # propiedades con el tiempo.
-    ("Latex interior", "Pinturas", "PIN", ["1 L", "4 L", "10 L", "20 L"], False, "unidades", True),
-    ("Esmalte sintetico", "Pinturas", "PIN", ["0.5 L", "1 L", "4 L"], False, "unidades", True),
-    ("Barniz marino", "Pinturas", "PIN", ["1 L", "4 L"], False, "unidades", True),
-    ("Diluyente", "Pinturas", "PIN", ["1 L", "5 L"], False, "unidades", True),
-    ("Rodillo de pintura", "Pinturas", "PIN", ["10 cm", "22 cm"], False, "unidades", False),
-    ("Pincel de cerda", "Pinturas", "PIN", ['1"', '2"', '3"'], False, "unidades", False),
-    ("Cable unipolar", "Electricidad", "ELE", ["1.5 mm2", "2.5 mm2", "4 mm2"], True, "peso", False),
-    ("Llave termica", "Electricidad", "ELE", ["10 A", "16 A", "25 A"], False, "unidades", False),
-    ("Tomacorriente doble", "Electricidad", "ELE", ["Estandar"], False, "unidades", False),
-    ("Lampara LED", "Electricidad", "ELE", ["7 W", "12 W", "20 W"], False, "unidades", False),
-    ("Cinta aisladora", "Electricidad", "ELE", ["10 m", "20 m"], False, "unidades", False),
-    ("Cano PVC", "Plomeria", "PLO", ["20 mm", "40 mm", "63 mm"], False, "unidades", False),
-    ("Codo PVC 90 grados", "Plomeria", "PLO", ["20 mm", "40 mm"], True, "unidades", False),
-    ("Canilla de bronce", "Plomeria", "PLO", ['1/2"', '3/4"'], False, "unidades", False),
-    ("Teflon en cinta", "Plomeria", "PLO", ["10 m", "20 m"], True, "unidades", False),
-    ("Sifon flexible", "Plomeria", "PLO", ["Estandar"], False, "unidades", False),
-    # Los aglomerantes fraguan con la humedad ambiente y tienen fecha límite.
-    ("Bolsa de cemento", "Construccion", "CON", ["25 kg", "50 kg"], False, "peso", True),
-    ("Bolsa de cal", "Construccion", "CON", ["25 kg"], False, "peso", True),
-    ("Malla de alambre", "Construccion", "CON", ["1 m", "2 m"], False, "unidades", False),
-    ("Ladrillo hueco", "Construccion", "CON", ["8 cm", "12 cm", "18 cm"], True, "unidades", False),
-]
+# El catálogo está en la carpeta management de inventario, junto a este comando.
+CATALOGO = Path(__file__).resolve().parent.parent / "articulos_ferreteria.md"
 
-MARCAS = ["Stanley", "Bahco", "Tramontina", "Black+Decker", "Sika", "Alba", "Generica"]
+# El tipo de medición del catálogo, como lo guarda el sistema.
+TIPOS_DE_MEDICION = {
+    "Unidades": Producto.TipoMedicion.UNIDADES,
+    "Peso (kg)": Producto.TipoMedicion.PESO,
+}
+
+
+def leer_catalogo():
+    """
+    Los artículos del catálogo, en su orden: una fila de su tabla por artículo
+    (las que empiezan con un código como TOR-0063), como diccionarios.
+    """
+    articulos = []
+    for linea in CATALOGO.read_text(encoding="utf-8").splitlines():
+        if not re.match(r"^\| [A-Z]{3}-\d", linea):
+            continue
+        (
+            codigo,
+            nombre,
+            precio,
+            fraccionable,
+            cantidad,
+            medicion,
+            expirable,
+            categoria,
+            modelo,
+            tamano,
+            marca,
+        ) = [celda.strip() for celda in linea.strip().strip("|").split("|")]
+        articulos.append(
+            {
+                "codigo": codigo.replace("-", ""),
+                "nombre": nombre,
+                # "$ 19.010,00": el punto separa los miles y la coma, los decimales.
+                "precio": Decimal(precio.replace("$", "").replace(".", "").replace(",", ".")),
+                "fraccionable": fraccionable == "Sí",
+                # "25 u." o "5 kg": el número, sin la abreviatura.
+                "cantidad": Decimal(cantidad.split()[0]),
+                "medicion": TIPOS_DE_MEDICION[medicion],
+                "expirable": expirable == "Sí",
+                "categoria": categoria,
+                "modelo": modelo,
+                "tamano": tamano,
+                "marca": marca,
+            }
+        )
+    return articulos
 
 
 class Command(BaseCommand):
-    help = "Carga productos empaquetados y fraccionados de prueba en el inventario."
+    help = "Carga en el inventario los artículos de ejemplo de articulos_ferreteria.md."
 
     def add_arguments(self, parser):
         parser.add_argument(
             "--cantidad",
             type=int,
-            default=50,
-            help="Cantidad de productos empaquetados a generar (por defecto: 50).",
+            default=None,
+            help="Carga solo los primeros N artículos del catálogo (por defecto: todos).",
         )
         parser.add_argument(
             "--limpiar",
             action="store_true",
-            help="Elimina todos los productos existentes antes de cargar.",
+            help="Elimina todos los productos y su taxonomía antes de cargar.",
         )
 
     # La transacción atómica garantiza que la carga se complete entera o no se
@@ -147,134 +119,148 @@ class Command(BaseCommand):
     # con la mitad de los productos cargados.
     @transaction.atomic
     def handle(self, *args, **opciones):
-        cantidad = opciones["cantidad"]
-
         if opciones["limpiar"]:
-            # El orden importa: los fraccionados dependen de los empaquetados
-            # con on_delete=PROTECT, y los empaquetados de las categorías por lo
-            # mismo. Borrar de atrás hacia adelante evita errores de integridad.
-            borrados_f, _ = ProductoFraccionado.objects.all().delete()
-            borrados_e, _ = ProductoEmpaquetado.objects.all().delete()
-            borradas_c, _ = CategoriaProducto.objects.all().delete()
-            self.stdout.write(
-                self.style.WARNING(
-                    f"Eliminados {borrados_e} empaquetados, "
-                    f"{borrados_f} fraccionados y {borradas_c} categorías."
-                )
-            )
+            self._limpiar()
 
         # Semilla fija: garantiza que dos ejecuciones generen exactamente los
-        # mismos datos. Sin esto, cada corrida daría precios y stocks distintos,
-        # lo que dificulta reproducir un problema encontrado en pantalla.
+        # mismos stocks. Sin esto, cada corrida daría valores distintos, lo que
+        # dificulta reproducir un problema encontrado en pantalla.
         random.seed(42)
 
-        # Las categorías pasan a ser registros propios de la tabla
-        # CategoriaProducto. Se crean todas primero y se guardan en un
-        # diccionario, de modo que el bucle de productos las asigne por
-        # referencia sin consultar la base en cada iteración.
-        #
-        # get_or_create evita duplicarlas si el comando se ejecuta más de una
-        # vez sin la opción --limpiar.
-        categorias = {}
-        for entrada in CATALOGO:
-            nombre_categoria = entrada[1]
-            if nombre_categoria not in categorias:
-                categorias[nombre_categoria], _ = CategoriaProducto.objects.get_or_create(
-                    nombre=nombre_categoria
-                )
+        articulos = leer_catalogo()[: opciones["cantidad"]]
+        creados_e, creados_f = self._crear_productos(articulos)
+        self._mostrar_resumen(creados_e, creados_f)
 
-        self.stdout.write(f"Categorías disponibles: {len(categorias)}")
+    def _limpiar(self):
+        """
+        Borra todos los productos junto con la taxonomía que este comando
+        gestiona (categorías, marcas, modelos y tamaños).
 
-        # Se arma primero la lista completa de combinaciones posibles
-        # (producto x tamaño) y después se recorre, para no repetir productos
-        # idénticos si la cantidad pedida es menor al total disponible.
-        combinaciones = []
-        for base, categoria, prefijo, tamanos, fraccionable, medicion, expira in CATALOGO:
-            for tamano in tamanos:
-                combinaciones.append(
-                    (base, categoria, prefijo, tamano, fraccionable, medicion, expira)
-                )
+        El orden importa: hay que borrar primero los productos, porque las
+        tablas de taxonomía usan on_delete=PROTECT, y Django se niega a
+        borrar una fila mientras algo la siga referenciando. Dentro de los
+        productos, primero van los fraccionados: cada uno depende de un
+        empaquetado con la misma protección. Las categorías se borran de la
+        más profunda a la raíz, porque cada subcategoría protege a su padre.
+        """
+        # Los descuentos dependen de los productos (el por expiración los
+        # protege): se borran antes. Los lotes se borran con su producto.
+        borrados_d = Descuento.objects.count()
+        Descuento.objects.all().delete()
+        borrados_f, _ = ProductoFraccionado.objects.all().delete()
+        borrados_e, _ = ProductoEmpaquetado.objects.all().delete()
+        borradas_c = 0
+        while Categoria.objects.exists():
+            borradas, _ = Categoria.objects.filter(subcategorias__isnull=True).delete()
+            borradas_c += borradas
+        borradas_m, _ = Marca.objects.all().delete()
+        borrados_mo, _ = Modelo.objects.all().delete()
+        borrados_t, _ = Tamano.objects.all().delete()
 
-        random.shuffle(combinaciones)
+        self.stdout.write(
+            self.style.WARNING(
+                f"Eliminados {borrados_d} descuentos, {borrados_e} empaquetados, "
+                f"{borrados_f} fraccionados, "
+                f"{borradas_c} categorías, {borradas_m} marcas, {borrados_mo} modelos "
+                f"y {borrados_t} tamaños."
+            )
+        )
 
+    def _clasificacion(self, modelo, nombre, guardadas):
+        """
+        La categoría, la marca, el modelo o el tamaño con ese nombre: la que ya
+        existe (sin distinguir mayúsculas, como la unicidad de la base) o una
+        nueva. Se recuerdan en `guardadas` para no consultar la base por cada
+        artículo.
+        """
+        clave = (modelo, nombre.lower())
+        if clave not in guardadas:
+            existente = modelo.objects.filter(nombre__iexact=nombre).first()
+            guardadas[clave] = existente or modelo.objects.create(nombre=nombre)
+        return guardadas[clave]
+
+    def _crear_productos(self, articulos):
+        """
+        Da de alta cada artículo como empaquetado y, si es fraccionable, su
+        fraccionado (los crea la misma operación del alta). Se omite el que ya
+        existe, para que el comando pueda ejecutarse varias veces.
+        """
+        guardadas = {}
         creados_e = 0
         creados_f = 0
+        # Si ya quedó el producto con unidades por cargar (uno solo).
+        falta_uno = False
 
-        for indice, datos in enumerate(combinaciones[:cantidad], start=1):
-            base, categoria, prefijo, tamano, fraccionable, medicion, expira = datos
-
-            codigo = f"{prefijo}-{indice:04d}"
-
-            # Se omite el producto si ya existe, para que el comando pueda
-            # ejecutarse varias veces sin romper la restricción de unicidad.
-            if ProductoEmpaquetado.objects.filter(codigo=codigo).exists():
-                continue
-
-            precio_compra = Decimal(random.randrange(800, 45000, 50))  # nosec B311
-
-            if medicion == "peso":
-                cantidad_paquete = Decimal(random.choice([1, 5, 10, 25]))  # nosec B311
-            elif fraccionable:
-                cantidad_paquete = Decimal(random.choice([25, 50, 100, 250]))  # nosec B311
-            else:
-                cantidad_paquete = Decimal(1)
-
-            marca = random.choice(MARCAS)  # nosec B311
-            modelo = random.choice(["", "", f"{prefijo}-{random.randint(100, 999)}"])  # nosec B311
-            nombre = f"{base} {tamano}"  # nosec B311
+        for articulo in articulos:
+            # El sorteo se hace siempre, aunque el artículo ya exista: así cada
+            # artículo recibe los mismos valores en todas las ejecuciones.
             umbral = random.choice([10, 20, 30, 40])  # nosec B311
-
+            reposicion = random.choice([20, 50, 100])  # nosec B311
             # Distribución deliberada del stock para que la pantalla muestre los
             # tres estados. Con valores puramente aleatorios podría no aparecer
             # ningún caso de alerta.
             sorteo = random.random()  # nosec B311
             if sorteo < 0.10:
-                stock = 0  # sin_stock
+                stock = 0  # Sin stock
             elif sorteo < 0.30:
-                stock = random.randint(1, umbral)  # nosec B311 # bajo_stock
+                stock = random.randint(1, umbral - 1)  # nosec B311 # Stock bajo
             else:
-                stock = random.randint(umbral + 1, umbral + 80)  # nosec B311 # stock_ideal
+                stock = random.randint(umbral, umbral + 80)  # nosec B311 # Stock ideal
 
-            # No se asigna el campo "estado": lo calcula solo el save() del
-            # modelo a partir del stock y el umbral.
-            empaquetado = ProductoEmpaquetado.objects.create(
-                codigo=codigo,
-                nombre=nombre,
-                marca=marca,
-                modelo=modelo,
-                categoria=categorias[categoria],
-                tamano=tamano,
-                precio_compra=precio_compra,
-                es_fraccionable=fraccionable,
-                medicion=medicion,
-                cantidad_por_paquete=cantidad_paquete,
-                cantidad_stock=stock,
+            codigo = articulo["codigo"]
+            if Producto.objects.filter(cod_producto=codigo).exists():
+                continue
+
+            # El estado de stock y el precio de venta no se asignan: los calcula
+            # el modelo al guardar.
+            paquete = ProductoEmpaquetado.crear(
+                nombre=articulo["nombre"],
+                cod_producto=codigo,
+                marca=self._clasificacion(Marca, articulo["marca"], guardadas),
+                modelo=self._clasificacion(Modelo, articulo["modelo"], guardadas),
+                categoria=self._clasificacion(Categoria, articulo["categoria"], guardadas),
+                tamano=self._clasificacion(Tamano, articulo["tamano"], guardadas),
+                tipo_medicion=articulo["medicion"],
+                cant_paquete=articulo["cantidad"],
+                es_fraccionable=articulo["fraccionable"],
+                es_expirable=articulo["expirable"],
+                precio_compra=articulo["precio"],
+                cant_stock=Decimal(stock),
                 umbral_minimo=umbral,
-                es_expirable=expira,
+                cant_reposicion=reposicion,
+                cod_fraccionable=f"{codigo}F" if articulo["fraccionable"] else None,
             )
             creados_e += 1
+            if articulo["fraccionable"]:
+                creados_f += 1
+            if articulo["expirable"] and stock:
+                quitado = self._cargar_lotes(paquete, stock, quitar_el_ultimo=not falta_uno)
+                falta_uno = falta_uno or quitado
 
-            # ---- Fraccionado derivado ----
-            #
-            # Ya no se construye a mano: lo crea el propio modelo a partir del
-            # paquete. El nombre se compone de él, los atributos se copian de él
-            # y el stock arranca en cero, porque no hay unidades sueltas hasta
-            # que alguien abra un paquete (CU-10).
-            #
-            # Tampoco tiene umbral mínimo propio: sus unidades se reponen
-            # fraccionando y no pidiéndolas al proveedor.
-            if not fraccionable:
-                continue
+        return creados_e, creados_f
 
-            codigo_f = f"{codigo}-F"
+    def _cargar_lotes(self, paquete, stock, quitar_el_ultimo):
+        """
+        Carga el stock del expirable en hasta tres lotes, fechados desde dentro de
+        diez días, cada uno treinta días después del anterior. Con
+        quitar_el_ultimo se borra el último lote (si hay más de uno), como si
+        esas unidades hubieran entrado después: quedan por cargar, para revisar
+        el aviso de las pantallas. Devuelve si se borró.
+        """
+        hoy = timezone.localdate()
+        partes = [parte for parte in (stock // 3, stock // 3, stock - 2 * (stock // 3)) if parte]
+        paquete.cargar_lotes(
+            [
+                (Decimal(parte), hoy + timedelta(days=10 + 30 * numero))
+                for numero, parte in enumerate(partes)
+            ]
+        )
+        if quitar_el_ultimo and len(partes) > 1:
+            paquete.lotes.order_by("-fecha_expiracion").first().delete()
+            return True
+        return False
 
-            if ProductoFraccionado.objects.filter(codigo=codigo_f).exists():
-                continue
-
-            ProductoFraccionado.crear_desde_paquete(empaquetado, codigo_f)
-            creados_f += 1
-
-        # ---- Resumen ----
+    def _mostrar_resumen(self, creados_e, creados_f):
         self.stdout.write(
             self.style.SUCCESS(f"Se crearon {creados_e} empaquetados y {creados_f} fraccionados.")
         )
@@ -282,15 +268,16 @@ class Command(BaseCommand):
             f"Total en inventario: "
             f"{ProductoEmpaquetado.objects.count()} empaquetados, "
             f"{ProductoFraccionado.objects.count()} fraccionados, "
-            f"{CategoriaProducto.objects.count()} categorías."
+            f"{Categoria.objects.count()} categorías, "
+            f"{Marca.objects.count()} marcas, "
+            f"{Modelo.objects.count()} modelos, "
+            f"{Tamano.objects.count()} tamaños."
         )
 
         # Conteo por estado, útil para confirmar que la carga cubrió los tres
-        # casos y que el cálculo automático funcionó.
-        self.stdout.write("Estados de stock:")
-        for valor, etiqueta in ProductoEmpaquetado.Estado.choices:
-            conteo = (
-                ProductoEmpaquetado.objects.filter(estado=valor).count()
-                + ProductoFraccionado.objects.filter(estado=valor).count()
-            )
+        # casos y que el cálculo automático funcionó. Solo se cuenta sobre los
+        # empaquetados: el fraccionado no tiene umbral mínimo.
+        self.stdout.write("Estados de stock (empaquetados):")
+        for valor, etiqueta in Producto.EstadoStock.choices:
+            conteo = ProductoEmpaquetado.objects.filter(estado_stock=valor).count()
             self.stdout.write(f"  {etiqueta}: {conteo}")

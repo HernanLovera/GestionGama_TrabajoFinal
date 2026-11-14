@@ -10,8 +10,10 @@ For the full list of settings and their values, see
 https://docs.djangoproject.com/en/6.1/ref/settings/
 """
 
+import os
 from pathlib import Path
 
+from celery.schedules import crontab  # noqa: E402
 from decouple import config
 
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
@@ -40,10 +42,15 @@ INSTALLED_APPS = [
     "django.contrib.messages",
     "django.contrib.staticfiles",
     "django_htmx",
+    "django_celery_beat",
     "apps.usuarios",
+    "apps.roles",
     "apps.inventario",
     "apps.ventas",
+    "apps.clientes",
     "apps.descuentos",
+    "apps.pedidos",
+    "apps.proveedores",
 ]
 
 AUTH_USER_MODEL = "usuarios.Usuario"
@@ -57,6 +64,9 @@ MIDDLEWARE = [
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
     "django_htmx.middleware.HtmxMiddleware",
+    # Después de HtmxMiddleware, que marca los pedidos de HTMX (request.htmx).
+    "apps.comun.middleware.SesionVencidaHtmxMiddleware",
+    "apps.comun.middleware.SinCacheMiddleware",
 ]
 
 ROOT_URLCONF = "config.urls"
@@ -151,3 +161,154 @@ LOGIN_URL = "usuarios:login"
 # Por ahora apunta al propio login porque la pantalla principal no existe;
 # se actualiza en el Paso 3.
 LOGIN_REDIRECT_URL = "inventario:inventario"
+
+# La sesión vence después de dos horas sin actividad: como se guarda en cada
+# pedido, cada pedido renueva el plazo. Cerrar el navegador no la cierra.
+SESSION_COOKIE_AGE = 2 * 60 * 60
+SESSION_SAVE_EVERY_REQUEST = True
+
+# ============================================================================
+# CELERY
+# ============================================================================
+#
+# Redis actúa como intermediario entre Django y el worker: Django deposita las
+# tareas ahí y el worker las retira para ejecutarlas.
+#
+# La URL sale de una variable de entorno para que producción pueda apuntar a
+# otro servidor sin tocar el código. El valor por defecto corresponde a un Redis
+# local en su puerto habitual.
+CELERY_BROKER_URL = os.environ.get("REDIS_URL", "redis://localhost:6379/0")
+
+# Los resultados se guardan en la misma instancia de Redis pero en otra base de
+# datos —el /1 del final—, para que no se mezclen con la cola de tareas
+# pendientes y sea posible vaciar una sin afectar la otra.
+CELERY_RESULT_BACKEND = os.environ.get("REDIS_URL_RESULTADOS", "redis://localhost:6379/1")
+
+# Formato de serialización. JSON en lugar del pickle que Celery usaba por
+# defecto en versiones antiguas: pickle puede ejecutar código arbitrario al
+# deserializar, lo que convierte a cualquiera con acceso a Redis en alguien con
+# acceso al servidor.
+CELERY_ACCEPT_CONTENT = ["json"]
+CELERY_TASK_SERIALIZER = "json"
+CELERY_RESULT_SERIALIZER = "json"
+
+# Zona horaria de las tareas programadas. Debe coincidir con la de Django o las
+# tareas diarias correrían a una hora distinta de la esperada.
+CELERY_TIMEZONE = TIME_ZONE
+CELERY_ENABLE_UTC = True
+
+# Tiempo que se conservan los resultados antes de descartarse. Un día alcanza
+# para consultar cómo terminó una tarea reciente sin que Redis acumule
+# resultados viejos indefinidamente.
+CELERY_RESULT_EXPIRES = 60 * 60 * 24
+
+# Límite de duración de una tarea. Si algo se cuelga —una consulta que no
+# termina, una conexión que no responde— el worker la corta en lugar de quedar
+# ocupado para siempre.
+#
+# El límite blando llega primero y permite que la tarea capture la excepción y
+# haga limpieza; el duro la termina sin contemplaciones.
+CELERY_TASK_SOFT_TIME_LIMIT = 60 * 10
+CELERY_TASK_TIME_LIMIT = 60 * 15
+
+# Confirmación tardía: el worker avisa que terminó la tarea recién cuando
+# efectivamente terminó, y no al recibirla.
+#
+# Importa para el recálculo de precios (CU-09): si el worker se cae a mitad del
+# proceso, la tarea vuelve a la cola y otro la retoma, en lugar de darse por
+# hecha sin haberse completado.
+CELERY_TASK_ACKS_LATE = True
+
+# Cuántas tareas retira el worker por vez. Con el valor por defecto toma varias
+# de golpe, lo que conviene para tareas cortas y perjudica a las largas: una
+# tarea rápida quedaría esperando detrás de un recálculo de diez minutos.
+CELERY_WORKER_PREFETCH_MULTIPLIER = 1
+
+
+# ============================================================================
+# TAREAS PROGRAMADAS
+# ============================================================================
+#
+# celery beat es el proceso que dispara estas tareas en el momento indicado.
+# Debe estar corriendo además del worker: beat las programa, el worker las
+# ejecuta.
+
+
+CELERY_BEAT_SCHEDULE = {
+    "revisar-descuentos": {
+        "task": "apps.descuentos.tasks.revisar_descuentos",
+        # A las 00:00 (hora de Buenos Aires, CELERY_TIMEZONE), cuando cambia el
+        # día: un lote vence al terminar el día de su fecha, y los descuentos por
+        # plazo empiezan o terminan con el día.
+        "schedule": crontab(hour=0, minute=0),
+    },
+    "revisar-lotes": {
+        "task": "apps.inventario.tasks.revisar_lotes",
+        # A las 00:05, después de la de descuentos: quita los lotes vencidos y
+        # descuenta su stock. Si corriera antes, el descuento cambiaría de estado
+        # al quitar el lote y la tarea de descuentos no anunciaría su fin.
+        "schedule": crontab(hour=0, minute=5),
+    },
+    "vencer-ordenes-de-pago": {
+        "task": "apps.ventas.tasks.vencer_ordenes_de_pago",
+        # Cada minuto: devuelve a tiempo el stock de los cobros de Mercado Pago
+        # que vencieron, aunque nadie esté usando el sistema.
+        "schedule": crontab(minute="*"),
+    },
+    "avisar-sesiones-vencidas": {
+        "task": "apps.usuarios.tasks.avisar_sesiones_vencidas",
+        # Cada 5 minutos: avisa al gerente de las sesiones que vencieron por
+        # inactividad y las borra.
+        "schedule": crontab(minute="*/5"),
+    },
+    "vencer-registros": {
+        "task": "apps.usuarios.tasks.vencer_registros",
+        # Cada 5 minutos: vence los registros que pasaron una hora sin que el
+        # solicitante confirmara su correo.
+        "schedule": crontab(minute="*/5"),
+    },
+}
+
+# ============================================================================
+# MERCADO PAGO
+# ============================================================================
+
+# La pasarela simulada muestra los botones para simular el resultado del pago.
+# Con el Mercado Pago real se desactiva.
+PASARELA_SIMULADA = config("PASARELA_SIMULADA", default=True, cast=bool)
+
+# Clave secreta con la que la pasarela firma sus avisos al webhook. No es el
+# access token (con el que el sistema llama a Mercado Pago). Sin ella, ningún
+# aviso se acepta.
+MERCADOPAGO_WEBHOOK_SECRET = config("MERCADOPAGO_WEBHOOK_SECRET", default="")
+
+# Tiempo que se espera la confirmación del pago antes de vencer la orden.
+MERCADOPAGO_PLAZO_MINUTOS = 5
+
+# Envío de correos por SMTP. Los datos del servidor están en el .env; los
+# valores por defecto permiten correr el proyecto y las pruebas sin ellos.
+EMAIL_BACKEND = "django.core.mail.backends.smtp.EmailBackend"
+EMAIL_HOST = config("EMAIL_HOST", default="localhost")
+EMAIL_PORT = config("EMAIL_PORT", default=25, cast=int)
+EMAIL_HOST_USER = config("EMAIL_HOST_USER", default="")
+EMAIL_HOST_PASSWORD = config("EMAIL_HOST_PASSWORD", default="")
+EMAIL_USE_TLS = config("EMAIL_USE_TLS", default=False, cast=bool)
+EMAIL_USE_SSL = config("EMAIL_USE_SSL", default=False, cast=bool)
+DEFAULT_FROM_EMAIL = config("DEFAULT_FROM_EMAIL", default="webmaster@localhost")
+# Tiempo máximo de espera del servidor: si no responde, el envío falla.
+EMAIL_TIMEOUT = 10
+# Dirección completa por la que se accede al sistema. Se usa para los enlaces
+# que van en los correos a los clientes, que se envían sin una pantalla abierta.
+URL_DEL_SISTEMA = config("URL_DEL_SISTEMA", default="http://localhost:8000")
+
+# El sistema en Google, para el ingreso con Google: el identificador y el
+# secreto del cliente creado en Google Cloud Console. Están en el .env.
+GOOGLE_CLIENT_ID = config("GOOGLE_CLIENT_ID", default="")
+GOOGLE_CLIENT_SECRET = config("GOOGLE_CLIENT_SECRET", default="")
+
+CACHES = {
+    "default": {
+        "BACKEND": "django.core.cache.backends.redis.RedisCache",
+        "LOCATION": os.environ.get("REDIS_URL_CACHE", "redis://localhost:6379/2"),
+    }
+}

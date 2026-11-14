@@ -1,0 +1,31 @@
+{% comment %}
+  PRODUCTOS DE UNA VENTA - Gestion Gama
+  ----------------------------------------------------------------------------
+  Los datos de la venta y la lista de productos que la componen, en dos
+  columnas que se leen juntas: a la izquierda quien, cuando y como se
+  pago; a la derecha que se llevo.
+
+  Las dos columnas estan en _detalle_venta.html, que comparte con la ventana
+  de la anulacion.
+{% endcomment %}
+
+<div class="modal-fondo">
+    <div class="modal-caja modal-caja-venta" role="dialog" aria-modal="true"
+         aria-labelledby="titulo-detalle-venta">
+
+        <button type="button" class="modal-cerrar modal-cerrar-flotante"
+                onclick="cerrarModal()" aria-label="Cerrar">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                 stroke-width="2" aria-hidden="true">
+                <line x1="18" y1="6" x2="6" y2="18"></line>
+                <line x1="6" y1="6" x2="18" y2="18"></line>
+            </svg>
+        </button>
+
+        <div class="venta-columnas">
+
+            {% include "ventas/partials/_detalle_venta.html" %}
+
+        </div>
+    </div>
+</div>

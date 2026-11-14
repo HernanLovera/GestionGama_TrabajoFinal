@@ -1,10 +1,17 @@
 {% comment %}
-  MODAL DE UMBRAL MINIMO - Gestion Gama (RF-03)
+  MODAL DE UMBRAL MINIMO - Gestion Gama
   ----------------------------------------------------------------------------
-  Primer paso del flujo de modificacion del umbral minimo. Al aceptar, el
-  formulario pide la confirmacion en lugar de guardar directamente: cambiar el
-  umbral puede hacer que un producto pase a estado critico y dispare el proceso
-  de reposicion automatica, asi que conviene un paso deliberado de por medio.
+  Modificacion del umbral minimo de un producto empaquetado (el fraccionado no
+  tiene umbral). Tiene tres estados:
+
+    - aviso: el usuario no tiene el permiso de modificar productos o el
+      producto no existe; solo se muestra el aviso.
+    - preguntar_reposicion: el umbral ya se guardo y el stock quedo por debajo
+      de el; trae el texto de la pregunta, si desea iniciar la reposicion. "Si"
+      le avisa a proveedores y recarga la pantalla; "No" solo la recarga. En
+      los dos casos, al recargar aparece el mensaje de exito.
+    - formulario: el umbral vigente, para cambiarlo. "Aceptar" valida y pide
+      la confirmacion antes de guardar.
 {% endcomment %}
 <div class="modal-fondo">
     <div class="modal-caja modal-caja-angosta" role="dialog" aria-modal="true"
@@ -12,11 +19,35 @@
 
         <div class="modal-contenido">
 
+            {% if aviso %}
+            <div class="modal-error" role="alert">
+                <p>{{ aviso }}</p>
+            </div>
+            <div class="modal-acciones">
+                <button type="button" class="btn btn-secundario"
+                        onclick="cerrarModal()">Cerrar</button>
+            </div>
+
+            {% elif preguntar_reposicion %}
+            <p class="modal-advertencia" id="titulo-umbral">{{ preguntar_reposicion }}</p>
+            <form hx-post="{% url 'inventario:iniciar_reposicion_desde_umbral' producto.pk %}"
+                  hx-target="#modal-contenedor"
+                  hx-swap="innerHTML">
+                {% csrf_token %}
+                <div class="modal-acciones">
+                    <button type="submit" class="btn btn-primario">Si</button>
+                    {# "No": solo recarga la pantalla, que muestra el mensaje de exito #}
+                    <button type="button" class="btn btn-secundario"
+                            onclick="window.location.reload()">No</button>
+                </div>
+            </form>
+
+            {% else %}
             <h2 class="modal-titulo sr-only" id="titulo-umbral">
                 Modificar umbral minimo de {{ producto.nombre }}
             </h2>
 
-            <form hx-post="{% url 'inventario:confirmar_umbral' tipo producto.pk %}"
+            <form hx-post="{% url 'inventario:confirmar_umbral' producto.pk %}"
                   hx-target="#modal-contenedor"
                   hx-swap="innerHTML"
                   data-sin-carga>
@@ -34,11 +65,7 @@
 
                 <div class="modal-campo modal-campo-ancho">
                     <label for="id_umbral_minimo">Umbral minimo:</label>
-                    {% comment %}
-                      step depende del tipo: el empaquetado se cuenta en
-                      paquetes cerrados y no admite fracciones, mientras que el
-                      fraccionado puede venderse por peso y quedar en 5,5 kg.
-                    {% endcomment %}
+                    {# Entero: el empaquetado se cuenta en paquetes cerrados #}
                     <input type="number" name="umbral_minimo" id="id_umbral_minimo"
                            value="{{ form.umbral_minimo.value|default_if_none:'' }}"
                            min="0" step="1"
@@ -51,6 +78,7 @@
                             onclick="cerrarModal()">Cancelar</button>
                 </div>
             </form>
+            {% endif %}
 
         </div>
     </div>

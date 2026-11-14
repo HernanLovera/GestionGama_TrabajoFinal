@@ -1,0 +1,149 @@
+{% comment %}
+  LISTA DE RESERVAS - Gestion Gama
+  ----------------------------------------------------------------------------
+  Fragmento con la tabla y su paginacion, como la lista de ventas: HTMX lo
+  reemplaza al filtrar. El id "tabla-reservas" es el destino de los
+  intercambios y esta en el elemento raiz (hx-swap="outerHTML").
+
+  Cada reserva ocupa una sola fila: no se despliega.
+
+  ACCIONES
+  Las reservas pendientes tienen los botones "Confirmar" y "Cancelar reserva",
+  que abren la ventana de la confirmacion y la de la cancelacion; las demas, una
+  raya. Los dos aparecen solo con el permiso de gestionar las reservas: sin el,
+  tambien las pendientes muestran la raya.
+{% endcomment %}
+{% load permisos %}
+
+{% with puede_gestionar=user|tiene_permiso:"ventas.gestionar_reservas" %}
+
+<div class="panel" id="tabla-reservas">
+    <div class="tabla-envoltorio">
+        <table class="tabla">
+            <thead>
+                <tr>
+                    <th>Código</th>
+                    <th>Fecha y hora</th>
+                    <th>Cliente</th>
+                    <th class="num">Total</th>
+                    <th>Estado</th>
+                    <th class="centro">Productos</th>
+                    <th class="acciones">Acciones</th>
+                </tr>
+            </thead>
+            <tbody>
+
+                {% for reserva in reservas %}
+                <tr>
+                    <td class="col-codigo-reserva">{{ reserva.cod_reserva }}</td>
+                    <td>{{ reserva.fecha_hora|date:"d/m/Y H:i" }}</td>
+                    <td>{{ reserva.cliente.nombre_cliente }} {{ reserva.cliente.apellido_cliente }}</td>
+                    <td class="num">$ {{ reserva.precio_total|floatformat:"2g" }}</td>
+                    <td>
+                        {% if reserva.estado == "Pendiente" %}
+                            <span class="tag tag-pendiente">Pendiente</span>
+                        {% elif reserva.estado == "Confirmada" %}
+                            <span class="tag tag-exitosa">Confirmada</span>
+                        {% else %}
+                            <span class="tag tag-anulada">Anulada</span>
+                        {% endif %}
+                    </td>
+                    <td class="centro">
+                        <button type="button" class="btn-lista-productos"
+                                aria-label="Ver los productos de la reserva {{ reserva.cod_reserva }}"
+                                hx-get="{% url 'ventas:productos_reserva' reserva.pk %}"
+                                hx-target="#modal-contenedor" hx-swap="innerHTML"
+                                hx-push-url="false" data-sin-carga>
+                            <span>Ver productos ({{ reserva.cantidad_items }})</span>
+                        </button>
+                    </td>
+                    <td class="acciones">
+                        {% if reserva.estado == "Pendiente" and puede_gestionar %}
+                        <div class="acciones-reserva">
+                            <button type="button" class="btn btn-primario btn-chico"
+                                    hx-get="{% url 'ventas:confirmar_reserva' reserva.pk %}"
+                                    hx-target="#modal-contenedor" hx-swap="innerHTML"
+                                    hx-push-url="false" data-sin-carga>Confirmar</button>
+                            <button type="button" class="btn btn-secundario btn-chico"
+                                    hx-get="{% url 'ventas:cancelar_reserva' reserva.pk %}"
+                                    hx-target="#modal-contenedor" hx-swap="innerHTML"
+                                    hx-push-url="false" data-sin-carga>Cancelar reserva</button>
+                        </div>
+                        {% else %}
+                        <span class="vacio">&mdash;</span>
+                        {% endif %}
+                    </td>
+                </tr>
+
+                {% empty %}
+                {# Ninguna reserva coincide con los filtros aplicados #}
+                <tr>
+                    <td colspan="7">
+                        <div class="estado-vacio">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                                 stroke-width="1.5" aria-hidden="true">
+                                <circle cx="11" cy="11" r="8"></circle>
+                                <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+                            </svg>
+                            <p>No se encontraron reservas.</p>
+                            <p class="sugerencia">Pruebe ajustando o limpiando los filtros aplicados.</p>
+                        </div>
+                    </td>
+                </tr>
+                {% endfor %}
+
+            </tbody>
+        </table>
+    </div>
+
+    {% comment %}
+      Pie con resumen y paginacion, como el de la lista de ventas: los enlaces
+      arrastran los filtros activos (y la pestania).
+    {% endcomment %}
+    {% if pagina.paginator.count %}
+    <div class="tabla-pie">
+        <span class="info">
+            Mostrando {{ pagina.start_index }} a {{ pagina.end_index }}
+            de {{ pagina.paginator.count }} reserva{% if pagina.paginator.count != 1 %}s{% endif %}
+        </span>
+
+        {% if pagina.paginator.num_pages > 1 %}
+        <div class="paginacion">
+            {% if pagina.has_previous %}
+                <a class="pagina" aria-label="Página anterior"
+                   href="?page={{ pagina.previous_page_number }}{% if querystring %}&amp;{{ querystring }}{% endif %}"
+                   hx-get="?page={{ pagina.previous_page_number }}{% if querystring %}&amp;{{ querystring }}{% endif %}"
+                   hx-target="#tabla-reservas" hx-swap="outerHTML"
+                   hx-push-url="true" data-sin-carga>&lsaquo;</a>
+            {% else %}
+                <button type="button" class="pagina" disabled aria-label="Página anterior">&lsaquo;</button>
+            {% endif %}
+
+            {% for numero in rango_paginas %}
+                {% if numero == elipsis %}
+                    <button type="button" class="pagina" disabled>{{ numero }}</button>
+                {% else %}
+                    <a class="pagina {% if numero == pagina.number %}activa{% endif %}"
+                       {% if numero == pagina.number %}aria-current="page"{% endif %}
+                       href="?page={{ numero }}{% if querystring %}&amp;{{ querystring }}{% endif %}"
+                       hx-get="?page={{ numero }}{% if querystring %}&amp;{{ querystring }}{% endif %}"
+                       hx-target="#tabla-reservas" hx-swap="outerHTML"
+                       hx-push-url="true" data-sin-carga>{{ numero }}</a>
+                {% endif %}
+            {% endfor %}
+
+            {% if pagina.has_next %}
+                <a class="pagina" aria-label="Página siguiente"
+                   href="?page={{ pagina.next_page_number }}{% if querystring %}&amp;{{ querystring }}{% endif %}"
+                   hx-get="?page={{ pagina.next_page_number }}{% if querystring %}&amp;{{ querystring }}{% endif %}"
+                   hx-target="#tabla-reservas" hx-swap="outerHTML"
+                   hx-push-url="true" data-sin-carga>&rsaquo;</a>
+            {% else %}
+                <button type="button" class="pagina" disabled aria-label="Página siguiente">&rsaquo;</button>
+            {% endif %}
+        </div>
+        {% endif %}
+    </div>
+    {% endif %}
+</div>
+{% endwith %}

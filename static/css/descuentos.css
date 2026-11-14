@@ -1,44 +1,4 @@
 /* ---------------------------------------------------------------------------
-   PESTAÑAS
-
-   Cada pestaña es un estado distinto de la pantalla, con su propia URL. Son
-   enlaces reales y no botones para que el usuario pueda guardarlas o
-   compartirlas, y para que el botón de atrás del navegador funcione.
-   --------------------------------------------------------------------------- */
-.pestanas {
-    display: flex;
-    border-bottom: 1px solid var(--card-border);
-    margin-bottom: 1rem;
-}
-
-.pestana {
-    flex: 1;
-    text-align: center;
-    padding: 12px 10px;
-    font-size: 0.62rem;
-    font-weight: 500;
-    letter-spacing: 1.2px;
-    text-transform: uppercase;
-    color: var(--texto-secundario);
-    text-decoration: none;
-    /* El borde transparente reserva el espacio de la línea de acento: sin él,
-       el texto se desplazaría dos píxeles al activarse la pestaña. */
-    border-bottom: 2px solid transparent;
-    transition: all 0.2s ease;
-    cursor: pointer;
-}
-
-.pestana:hover {
-    color: var(--input-texto);
-}
-
-.pestana.activa {
-    color: var(--acento);
-    border-bottom-color: var(--acento);
-    background: var(--card-bg);
-}
-
-/* ---------------------------------------------------------------------------
    FILTROS
 
    Más simples que los de inventario: solo estado y búsqueda, así que se apilan
@@ -117,39 +77,6 @@
     color: var(--texto-secundario);
     border-color: var(--input-border-hover);
     background: rgba(0, 0, 0, 0.15);
-}
-
-/* ---------------------------------------------------------------------------
-   BOTONES DE TABLA
-
-   Botones de texto para acciones que no entran en un icono: "Ver lotes" o
-   "Desactivar" no tienen un símbolo evidente, y uno inventado obligaría al
-   usuario a pasar el mouse para descubrir qué hace.
-   --------------------------------------------------------------------------- */
-.btn-tabla {
-    padding: 4px 10px;
-    background: transparent;
-    border: 1px solid var(--input-border);
-    color: var(--texto-secundario);
-    font-family: inherit;
-    font-size: 0.55rem;
-    letter-spacing: 0.8px;
-    text-transform: uppercase;
-    cursor: pointer;
-    transition: all 0.2s ease;
-    white-space: nowrap;
-}
-
-.btn-tabla:hover:not(:disabled) {
-    border-color: var(--acento);
-    color: var(--acento);
-}
-
-/* Un descuento ya activo no puede volver a activarse. Se muestra atenuado en
-   lugar de ocultarlo, para que la columna no cambie de alto entre filas. */
-.btn-tabla:disabled {
-    opacity: 0.25;
-    cursor: not-allowed;
 }
 
 .btn-activar {
@@ -277,6 +204,7 @@
     .pulso::after {
         animation: none;
     }
+
 }
 
 /* ---------------------------------------------------------------------------
@@ -329,10 +257,18 @@
     font-variant-numeric: tabular-nums;
 }
 
-/* Con tres pestañas los títulos se aprietan: se reduce el espaciado entre
-   letras antes que el tamaño de fuente, que afectaría más la legibilidad. */
-.pestanas .pestana {
-    letter-spacing: 0.9px;
-    padding-left: 6px;
-    padding-right: 6px;
+/* Consulta de un descuento por plazo: un producto dado de baja sigue en la
+   lista, con la fila entera tachada y atenuada (ya no recibe el descuento). */
+.tabla-productos-desc tr.tachado td {
+    text-decoration: line-through;
+    opacity: 0.6;
 }
+
+/* La aclaración "(dado de baja)" no se tacha, para que se lea: el tachado de
+   la celda no alcanza a un elemento inline-block. */
+.tabla-productos-desc .aclaracion {
+    display: inline-block;
+    font-size: 0.85em;
+    margin-left: 0.25em;
+}
+

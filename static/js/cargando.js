@@ -140,10 +140,4 @@
     // caché con la pantalla de carga todavía visible, dejándola trabada.
     // ------------------------------------------------------------------
     window.addEventListener("pageshow", ocultar);
-
-    // Si el usuario cancela la navegación (por ejemplo, con Escape), la página
-    // nunca cambia y la pantalla quedaría visible. Este atajo la cierra.
-    document.addEventListener("keydown", function (evento) {
-        if (evento.key === "Escape") ocultar();
-    });
 })();

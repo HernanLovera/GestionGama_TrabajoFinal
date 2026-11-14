@@ -1,0 +1,57 @@
+{% comment %}
+  GRILLA DE FILTROS POR ATRIBUTO - Gestion Gama
+  ----------------------------------------------------------------------------
+  Grilla 2x2 con los filtros de marca, modelo, estado de stock y tamano. Solo
+  se ofrecen las clasificaciones activas; cada opcion envia su id (el estado de
+  stock, su valor). La opcion vacia ("Todas"/"Todos") no restringe.
+
+  Vive en un fragmento propio porque, al filtrar sin recargar, el servidor la
+  devuelve actualizada junto con la tabla: asi una marca, modelo o tamano dado
+  de alta o de baja aparece (o desaparece) sin recargar la pagina. En esa
+  respuesta llega con hx-swap-oob, que le indica a HTMX que reemplace este
+  bloque (por su id) ademas de la tabla.
+{% endcomment %}
+
+<div class="filtros-derecha" id="filtro-atributos"{% if oob %} hx-swap-oob="true"{% endif %}>
+
+    <div class="campo-filtro">
+        <label for="f-marca">Marca</label>
+        <select id="f-marca" name="marca">
+            <option value="">Todas</option>
+            {% for m in marcas %}
+                <option value="{{ m.pk }}" {% if filtros.marca == m.pk|stringformat:"s" %}selected{% endif %}>{{ m.nombre }}</option>
+            {% endfor %}
+        </select>
+    </div>
+
+    <div class="campo-filtro">
+        <label for="f-modelo">Modelo</label>
+        <select id="f-modelo" name="modelo">
+            <option value="">Todos</option>
+            {% for mo in modelos %}
+                <option value="{{ mo.pk }}" {% if filtros.modelo == mo.pk|stringformat:"s" %}selected{% endif %}>{{ mo.nombre }}</option>
+            {% endfor %}
+        </select>
+    </div>
+
+    <div class="campo-filtro">
+        <label for="f-estado">Estado de stock</label>
+        <select id="f-estado" name="estado">
+            <option value="">Todos</option>
+            {% for valor, etiqueta in estados %}
+                <option value="{{ valor }}" {% if filtros.estado == valor %}selected{% endif %}>{{ etiqueta }}</option>
+            {% endfor %}
+        </select>
+    </div>
+
+    <div class="campo-filtro">
+        <label for="f-tamano">Tamano</label>
+        <select id="f-tamano" name="tamano">
+            <option value="">Todos</option>
+            {% for t in tamanos %}
+                <option value="{{ t.pk }}" {% if filtros.tamano == t.pk|stringformat:"s" %}selected{% endif %}>{{ t.nombre }}</option>
+            {% endfor %}
+        </select>
+    </div>
+
+</div>

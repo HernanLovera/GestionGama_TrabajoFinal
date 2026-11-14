@@ -1,0 +1,57 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% comment %}
+  Pantalla de la vinculacion con Google - Gestion Gama
+
+  Se llega despues de volver de Google para vincular la cuenta. Pregunta si se
+  quiere vincular, mostrando el correo de la cuenta de Google elegida.
+  Aceptar y Cancelar son formularios comunes (no de HTMX): los dos llevan a la
+  primera pantalla del usuario, que muestra el mensaje.
+{% endcomment %}
+
+{% block title %}Vincular cuenta de Google — Gestión Gama{% endblock %}
+
+{% block extra_css %}
+    <link rel="stylesheet" href="{% static 'css/login.css' %}">
+    <link rel="stylesheet" href="{% static 'css/registro.css' %}">
+{% endblock %}
+
+{% block content %}
+<div class="login-pantalla">
+
+    <button type="button" class="toggle-tema" onclick="alternarTema()">
+        Cambiar tema
+    </button>
+
+    <div class="login-card registro-card">
+        <div class="login-contenido">
+
+            <div class="login-encabezado registro-encabezado">
+                <svg class="icono-titulo" viewBox="0 0 24 24" fill="none"
+                     stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+                    <path d="M3 7v10a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-6l-2-2H5a2 2 0 00-2 2z"></path>
+                </svg>
+                <p class="titulo">Gama</p>
+                <p class="registro-subtitulo">Vincular cuenta de Google</p>
+            </div>
+
+            <p class="vincular-pregunta">
+                ¿Está seguro de que quiere vincular la cuenta de Google {{ correo }} a su cuenta?
+            </p>
+
+            <div class="registro-acciones">
+                <form method="post" action="{% url 'usuarios:aplicar_vincular_google' %}">
+                    {% csrf_token %}
+                    <button class="login-btn registro-btn" type="submit">Aceptar</button>
+                </form>
+                <form method="post" action="{% url 'usuarios:cancelar_vincular_google' %}">
+                    {% csrf_token %}
+                    <button class="registro-cancelar" type="submit">Cancelar</button>
+                </form>
+            </div>
+
+        </div>
+    </div>
+</div>
+{% endblock %}

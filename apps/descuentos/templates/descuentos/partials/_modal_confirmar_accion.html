@@ -4,11 +4,13 @@
   Un solo template atiende las confirmaciones del modulo. Lo que cambia entre
   ellas viaja en el contexto:
 
-    mensaje      pregunta principal
-    detalle      aclaracion adicional, opcional
-    url_aplicar  a donde enviar la confirmacion
-    url_volver   a donde regresar al cancelar, opcional
-    datos        pares clave-valor a reenviar como campos ocultos
+    mensaje            pregunta principal
+    stock              stock restante, en las bajas de producto
+    detalle            aclaracion adicional, opcional
+    aviso_descuentos   descuentos afectados por la baja, opcional
+    url_aplicar        a donde enviar la confirmacion
+    url_volver         a donde regresar al cancelar, opcional
+    datos              pares clave-valor a reenviar como campos ocultos
 
   Cuando no hay url_volver, cancelar simplemente cierra el modal: es el caso de
   la baja, donde no hay ningun formulario previo al que regresar.

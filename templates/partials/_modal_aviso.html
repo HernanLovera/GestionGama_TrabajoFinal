@@ -1,0 +1,20 @@
+{% comment %}
+  MODAL DE AVISO - Gestion Gama
+  ----------------------------------------------------------------------------
+  Informa por que no se puede seguir con una operacion (por ejemplo, la baja
+  de un producto: falta el permiso, el producto no existe o algo pendiente lo
+  impide) y solo ofrece cerrarlo.
+{% endcomment %}
+<div class="modal-fondo">
+    <div class="modal-caja modal-caja-angosta" role="alertdialog" aria-modal="true">
+        <div class="modal-contenido">
+            <div class="modal-error" role="alert">
+                <p>{{ aviso }}</p>
+            </div>
+            <div class="modal-acciones">
+                <button type="button" class="btn btn-secundario"
+                        onclick="cerrarModal()">Cerrar</button>
+            </div>
+        </div>
+    </div>
+</div>

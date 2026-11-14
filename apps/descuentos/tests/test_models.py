@@ -1,615 +1,774 @@
 """
-Tests de los modelos del módulo de Descuentos — Gestión Gama.
+Pruebas del modelo del módulo de Descuentos — Gestión Gama.
 
-Verifican las reglas de negocio que viven en los modelos: el cálculo de precios
-rebajados, la vigencia de los plazos, el estado derivado de los descuentos por
-expiración y el consumo de lotes al vender.
+Pruebas unitarias del modelo: cada una ejercita una operación de los DSD sobre la
+base de prueba y verifica lo que queda registrado o el error que se informa, en
+el dato que corresponde.
+
+Fuentes: CU-87 a CU-93, CU-96 a CU-99 y CU-119; los contratos CO-97, CO-99,
+CO-101, CO-102, CO-104 a CO-106, CO-108, CO-111, CO-112 y CO-135; sus DSD;
+RNF-04, RNF-05 y RNF-07; el modelo relacional (Descuento, DescPorPlazo,
+DescPorExpiracion, Producto_DescPlazo, Lote) y las decisiones del autor D-147 a
+D-168, D-269, D-340 (la carga de lotes con ventas simultáneas, con dos
+conexiones a la base) y D-410 a D-412 (la carga de lotes por fecha).
+
+Las operaciones que dependen del día reciben la fecha como dato (HOY, en
+conftest). Los errores se verifican por el dato en el que se informan, no por su
+texto (D-83).
 """
 
-from datetime import date, timedelta
+import re
+from datetime import date, datetime, timedelta
 from decimal import Decimal
+from unittest.mock import patch
 
 import pytest
-from django.core.exceptions import ValidationError
-from django.db import IntegrityError
+from django.core.exceptions import NON_FIELD_ERRORS, ValidationError
+from django.db import IntegrityError, transaction
+from django.utils import timezone
+from freezegun import freeze_time
 
-from apps.descuentos.models import (
-    DescuentoExpiracion,
-    DescuentoNormal,
-    DescuentoPlazo,
-    Lote,
-)
+from apps.descuentos.models import DescPorExpiracion, DescPorPlazo, Descuento
+from apps.inventario.models import Producto, ProductoEmpaquetado
 
-pytestmark = pytest.mark.django_db
+from .conftest import HOY
 
-
-# ############################################################################
-# DESCUENTO NORMAL (RF-07)
-# ############################################################################
+NOTIFICAR_PROMOCION = "apps.clientes.servicios.notificar_promocion"
 
 
-class TestDescuentoNormal:
-    def test_precio_rebajado_aplica_el_porcentaje(self, descuento_normal):
-        """
-        El precio final es el de venta menos el porcentaje.
+def campos_con_error(funcion, *args, **kwargs):
+    """Ejecuta la operación, que debe rechazarse, y devuelve los datos con error."""
+    with pytest.raises(ValidationError) as error:
+        funcion(*args, **kwargs)
+    return set(error.value.message_dict)
 
-        2240 con 25% de descuento da 1680: un número exacto que no depende del
-        redondeo, para que el test falle solo si el cálculo está mal.
-        """
-        assert descuento_normal.precio_venta == Decimal("2240.00")
-        assert descuento_normal.precio_rebajado == Decimal("1680.00")
 
-    def test_el_precio_rebajado_sigue_al_del_producto(self, descuento_normal, producto):
-        """
-        No se guarda en una columna: se deriva del producto cada vez.
-
-        Es lo que impide que el descuento quede mostrando una oferta vieja
-        cuando cambia el precio de venta, algo que ocurre en cada modificación
-        de la fórmula de cálculo (RF-06).
-        """
-        producto.precio_compra = Decimal("2000.00")
-        producto.save()
-
-        descuento_normal.refresh_from_db()
-
-        assert descuento_normal.precio_venta == Decimal("4480.00")
-        assert descuento_normal.precio_rebajado == Decimal("3360.00")
-
-    def test_el_ahorro_es_la_diferencia(self, descuento_normal):
-        assert descuento_normal.ahorro == Decimal("560.00")
-
-    def test_producto_unifica_las_dos_relaciones(self, descuento_normal, producto, fraccionado):
-        """
-        La propiedad devuelve el producto sea del tipo que sea.
-
-        Sin ella, cada vista y cada template tendrían que preguntar cuál de las
-        dos relaciones está cargada.
-        """
-        assert descuento_normal.producto == producto
-
-        sobre_fraccionado = DescuentoNormal.objects.create(
-            nombre="Promo cal suelta",
-            porcentaje=10,
-            producto_fraccionado=fraccionado,
-        )
-
-        assert sobre_fraccionado.producto == fraccionado
-        assert sobre_fraccionado.tipo_producto == "fraccionado"
-
-    def test_no_puede_tener_dos_productos(self, producto, fraccionado):
-        """
-        Con ambos cargados el descuento sería ambiguo.
-
-        La restricción está en la base de datos, así que también protege los
-        datos cargados desde el admin o desde un script.
-        """
-        with pytest.raises(IntegrityError):
-            DescuentoNormal.objects.create(
-                nombre="Invalido",
-                porcentaje=10,
-                producto_empaquetado=producto,
-                producto_fraccionado=fraccionado,
-            )
-
-    def test_no_puede_quedarse_sin_producto(self, db):
-        """Sin producto, el descuento no se aplicaría a nada."""
-        with pytest.raises(IntegrityError):
-            DescuentoNormal.objects.create(nombre="Invalido", porcentaje=10)
-
-    def test_mejor_para_devuelve_el_mayor(self, producto):
-        """
-        Con varios descuentos activos sobre lo mismo se aplica el mayor.
-
-        Es lo que el cliente espera al ver dos ofertas anunciadas, y evita que
-        el orden de carga determine cuál termina cobrándose.
-        """
-        DescuentoNormal.objects.create(nombre="Chico", porcentaje=10, producto_empaquetado=producto)
-        grande = DescuentoNormal.objects.create(
-            nombre="Grande", porcentaje=30, producto_empaquetado=producto
-        )
-        DescuentoNormal.objects.create(
-            nombre="Mediano", porcentaje=20, producto_empaquetado=producto
-        )
-
-        assert DescuentoNormal.mejor_para(producto, "empaquetado") == grande
-
-    def test_mejor_para_ignora_los_inactivos(self, producto):
-        """
-        Un descuento desactivado deja de aplicarse de inmediato, sin necesidad
-        de eliminarlo.
-        """
-        DescuentoNormal.objects.create(
-            nombre="Grande pero apagado",
-            porcentaje=50,
-            producto_empaquetado=producto,
-            activo=False,
-        )
-        vigente = DescuentoNormal.objects.create(
-            nombre="Chico activo", porcentaje=10, producto_empaquetado=producto
-        )
-
-        assert DescuentoNormal.mejor_para(producto, "empaquetado") == vigente
-
-    def test_mejor_para_sin_descuentos(self, producto):
-        """Devuelve None en lugar de fallar: la mayoría de los productos no tiene."""
-        assert DescuentoNormal.mejor_para(producto, "empaquetado") is None
+def en(dias):
+    """La fecha dentro de `dias` días desde HOY."""
+    return HOY + timedelta(days=dias)
 
 
 # ############################################################################
-# DESCUENTO POR PLAZO (RF-08)
+# 1. ALTA DE DESCUENTO POR PLAZO — CU-87, CO-97 y su DSD, D-147 a D-151
 # ############################################################################
 
 
-class TestDescuentoPlazo:
-    def test_fechas_en_texto(self, descuento_plazo):
-        """Se muestran con dos dígitos, sin año: el plazo se repite cada temporada."""
-        assert descuento_plazo.desde_texto == "01/06"
-        assert descuento_plazo.hasta_texto == "31/08"
+class TestAltaDescPorPlazo:
+    def test_alta_valida(self, paquete, otro_paquete):
+        """[CP-282]"""
+        descuento = DescPorPlazo.crear([paquete, otro_paquete], "Verano", 20, 1, 1, 31, 3)
 
-    def test_vigente_dentro_del_rango(self, descuento_plazo):
-        """Julio cae entre junio y agosto."""
-        assert descuento_plazo.esta_vigente(date(2026, 7, 15)) is True
+        descuento.refresh_from_db()
+        assert isinstance(descuento, Descuento)
+        assert (descuento.nombre_desc, descuento.porcentaje_desc) == ("Verano", 20)
+        assert (descuento.dia_inicio, descuento.mes_inicio) == (1, 1)
+        assert (descuento.dia_finalizacion, descuento.mes_finalizacion) == (31, 3)
+        assert descuento.estado_desc == "Activo"
+        assert descuento.baja is False
+        assert {p.pk for p in descuento.productos.all()} == {paquete.pk, otro_paquete.pk}
 
-    def test_no_vigente_fuera_del_rango(self, descuento_plazo):
-        assert descuento_plazo.esta_vigente(date(2026, 10, 1)) is False
-
-    def test_el_primer_dia_esta_incluido(self, descuento_plazo):
-        """
-        El rango incluye ambos extremos.
-
-        Es el borde donde un `<` en lugar de un `<=` dejaría el descuento sin
-        aplicarse justo el día que empieza.
-        """
-        assert descuento_plazo.esta_vigente(date(2026, 6, 1)) is True
-
-    def test_el_ultimo_dia_esta_incluido(self, descuento_plazo):
-        assert descuento_plazo.esta_vigente(date(2026, 8, 31)) is True
-
-    def test_el_dia_previo_queda_fuera(self, descuento_plazo):
-        assert descuento_plazo.esta_vigente(date(2026, 5, 31)) is False
-
-    def test_el_dia_siguiente_queda_fuera(self, descuento_plazo):
-        assert descuento_plazo.esta_vigente(date(2026, 9, 1)) is False
-
-
-class TestPlazoQueCruzaElAnio:
-    """
-    Un plazo de diciembre a febrero es válido y habitual —la temporada de
-    verano—, pero su inicio es posterior a su fin en el calendario.
-
-    Sin contemplarlo, la comparación simple daría siempre falso y ese descuento
-    nunca figuraría vigente.
-    """
-
-    @pytest.fixture
-    def verano(self, db):
-        return DescuentoPlazo.objects.create(
-            nombre="Temporada de verano",
-            porcentaje=10,
-            dia_inicio=1,
-            mes_inicio=12,
-            dia_fin=28,
-            mes_fin=2,
-        )
-
-    def test_se_detecta_el_cruce(self, verano):
-        assert verano.cruza_anio is True
-
-    def test_vigente_en_diciembre(self, verano):
-        assert verano.esta_vigente(date(2026, 12, 15)) is True
-
-    def test_vigente_en_enero(self, verano):
-        """El mes que está del otro lado del cambio de año."""
-        assert verano.esta_vigente(date(2027, 1, 20)) is True
-
-    def test_vigente_en_febrero(self, verano):
-        assert verano.esta_vigente(date(2027, 2, 28)) is True
-
-    def test_no_vigente_en_junio(self, verano):
-        assert verano.esta_vigente(date(2026, 6, 15)) is False
-
-    def test_no_vigente_el_dia_despues_del_fin(self, verano):
-        assert verano.esta_vigente(date(2027, 3, 1)) is False
-
-
-class TestPlazoProductos:
-    def test_cuenta_los_productos_de_ambos_tipos(self, descuento_plazo, fraccionado):
-        """
-        El plazo alcanza empaquetados y fraccionados a la vez, que son modelos
-        con tablas separadas.
-        """
-        descuento_plazo.productos_fraccionados.add(fraccionado)
-
-        assert descuento_plazo.cantidad_productos == 2
-
-    def test_productos_combina_y_ordena(self, descuento_plazo, producto, fraccionado):
-        """
-        Se ordenan por nombre para que el listado se lea de corrido, sin que los
-        empaquetados queden todos antes que los fraccionados.
-        """
-        descuento_plazo.productos_fraccionados.add(fraccionado)
-
-        nombres = [p.nombre for p in descuento_plazo.productos]
-
-        assert nombres == sorted(nombres, key=str.lower)
-        assert len(nombres) == 2
-
-    def test_precio_rebajado_por_producto(self, descuento_plazo, producto):
-        """15% sobre 2240 da 1904."""
-        assert descuento_plazo.precio_rebajado(producto) == Decimal("1904.00")
-
-    def test_un_plazo_puede_no_tener_productos(self, db):
-        """
-        Es válido: permite dejar preparada la estructura del descuento y
-        asignarle los productos más adelante.
-        """
-        vacio = DescuentoPlazo.objects.create(
-            nombre="Sin productos aun",
-            porcentaje=20,
+    @pytest.mark.parametrize(
+        "cambio, campo",
+        [
+            ({"nombre_desc": ""}, "nombre_desc"),
+            ({"nombre_desc": "x" * 51}, "nombre_desc"),
+            ({"porcentaje_desc": None}, "porcentaje_desc"),
+            ({"dia_inicio": None}, "dia_inicio"),
+            ({"mes_inicio": None}, "mes_inicio"),
+            ({"dia_finalizacion": None}, "dia_finalizacion"),
+            ({"mes_finalizacion": None}, "mes_finalizacion"),
+        ],
+    )
+    def test_datos_obligatorios(self, paquete, cambio, campo):
+        """[CP-283]"""
+        datos = dict(
+            nombre_desc="Verano",
+            porcentaje_desc=20,
             dia_inicio=1,
             mes_inicio=1,
-            dia_fin=31,
-            mes_fin=1,
+            dia_finalizacion=31,
+            mes_finalizacion=3,
+        )
+        datos.update(cambio)
+
+        assert campo in campos_con_error(DescPorPlazo.crear, [paquete], **datos)
+        assert not DescPorPlazo.objects.exists()
+
+    @pytest.mark.parametrize("porcentaje", [0, 100, Decimal("10.5"), -5])
+    def test_porcentaje_fuera_de_rango_o_no_entero(self, paquete, porcentaje):
+        """[CP-284]"""
+        errores = campos_con_error(DescPorPlazo.crear, [paquete], "Verano", porcentaje, 1, 1, 31, 3)
+
+        assert "porcentaje_desc" in errores
+        assert not DescPorPlazo.objects.exists()
+
+    @pytest.mark.parametrize("porcentaje", [1, 99])
+    def test_porcentaje_en_los_limites(self, paquete, porcentaje):
+        """[CP-285]"""
+        descuento = DescPorPlazo.crear([paquete], "Verano", porcentaje, 1, 1, 31, 3)
+
+        assert descuento.porcentaje_desc == porcentaje
+
+    @pytest.mark.parametrize(
+        "fechas, campo",
+        [
+            ((31, 4, 30, 5), "dia_inicio"),  # el 31/04 no existe
+            ((30, 2, 15, 3), "dia_inicio"),  # el 30/02 no existe
+            ((32, 1, 15, 3), "dia_inicio"),
+            ((0, 1, 15, 3), "dia_inicio"),
+            ((15, 13, 15, 3), "mes_inicio"),
+            ((15, 0, 15, 3), "mes_inicio"),
+            ((1, 1, 31, 6), "dia_finalizacion"),  # el 31/06 no existe
+            ((1, 1, 15, 13), "mes_finalizacion"),
+        ],
+    )
+    def test_fechas_inexistentes(self, paquete, fechas, campo):
+        """[CP-286]"""
+        assert campo in campos_con_error(DescPorPlazo.crear, [paquete], "Verano", 20, *fechas)
+        assert not DescPorPlazo.objects.exists()
+
+    @pytest.mark.parametrize(
+        "fechas",
+        [
+            (29, 2, 15, 3),  # el 29/02 existe (en los años bisiestos)
+            (1, 12, 2, 10),  # cruza el fin de año
+            (1, 12, 31, 1),
+            (15, 5, 15, 5),  # un solo día
+        ],
+    )
+    def test_fechas_validas(self, paquete, fechas):
+        """[CP-287]"""
+        descuento = DescPorPlazo.crear([paquete], "Verano", 20, *fechas)
+
+        assert descuento.pk is not None
+
+    def test_sin_productos(self, db):
+        """[CP-288]"""
+        assert "productos" in campos_con_error(DescPorPlazo.crear, [], "Verano", 20, 1, 1, 31, 3)
+        assert not DescPorPlazo.objects.exists()
+
+    def test_producto_dado_de_baja(self, paquete, otro_paquete):
+        """[CP-289]"""
+        ProductoEmpaquetado.objects.filter(pk=otro_paquete.pk).update(baja=True)
+        otro_paquete.refresh_from_db()
+
+        errores = campos_con_error(
+            DescPorPlazo.crear, [paquete, otro_paquete], "Verano", 20, 1, 1, 31, 3
         )
 
-        assert vacio.cantidad_productos == 0
-        assert vacio.productos == []
-
-    def test_rechaza_una_fecha_inexistente(self, db):
-        """
-        El 31 de febrero pasa los validadores de rango por separado —día entre
-        1 y 31, mes entre 1 y 12— y no existe en ningún calendario.
-        """
-        invalido = DescuentoPlazo(
-            nombre="Fecha imposible",
-            porcentaje=10,
-            dia_inicio=31,
-            mes_inicio=2,
-            dia_fin=1,
-            mes_fin=3,
-        )
-
-        with pytest.raises(ValidationError):
-            invalido.full_clean()
-
-    def test_acepta_el_29_de_febrero(self, db):
-        """
-        Se valida contra un año bisiesto: en esos años el plazo debe aplicarse.
-        """
-        bisiesto = DescuentoPlazo(
-            nombre="Fin de febrero",
-            porcentaje=10,
-            dia_inicio=1,
-            mes_inicio=2,
-            dia_fin=29,
-            mes_fin=2,
-        )
-
-        bisiesto.full_clean()  # No debe lanzar.
+        assert "productos" in errores
+        assert not DescPorPlazo.objects.exists()
 
 
 # ############################################################################
-# DESCUENTO POR EXPIRACIÓN (RF-09)
+# 2. MODIFICACIÓN DE DESCUENTO POR PLAZO — CU-88, CO-99 y su DSD
 # ############################################################################
 
 
-class TestDescuentoExpiracion:
-    def test_sin_lotes_esta_inactivo(self, descuento_expiracion):
-        """
-        Sin lotes no hay ninguna fecha de vencimiento contra la cual comparar,
-        así que el descuento no puede dispararse.
-        """
-        assert descuento_expiracion.activo is False
-        assert descuento_expiracion.se_esta_aplicando is False
+class TestModificarDescPorPlazo:
+    def test_modificacion_valida(self, desc_plazo, paquete):
+        """[CP-290]"""
+        assert desc_plazo.modificar("Verano 2027", 35) is desc_plazo
 
-    def test_con_lotes_esta_activo(self, descuento_expiracion, lote):
-        """
-        Cargar un lote ya expresa la intención de que el descuento rija: no hay
-        una bandera aparte que activar.
-        """
-        assert descuento_expiracion.activo is True
+        desc_plazo.refresh_from_db()
+        assert (desc_plazo.nombre_desc, desc_plazo.porcentaje_desc) == ("Verano 2027", 35)
+        assert (desc_plazo.dia_inicio, desc_plazo.mes_inicio) == (1, 1)
+        assert (desc_plazo.dia_finalizacion, desc_plazo.mes_finalizacion) == (31, 3)
+        assert {p.pk for p in desc_plazo.productos.all()} == {paquete.pk}
 
-    def test_se_aplica_si_un_lote_entro_en_la_ventana(self, descuento_expiracion, lote):
-        """El lote vence en diez días y la ventana es de treinta."""
-        assert descuento_expiracion.se_esta_aplicando is True
+    @pytest.mark.parametrize(
+        "nombre, porcentaje, campo",
+        [
+            ("", 35, "nombre_desc"),
+            ("Verano", None, "porcentaje_desc"),
+            ("Verano", 0, "porcentaje_desc"),
+            ("Verano", 100, "porcentaje_desc"),
+            ("Verano", Decimal("12.5"), "porcentaje_desc"),
+        ],
+    )
+    def test_datos_invalidos(self, desc_plazo, nombre, porcentaje, campo):
+        """[CP-291]"""
+        assert campo in campos_con_error(desc_plazo.modificar, nombre, porcentaje)
 
-    def test_no_se_aplica_si_falta_mucho(self, descuento_expiracion):
-        """Un lote lejano no dispara nada: todavía hay tiempo de venderlo."""
-        Lote.objects.create(
-            descuento=descuento_expiracion,
-            fecha_expiracion=date.today() + timedelta(days=200),
-            cantidad=5,
-        )
+        desc_plazo.refresh_from_db()
+        assert (desc_plazo.nombre_desc, desc_plazo.porcentaje_desc) == ("Verano", 20)
 
-        assert descuento_expiracion.activo is True
-        assert descuento_expiracion.se_esta_aplicando is False
-
-    def test_precio_rebajado(self, descuento_expiracion):
-        """20% sobre 2240 da 1792."""
-        assert descuento_expiracion.precio_rebajado == Decimal("1792.00")
-
-    def test_un_producto_no_puede_tener_dos(self, producto_expirable):
-        """
-        Sus ventanas de anticipación se superpondrían y el sistema no tendría
-        criterio para elegir cuál aplicar.
-        """
-        DescuentoExpiracion.objects.create(
-            nombre="Primero",
-            porcentaje=10,
-            dias_anticipacion=15,
-            producto_empaquetado=producto_expirable,
-        )
-
-        with pytest.raises(IntegrityError):
-            DescuentoExpiracion.objects.create(
-                nombre="Segundo",
-                porcentaje=20,
-                dias_anticipacion=30,
-                producto_empaquetado=producto_expirable,
-            )
-
-    def test_rechaza_productos_que_no_expiran(self, producto):
-        """Sin fecha de vencimiento no hay nada que anticipar."""
-        invalido = DescuentoExpiracion(
-            nombre="Sobre algo que no vence",
-            porcentaje=10,
-            dias_anticipacion=30,
-            producto_empaquetado=producto,
-        )
+    def test_dado_de_baja_no_se_modifica(self, desc_plazo):
+        """[CP-292]"""
+        desc_plazo.dar_baja()
 
         with pytest.raises(ValidationError):
-            invalido.full_clean()
-
-    def test_unidades_sin_lote_es_el_margen_disponible(self, descuento_expiracion, lote):
-        """
-        Cada lote representa mercadería física, así que la suma no puede
-        superar el stock. El producto tiene 30 y el lote ocupa 10.
-        """
-        assert descuento_expiracion.unidades_en_lotes == 10
-        assert descuento_expiracion.unidades_sin_lote == 20
-
-    def test_el_margen_nunca_es_negativo(self, descuento_expiracion):
-        """
-        Si el stock bajara por debajo de lo ya asignado, el margen se informa
-        como cero y no como un número negativo, que no significaría nada.
-        """
-        Lote.objects.create(
-            descuento=descuento_expiracion,
-            fecha_expiracion=date.today() + timedelta(days=5),
-            cantidad=30,
-        )
-
-        producto = descuento_expiracion.producto
-        producto.cantidad_stock = 10
-        producto.save()
-
-        assert descuento_expiracion.unidades_sin_lote == 0
+            desc_plazo.modificar("Otro", 35)
+        desc_plazo.refresh_from_db()
+        assert desc_plazo.nombre_desc == "Verano"
 
 
-class TestConsumoDeLotes:
-    """
-    Al vender, el stock de los lotes debe bajar con el del producto: son la
-    misma mercadería contada de otra manera.
-    """
-
-    @pytest.fixture
-    def con_tres_lotes(self, descuento_expiracion):
-        """
-        Tres lotes con vencimientos escalonados, cargados en desorden.
-
-        El desorden es deliberado: verifica que el consumo respete la fecha y
-        no el orden de creación.
-        """
-        Lote.objects.create(
-            descuento=descuento_expiracion,
-            fecha_expiracion=date.today() + timedelta(days=60),
-            cantidad=10,
-        )
-        Lote.objects.create(
-            descuento=descuento_expiracion,
-            fecha_expiracion=date.today() + timedelta(days=10),
-            cantidad=5,
-        )
-        Lote.objects.create(
-            descuento=descuento_expiracion,
-            fecha_expiracion=date.today() + timedelta(days=30),
-            cantidad=8,
-        )
-        return descuento_expiracion
-
-    def test_consume_del_mas_proximo_a_vencer(self, con_tres_lotes):
-        """
-        Es el criterio de rotación habitual en cualquier depósito: vender lo
-        viejo y conservar lo nuevo. Al revés, la mercadería próxima a vencer
-        quedaría sin salida.
-        """
-        sobrante = con_tres_lotes.consumir(3)
-
-        assert sobrante == 0
-
-        primero = con_tres_lotes.lotes.first()
-        assert primero.dias_restantes == 10
-        assert primero.cantidad == 2
-
-    def test_un_lote_agotado_se_elimina(self, con_tres_lotes):
-        """Un lote en cero ya no representa nada."""
-        con_tres_lotes.consumir(5)
-
-        assert con_tres_lotes.lotes.count() == 2
-        assert con_tres_lotes.lotes.first().dias_restantes == 30
-
-    def test_el_consumo_atraviesa_varios_lotes(self, con_tres_lotes):
-        """
-        Una venta grande agota el primero y sigue con el siguiente, en lugar de
-        detenerse al vaciar uno.
-        """
-        sobrante = con_tres_lotes.consumir(9)
-
-        assert sobrante == 0
-        assert con_tres_lotes.lotes.count() == 2
-
-        # Quedan 4 del lote de 30 días y los 10 del de 60.
-        restante = con_tres_lotes.lotes.first()
-        assert restante.dias_restantes == 30
-        assert restante.cantidad == 4
-
-    def test_informa_lo_que_no_pudo_descontar(self, con_tres_lotes):
-        """
-        Un sobrante mayor a cero señala que el stock del producto y el de sus
-        lotes están desalineados, algo que puede ocurrir si se cargó mercadería
-        sin registrarla en un lote.
-        """
-        sobrante = con_tres_lotes.consumir(50)
-
-        assert sobrante == 27  # 50 pedidas, 23 disponibles
-        assert con_tres_lotes.lotes.count() == 0
-
-    def test_consumir_cero_no_altera_nada(self, con_tres_lotes):
-        con_tres_lotes.consumir(0)
-
-        assert con_tres_lotes.lotes.count() == 3
+# ############################################################################
+# 3. ACTIVAR Y DESACTIVAR DESCUENTO POR PLAZO — CU-98, CU-99, CO-111, CO-112
+# ############################################################################
 
 
-class TestLimpiezaDeVencidos:
-    def test_elimina_los_vencidos(self, descuento_expiracion):
-        """
-        Un lote vencido no representa mercadería vendible: esa partida debería
-        haberse retirado del estante.
-        """
-        Lote.objects.create(
-            descuento=descuento_expiracion,
-            fecha_expiracion=date.today() - timedelta(days=1),
-            cantidad=5,
-        )
-        vigente = Lote.objects.create(
-            descuento=descuento_expiracion,
-            fecha_expiracion=date.today() + timedelta(days=10),
-            cantidad=8,
-        )
+class TestActivarDesactivarDescPorPlazo:
+    def test_desactivar_y_activar(self, desc_plazo):
+        """[CP-293]"""
+        assert desc_plazo.desactivar() is desc_plazo
+        desc_plazo.refresh_from_db()
+        assert desc_plazo.estado_desc == "Inactivo"
 
-        eliminados = descuento_expiracion.limpiar_lotes_vencidos()
+        assert desc_plazo.activar() is desc_plazo
+        desc_plazo.refresh_from_db()
+        assert desc_plazo.estado_desc == "Activo"
 
-        assert eliminados == 1
-        assert list(descuento_expiracion.lotes.all()) == [vigente]
+    def test_activar_un_activo_o_desactivar_un_inactivo(self, desc_plazo):
+        """[CP-294]"""
+        with pytest.raises(ValidationError):
+            desc_plazo.activar()
+        desc_plazo.desactivar()
+        with pytest.raises(ValidationError):
+            desc_plazo.desactivar()
+        desc_plazo.refresh_from_db()
+        assert desc_plazo.estado_desc == "Inactivo"
 
-    def test_conserva_el_que_vence_hoy(self, descuento_expiracion):
-        """
-        Solo se eliminan los anteriores a hoy. El que vence hoy todavía está en
-        su último día de vida útil, así que la mercadería sigue siendo vendible.
-        """
-        Lote.objects.create(
-            descuento=descuento_expiracion,
-            fecha_expiracion=date.today(),
-            cantidad=5,
-        )
-
-        assert descuento_expiracion.limpiar_lotes_vencidos() == 0
-
-    def test_limpieza_global(self, descuento_expiracion, paquete_fraccionable):
-        """
-        Se resuelve con una única consulta en lugar de recorrer los descuentos
-        uno por uno.
-        """
-        otro = DescuentoExpiracion.objects.create(
-            nombre="Otro",
-            porcentaje=10,
-            dias_anticipacion=15,
-            producto_empaquetado=paquete_fraccionable,
-        )
-
-        for descuento in (descuento_expiracion, otro):
-            Lote.objects.create(
-                descuento=descuento,
-                fecha_expiracion=date.today() - timedelta(days=3),
-                cantidad=4,
-            )
-
-        assert DescuentoExpiracion.limpiar_vencidos_de_todos() == 2
-        assert Lote.objects.count() == 0
-
-
-class TestLote:
-    def test_dias_restantes(self, lote):
-        assert lote.dias_restantes == 10
-
-    def test_dias_restantes_negativo_si_vencio(self, descuento_expiracion):
-        """
-        El valor negativo es información útil: distingue un lote por vencer de
-        uno que debería haberse retirado.
-        """
-        vencido = Lote.objects.create(
-            descuento=descuento_expiracion,
-            fecha_expiracion=date.today() - timedelta(days=5),
-            cantidad=3,
-        )
-
-        assert vencido.dias_restantes == -5
-        assert vencido.vencido is True
-
-    def test_en_ventana_dentro_del_plazo(self, lote):
-        assert lote.en_ventana(30) is True
-
-    def test_en_ventana_justo_en_el_limite(self, lote):
-        """
-        Faltan diez días y la ventana es de diez: el borde debe estar incluido.
-
-        Es donde un `<` en lugar de un `<=` dejaría el descuento sin activarse
-        justo el día que corresponde.
-        """
-        assert lote.en_ventana(10) is True
-
-    def test_fuera_de_ventana_si_falta_mas(self, lote):
-        assert lote.en_ventana(9) is False
-
-    def test_un_lote_vencido_nunca_esta_en_ventana(self, descuento_expiracion):
-        """Esa mercadería ya no debería venderse, ni siquiera rebajada."""
-        vencido = Lote.objects.create(
-            descuento=descuento_expiracion,
-            fecha_expiracion=date.today() - timedelta(days=1),
-            cantidad=3,
-        )
-
-        assert vencido.en_ventana(365) is False
-
-    def test_rechaza_una_fecha_pasada(self, descuento_expiracion):
-        candidato = Lote(
-            descuento=descuento_expiracion,
-            fecha_expiracion=date.today() - timedelta(days=1),
-            cantidad=5,
-        )
+    @pytest.mark.parametrize("operacion", ["activar", "desactivar"])
+    def test_dado_de_baja_no_cambia_de_estado(self, desc_plazo, operacion):
+        """[CP-295]"""
+        if operacion == "activar":
+            desc_plazo.desactivar()
+        estado = desc_plazo.estado_desc
+        desc_plazo.dar_baja()
 
         with pytest.raises(ValidationError):
-            candidato.full_clean()
+            getattr(desc_plazo, operacion)()
+        desc_plazo.refresh_from_db()
+        assert desc_plazo.estado_desc == estado
 
-    def test_rechaza_la_fecha_de_hoy(self, descuento_expiracion):
-        """
-        Un lote que vence hoy tampoco sirve: el descuento existe para dar margen
-        de venta, y ese margen ya se agotó.
-        """
-        candidato = Lote(
-            descuento=descuento_expiracion,
-            fecha_expiracion=date.today(),
-            cantidad=5,
-        )
+
+# ############################################################################
+# 4. BAJA DE DESCUENTO POR PLAZO — CU-89, CO-101 y su DSD, D-150, D-163
+# ############################################################################
+
+
+class TestBajaDescPorPlazo:
+    def test_baja_logica(self, desc_plazo, paquete):
+        """[CP-296]"""
+        desc_plazo.dar_baja()
+
+        desc_plazo.refresh_from_db()
+        assert desc_plazo.baja is True
+        assert desc_plazo.nombre_desc == "Verano"
+        assert {p.pk for p in desc_plazo.productos.all()} == {paquete.pk}  # trazabilidad
+
+    def test_ya_dado_de_baja(self, desc_plazo):
+        """[CP-297]"""
+        desc_plazo.dar_baja()
 
         with pytest.raises(ValidationError):
-            candidato.full_clean()
+            desc_plazo.dar_baja()
 
-    def test_se_ordenan_por_vencimiento(self, descuento_expiracion):
-        """Lo que primero se pierde es lo primero que hay que mirar."""
-        for dias in (50, 10, 30):
-            Lote.objects.create(
-                descuento=descuento_expiracion,
-                fecha_expiracion=date.today() + timedelta(days=dias),
-                cantidad=2,
+
+# ############################################################################
+# 5. VIGENCIA DEL DESCUENTO POR PLAZO — RNF-04, CU-98 paso 3, D-151, D-152
+# ############################################################################
+
+
+class TestVigenciaDescPorPlazo:
+    @pytest.mark.parametrize(
+        "fechas, dia, vigente",
+        [
+            ((10, 3, 20, 3), date(2026, 3, 10), True),  # el día de inicio
+            ((10, 3, 20, 3), date(2026, 3, 20), True),  # el día de finalización
+            ((10, 3, 20, 3), date(2026, 3, 9), False),
+            ((10, 3, 20, 3), date(2026, 3, 21), False),
+            ((10, 3, 20, 3), date(2031, 3, 15), True),  # se repite todos los años
+            ((1, 12, 31, 1), date(2026, 12, 15), True),  # cruza el fin de año
+            ((1, 12, 31, 1), date(2027, 1, 15), True),
+            ((1, 12, 31, 1), date(2026, 6, 15), False),
+            ((1, 12, 31, 1), date(2026, 11, 30), False),
+            ((1, 12, 31, 1), date(2027, 2, 1), False),
+        ],
+    )
+    def test_aplica_en_la_fecha(self, paquete, fechas, dia, vigente):
+        """[CP-298]"""
+        descuento = DescPorPlazo.crear([paquete], "Temporada", 20, *fechas)
+
+        assert descuento.aplica_en(dia) is vigente
+
+    @pytest.mark.parametrize("caso", ["inactivo", "dado_de_baja"])
+    def test_inactivo_o_dado_de_baja_no_aplica(self, desc_plazo, caso):
+        """[CP-299]"""
+        if caso == "inactivo":
+            desc_plazo.desactivar()
+        else:
+            desc_plazo.dar_baja()
+
+        assert desc_plazo.aplica_en(date(2026, 2, 15)) is False
+
+
+# ############################################################################
+# 6. ALTA DE DESCUENTO POR EXPIRACIÓN — CU-90, CU-119, CO-102, CO-135 y sus DSD,
+#    D-153, D-154, D-164
+# ############################################################################
+
+
+class TestAltaDescPorExpiracion:
+    def test_alta_valida(self, paquete_expirable):
+        """[CP-300]"""
+        descuento = DescPorExpiracion.crear("Vencimiento latex", 25, 10, paquete_expirable)
+
+        descuento.refresh_from_db()
+        assert isinstance(descuento, Descuento)
+        assert (descuento.nombre_desc, descuento.porcentaje_desc) == ("Vencimiento latex", 25)
+        assert descuento.dias_anticipacion == 10
+        assert descuento.producto.pk == paquete_expirable.pk
+        assert descuento.estado_desc == "Inactivo"  # sin lotes, no se aplica
+        assert descuento.baja is False
+        assert not paquete_expirable.lotes.exists()
+
+    def test_fraccionado_expirable(self, paquete_expirable_por_peso):
+        """[CP-301]"""
+        fraccionado = paquete_expirable_por_peso.producto_fraccionado
+
+        descuento = DescPorExpiracion.crear("Vencimiento cemento suelto", 30, 5, fraccionado)
+
+        assert descuento.producto.pk == fraccionado.pk
+
+    @pytest.mark.parametrize(
+        "nombre, porcentaje, dias, campo",
+        [
+            ("", 25, 10, "nombre_desc"),
+            ("x" * 51, 25, 10, "nombre_desc"),
+            ("Vto", None, 10, "porcentaje_desc"),
+            ("Vto", 0, 10, "porcentaje_desc"),
+            ("Vto", 100, 10, "porcentaje_desc"),
+            ("Vto", Decimal("2.5"), 10, "porcentaje_desc"),
+            ("Vto", 25, None, "dias_anticipacion"),
+            ("Vto", 25, 1, "dias_anticipacion"),
+            ("Vto", 25, 0, "dias_anticipacion"),
+            ("Vto", 25, Decimal("2.5"), "dias_anticipacion"),
+        ],
+    )
+    def test_datos_invalidos(self, paquete_expirable, nombre, porcentaje, dias, campo):
+        """[CP-302]"""
+        errores = campos_con_error(
+            DescPorExpiracion.crear, nombre, porcentaje, dias, paquete_expirable
+        )
+
+        assert campo in errores
+        assert not DescPorExpiracion.objects.exists()
+
+    def test_dias_de_anticipacion_minimos(self, paquete_expirable):
+        """[CP-303]"""
+        assert DescPorExpiracion.crear("Vto", 25, 2, paquete_expirable).dias_anticipacion == 2
+
+    @pytest.mark.parametrize("caso", ["sin_producto", "no_expirable", "dado_de_baja"])
+    def test_producto_no_admitido(self, request, paquete_expirable, caso):
+        """[CP-304]"""
+        if caso == "sin_producto":
+            producto = None
+        elif caso == "no_expirable":
+            producto = request.getfixturevalue("paquete")
+        else:
+            ProductoEmpaquetado.objects.filter(pk=paquete_expirable.pk).update(baja=True)
+            producto = paquete_expirable
+            producto.refresh_from_db()
+
+        assert "producto" in campos_con_error(DescPorExpiracion.crear, "Vto", 25, 10, producto)
+        assert not DescPorExpiracion.objects.exists()
+
+    def test_un_solo_descuento_vigente_por_producto(self, desc_expiracion, paquete_expirable):
+        """[CP-305]"""
+        errores = campos_con_error(DescPorExpiracion.crear, "Otro", 30, 5, paquete_expirable)
+        assert "producto" in errores
+
+        desc_expiracion.dar_baja()  # con el anterior dado de baja, se admite otro
+        nuevo = DescPorExpiracion.crear("Otro", 30, 5, paquete_expirable)
+        assert nuevo.pk != desc_expiracion.pk
+
+
+# ############################################################################
+# 7. MODIFICACIÓN DE DESCUENTO POR EXPIRACIÓN — CU-92, CO-108 y su DSD, D-155
+# ############################################################################
+
+
+class TestModificarDescPorExpiracion:
+    def test_modificacion_valida(self, desc_expiracion):
+        """[CP-306]"""
+        assert desc_expiracion.modificar("Vto latex", 40, 15, fecha=HOY) is desc_expiracion
+
+        desc_expiracion.refresh_from_db()
+        assert desc_expiracion.nombre_desc == "Vto latex"
+        assert (desc_expiracion.porcentaje_desc, desc_expiracion.dias_anticipacion) == (40, 15)
+
+    def test_la_nueva_anticipacion_actualiza_el_estado(self, desc_expiracion):
+        """[CP-307]"""
+        desc_expiracion.producto.cargar_lotes([(Decimal("30"), en(12))], fecha=HOY)
+        desc_expiracion.refresh_from_db()
+        assert desc_expiracion.estado_desc == "Inactivo"  # 12 días > 10 de anticipación
+
+        desc_expiracion.modificar("Vencimiento latex", 25, 12, fecha=HOY)
+
+        desc_expiracion.refresh_from_db()
+        assert desc_expiracion.estado_desc == "Activo"  # 12 días = 12 de anticipación
+
+    @pytest.mark.parametrize(
+        "nombre, porcentaje, dias, campo",
+        [
+            ("", 25, 10, "nombre_desc"),
+            ("Vto", 100, 10, "porcentaje_desc"),
+            ("Vto", 25, 1, "dias_anticipacion"),
+            ("Vto", 25, None, "dias_anticipacion"),
+        ],
+    )
+    def test_datos_invalidos(self, desc_expiracion, nombre, porcentaje, dias, campo):
+        """[CP-308]"""
+        assert campo in campos_con_error(desc_expiracion.modificar, nombre, porcentaje, dias)
+
+        desc_expiracion.refresh_from_db()
+        assert (desc_expiracion.porcentaje_desc, desc_expiracion.dias_anticipacion) == (25, 10)
+
+    def test_dado_de_baja_no_se_modifica(self, desc_expiracion):
+        """[CP-309]"""
+        desc_expiracion.dar_baja()
+
+        with pytest.raises(ValidationError):
+            desc_expiracion.modificar("Otro", 30, 5)
+
+
+# ############################################################################
+# 8. BAJA DE DESCUENTO POR EXPIRACIÓN — CU-93, D-163, D-164
+# ############################################################################
+
+
+class TestBajaDescPorExpiracion:
+    def test_baja_logica(self, desc_expiracion):
+        """[CP-310]"""
+        desc_expiracion.producto.cargar_lotes([(Decimal("30"), en(60))], fecha=HOY)
+
+        desc_expiracion.dar_baja()
+
+        desc_expiracion.refresh_from_db()
+        assert desc_expiracion.baja is True
+        assert desc_expiracion.producto.lotes.count() == 1  # los lotes son del producto
+
+    def test_ya_dado_de_baja(self, desc_expiracion):
+        """[CP-311]"""
+        desc_expiracion.dar_baja()
+
+        with pytest.raises(ValidationError):
+            desc_expiracion.dar_baja()
+
+
+# ############################################################################
+# 10. ESTADO DEL DESCUENTO POR EXPIRACIÓN — RNF-05, CO-108, D-155, D-156
+# ############################################################################
+
+
+class TestEstadoDescPorExpiracion:
+    @pytest.mark.parametrize(
+        "vencimientos, estado",
+        [
+            ([10], "Activo"),  # faltan 10 días, igual a la anticipación
+            ([9], "Activo"),
+            ([11], "Inactivo"),
+            ([60, 8], "Activo"),  # basta con un lote dentro de la anticipación
+            ([60, 90], "Inactivo"),
+        ],
+    )
+    def test_actualizar_estado(self, desc_expiracion, vencimientos, estado):
+        """[CP-322]"""
+        cantidad = Decimal("30") / len(vencimientos)
+        desc_expiracion.producto.cargar_lotes(
+            [(cantidad, en(dias)) for dias in vencimientos], fecha=en(-30)
+        )
+
+        desc_expiracion.actualizar_estado(fecha=HOY)
+
+        desc_expiracion.refresh_from_db()
+        assert desc_expiracion.estado_desc == estado
+
+
+# ############################################################################
+# 13. UN LOTE VENCE AL TERMINAR EL DÍA DE SU FECHA — RNF-05, D-165
+# ############################################################################
+
+
+class TestVencimientoDeUnLote:
+    def test_un_lote_vence_al_terminar_el_dia_de_su_fecha(self, desc_expiracion, paquete_expirable):
+        """[CP-448]"""
+        desc_expiracion.producto.cargar_lotes(
+            [(Decimal("30"), en(5))], fecha=HOY
+        )  # anticipación 10
+
+        # El día del vencimiento el lote todavía existe y el descuento se aplica.
+        assert Descuento.porcentaje_vigente(paquete_expirable, en(5)) == 25
+        desc_expiracion.actualizar_estado(fecha=en(5))
+        assert desc_expiracion.estado_desc == "Activo"
+        # Al día siguiente ya venció: no cuenta, aunque la tarea todavía no lo haya
+        # eliminado.
+        assert Descuento.porcentaje_vigente(paquete_expirable, en(6)) == 0
+        desc_expiracion.actualizar_estado(fecha=en(6))
+        assert desc_expiracion.estado_desc == "Inactivo"
+
+
+# ############################################################################
+# 14. MEJOR DESCUENTO Y PRECIO CON DESCUENTO — RNF-04, CU-96, CU-97, D-165, D-166
+# ############################################################################
+
+
+class TestMejorDescuento:
+    def test_sin_descuentos(self, paquete):
+        """[CP-330]"""
+        assert Descuento.porcentaje_vigente(paquete, HOY) == 0
+        assert Descuento.precio_con_descuento(paquete, HOY) == Decimal("2240.00")
+
+    def test_plazo_vigente_y_fuera_de_rango(self, desc_plazo, paquete):
+        """[CP-331]"""
+        assert Descuento.porcentaje_vigente(paquete, date(2026, 2, 15)) == 20
+        assert Descuento.porcentaje_vigente(paquete, date(2026, 6, 15)) == 0
+
+    @pytest.mark.parametrize("caso", ["inactivo", "dado_de_baja"])
+    def test_plazo_inactivo_o_dado_de_baja(self, desc_plazo, paquete, caso):
+        """[CP-332]"""
+        desc_plazo.desactivar() if caso == "inactivo" else desc_plazo.dar_baja()
+
+        assert Descuento.porcentaje_vigente(paquete, date(2026, 2, 15)) == 0
+
+    def test_expiracion_dado_de_baja(self, desc_expiracion, paquete_expirable):
+        """[CP-332]"""
+        desc_expiracion.producto.cargar_lotes(
+            [(Decimal("30"), en(5))], fecha=HOY
+        )  # vence en 5 días
+        desc_expiracion.dar_baja()
+
+        assert Descuento.porcentaje_vigente(paquete_expirable, HOY) == 0
+
+    def test_producto_dado_de_baja(self, desc_plazo, paquete, paquete_expirable, desc_expiracion):
+        """[CP-351]"""
+        desc_expiracion.producto.cargar_lotes(
+            [(Decimal("30"), en(5))], fecha=HOY
+        )  # vence en 5 días
+        ProductoEmpaquetado.objects.filter(pk__in=[paquete.pk, paquete_expirable.pk]).update(
+            baja=True
+        )
+        paquete.refresh_from_db()
+        paquete_expirable.refresh_from_db()
+
+        # Sus descuentos siguen vigentes, pero a un producto dado de baja no se le aplican.
+        assert Descuento.porcentaje_vigente(paquete, date(2026, 2, 15)) == 0
+        assert Descuento.porcentaje_vigente(paquete_expirable, HOY) == 0
+
+    def test_expiracion_segun_sus_lotes(self, desc_expiracion, paquete_expirable):
+        """[CP-333]"""
+        desc_expiracion.producto.cargar_lotes([(Decimal("30"), en(20))], fecha=HOY)
+
+        assert Descuento.porcentaje_vigente(paquete_expirable, HOY) == 0  # faltan 20
+        assert Descuento.porcentaje_vigente(paquete_expirable, en(10)) == 25  # faltan 10
+
+    def test_se_aplica_el_mayor(self, paquete_expirable, desc_expiracion):
+        """[CP-334]"""
+        DescPorPlazo.crear([paquete_expirable], "Plazo 10", 10, 1, 1, 31, 12)
+        DescPorPlazo.crear([paquete_expirable], "Plazo 30", 30, 1, 1, 31, 12)
+        desc_expiracion.producto.cargar_lotes([(Decimal("30"), en(5))], fecha=HOY)  # 25 %
+
+        assert Descuento.porcentaje_vigente(paquete_expirable, HOY) == 30
+
+    def test_otro_producto_no_recibe_el_descuento(self, desc_plazo, otro_paquete):
+        """[CP-335]"""
+        assert Descuento.porcentaje_vigente(otro_paquete, date(2026, 2, 15)) == 0
+
+    @pytest.mark.parametrize(
+        "precio_compra, porcentaje, esperado",
+        [
+            (Decimal("1000.00"), 25, Decimal("1680.00")),  # 2240,00 - 25 %
+            (Decimal("551.14"), 15, Decimal("1049.37")),  # 1234,55 × 0,85 = 1049,3675
+            (Decimal("446.49"), 15, Decimal("850.12")),  # 1000,14 × 0,85 = 850,119
+            (Decimal("625.00"), 10, Decimal("1260.00")),  # 1400,00 × 0,90
+        ],
+    )
+    def test_precio_con_descuento(self, datos_paquete, precio_compra, porcentaje, esperado):
+        """[CP-336]"""
+        producto = ProductoEmpaquetado.crear(**dict(datos_paquete, precio_compra=precio_compra))
+        DescPorPlazo.crear([producto], "Plazo", porcentaje, 1, 1, 31, 12)
+
+        assert Descuento.precio_con_descuento(producto, HOY) == esperado
+
+    def test_redondeo_comercial(self, datos_paquete):
+        """[CP-337]"""
+        # 2240,09 × 0,50 = 1120,045: la mitad sube a 1120,05 (no queda en 1120,04).
+        producto = ProductoEmpaquetado.crear(
+            **dict(datos_paquete, precio_compra=Decimal("1000.04"))
+        )
+        DescPorPlazo.crear([producto], "Plazo", 50, 1, 1, 31, 12)
+
+        assert producto.precio_venta == Decimal("2240.09")
+        assert Descuento.precio_con_descuento(producto, HOY) == Decimal("1120.05")
+
+    def test_precio_rebajado_con_el_porcentaje_del_descuento(
+        self, datos_paquete, desc_expiracion, paquete_expirable
+    ):
+        """[CP-369]"""
+        producto = ProductoEmpaquetado.crear(
+            **dict(datos_paquete, precio_compra=Decimal("1000.04"))
+        )
+        plazo = DescPorPlazo.crear([producto], "Plazo", 50, 1, 1, 31, 12).desactivar()
+
+        # Con el porcentaje del propio descuento, se aplique o no: los dos están inactivos.
+        assert plazo.precio_rebajado(producto) == Decimal("1120.05")  # 1120,045: la mitad sube
+        assert desc_expiracion.precio_rebajado(paquete_expirable) == Decimal("1680.00")
+
+
+# ############################################################################
+# UN DESCUENTO DADO DE BAJA NO CONGELA LOS LOTES — RNF-05, D-167, D-713, D-725
+# ############################################################################
+
+
+def guardados(producto):
+    """Los lotes guardados del producto, como (cantidad, fecha)."""
+    return [(lote.cant_unidades, lote.fecha_expiracion) for lote in producto.lotes.all()]
+
+
+class TestDescuentoDadoDeBajaYLotes:
+    @pytest.mark.parametrize("operacion", ["aplicar", "precio", "cargar", "vender", "fraccionar"])
+    def test_no_se_aplica_y_los_lotes_siguen_funcionando(
+        self, desc_expiracion, paquete_expirable, paquete_expirable_por_peso, operacion
+    ):
+        """[CP-509]"""
+        # El producto tiene un lote dentro de la anticipación: sin la baja, se aplicaría.
+        if operacion == "fraccionar":
+            producto = paquete_expirable_por_peso
+            descuento = DescPorExpiracion.crear("Vto cemento", 30, 10, producto)
+            producto.cargar_lotes([(Decimal("12"), en(3))], fecha=HOY)
+        else:
+            producto, descuento = paquete_expirable, desc_expiracion
+            producto.cargar_lotes([(Decimal("30"), en(3))], fecha=HOY)
+        descuento.dar_baja()
+        descuento.refresh_from_db()
+        estado = descuento.estado_desc
+
+        if operacion == "aplicar":
+            assert not descuento.aplica_en(HOY)
+            assert Descuento.porcentaje_vigente(producto, HOY) == 0
+        elif operacion == "precio":
+            assert Descuento.precio_con_descuento(producto, HOY) == producto.precio_venta
+        elif operacion == "cargar":
+            producto.cargar_lotes([(Decimal("30"), en(9))], fecha=HOY)
+            assert guardados(producto) == [(Decimal("30"), en(9))]
+        elif operacion == "vender":
+            producto.descontar_lotes(Decimal("5"), fecha=HOY)
+            assert guardados(producto) == [(Decimal("25"), en(3))]
+        else:
+            _, _, propuesta = producto.fraccionar(2)
+            assert propuesta == [(en(3), Decimal("50"))]
+
+        descuento.refresh_from_db()
+        assert (descuento.baja, descuento.estado_desc) == (True, estado)
+
+    def test_un_descuento_nuevo_usa_los_lotes_del_producto(
+        self, desc_expiracion, paquete_expirable
+    ):
+        """[CP-510]"""
+        paquete_expirable.cargar_lotes([(Decimal("10"), en(3)), (Decimal("20"), en(60))], fecha=HOY)
+        desc_expiracion.dar_baja()
+
+        with (
+            patch(NOTIFICAR_PROMOCION) as notificar,
+            freeze_time("2026-10-18 12:00:00"),
+        ):
+            nuevo = DescPorExpiracion.crear("Vencimiento latex nuevo", 15, 5, paquete_expirable)
+
+        nuevo.refresh_from_db()
+        assert nuevo.estado_desc == "Activo"  # el lote de 10 vence en 3 días
+        assert [llamada.args[0].pk for llamada in notificar.call_args_list] == [nuevo.pk]
+        assert Descuento.porcentaje_vigente(paquete_expirable, HOY) == 15
+        assert paquete_expirable.unidades_por_cargar() == Decimal("0")
+
+
+# ############################################################################
+# 23. OPCIONES EN LA BASE — MR (enum estado_desc), D-329
+# ############################################################################
+
+
+class TestOpcionesEnLaBase:
+    @pytest.mark.parametrize("estado", ["Pausado", ""])
+    def test_la_base_rechaza_un_estado_invalido(self, desc_plazo, estado):
+        """[CP-592] paso 1"""
+        with pytest.raises(IntegrityError), transaction.atomic():
+            Descuento.objects.filter(pk=desc_plazo.pk).update(estado_desc=estado)
+
+    @pytest.mark.parametrize("estado", ["Activo", "Inactivo"])
+    def test_la_base_acepta_cada_estado(self, desc_plazo, estado):
+        """[CP-592] paso 2"""
+        Descuento.objects.filter(pk=desc_plazo.pk).update(estado_desc=estado)
+        assert Descuento.objects.get(pk=desc_plazo.pk).estado_desc == estado
+
+
+# ############################################################################
+# LOS DÍAS DE ANTICIPACIÓN HASTA 4.380 — D-701
+# ############################################################################
+
+
+@pytest.mark.django_db
+class TestDiasDeAnticipacionHasta4380:
+    def test_los_dias_de_anticipacion_hasta_4380(
+        self, paquete_expirable, paquete_expirable_por_peso
+    ):
+        """[CP-1309]"""
+        descuento = DescPorExpiracion.crear("Vto", 25, 4380, paquete_expirable)
+        assert descuento.dias_anticipacion == 4380
+
+        with pytest.raises(ValidationError) as rechazo:
+            descuento.modificar("Vto", 25, 4381)
+        assert rechazo.value.message_dict == {
+            "dias_anticipacion": ["Los días de anticipación no pueden superar 4.380."]
+        }
+
+        with pytest.raises(ValidationError) as rechazo:
+            DescPorExpiracion.crear("Otro", 25, 4381, paquete_expirable_por_peso)
+        assert rechazo.value.message_dict == {
+            "dias_anticipacion": ["Los días de anticipación no pueden superar 4.380."]
+        }
+
+        descuento.refresh_from_db()
+        assert descuento.dias_anticipacion == 4380
+        assert DescPorExpiracion.objects.count() == 1
+
+
+# ############################################################################
+# 31. LOS LOTES DEL PRODUCTO — CU-90, CU-119, RNF-05, RNF-06; D-455, D-725
+# ############################################################################
+
+
+class TestCrearConLotesDelProducto:
+    def test_crear_un_descuento_para_un_producto_con_lotes(self, datos_paquete):
+        """[CP-1324]"""
+
+        def expirable(codigo, stock):
+            return ProductoEmpaquetado.crear(
+                **dict(
+                    datos_paquete,
+                    nombre=f"Latex {codigo}",
+                    cod_producto=codigo,
+                    es_expirable=True,
+                    cant_stock=Decimal(stock),
+                )
             )
 
-        restantes = [lote.dias_restantes for lote in descuento_expiracion.lotes.all()]
+        con_lote_cercano = expirable("LAT004", "30")
+        con_lote_lejano = expirable("LAT005", "10")
+        sin_lotes = expirable("LAT006", "0")
+        con_lote_cercano.cargar_lotes([(Decimal("10"), en(5)), (Decimal("20"), en(60))], fecha=HOY)
+        con_lote_lejano.cargar_lotes([(Decimal("10"), en(60))], fecha=HOY)
 
-        assert restantes == [10, 30, 50]
+        with (
+            patch(NOTIFICAR_PROMOCION) as notificar,
+            freeze_time("2026-10-18 12:00:00"),
+        ):
+            activo = DescPorExpiracion.crear("Vto 4", 25, 10, con_lote_cercano)
+            lejano = DescPorExpiracion.crear("Vto 5", 25, 10, con_lote_lejano)
+            vacio = DescPorExpiracion.crear("Vto 6", 25, 10, sin_lotes)
 
-    def test_eliminar_el_descuento_arrastra_los_lotes(self, descuento_expiracion, lote):
-        """Un lote no significa nada fuera del descuento que lo agrupa."""
-        descuento_expiracion.delete()
-
-        assert Lote.objects.count() == 0
+        estados = [
+            DescPorExpiracion.objects.get(pk=d.pk).estado_desc for d in (activo, lejano, vacio)
+        ]
+        assert estados == ["Activo", "Inactivo", "Inactivo"]
+        assert [llamada.args[0].pk for llamada in notificar.call_args_list] == [activo.pk]

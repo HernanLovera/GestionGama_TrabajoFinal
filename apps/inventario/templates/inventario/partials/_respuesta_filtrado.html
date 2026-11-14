@@ -1,0 +1,22 @@
+{% comment %}
+  RESPUESTA AL FILTRAR - Gestion Gama
+  ----------------------------------------------------------------------------
+  Lo que devuelve el servidor cuando el usuario cambia un filtro o escribe en
+  la busqueda, sin recargar la pagina:
+
+    - la tabla, que reemplaza a la anterior (es el destino del formulario);
+    - los desplegables de categoria, la grilla de marca, modelo, estado y
+      tamano, y el contador de productos, que estan fuera de la tabla. Llegan
+      marcados con hx-swap-oob para que HTMX los reemplace tambien, cada uno
+      por su id.
+{% endcomment %}
+
+{% include "inventario/partials/_tabla_productos.html" %}
+
+{% include "inventario/partials/_filtro_categorias.html" with oob=True %}
+
+{% include "inventario/partials/_filtro_atributos.html" with oob=True %}
+
+<span class="contador" id="contador-productos" hx-swap-oob="true">
+    {{ total_resultados }} producto{% if total_resultados != 1 %}s{% endif %}
+</span>

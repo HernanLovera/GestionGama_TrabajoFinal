@@ -1,12 +1,12 @@
 /* ============================================================================
    VENTAS — Gestión Gama
    ----------------------------------------------------------------------------
-   Estilos propios de la pantalla de ventas. Se carga DESPUÉS de inventario.css,
-   del que reutiliza la barra superior, los filtros, la tabla y las filas
-   desplegables.
+   Estilos propios de la pantalla de ventas. La barra superior, los filtros,
+   la tabla, las filas desplegables y las pestañas son los de todas las
+   pantallas (pantallas.css).
 
-   Acá solo va lo que esa base no cubre: los estados de venta, el botón de
-   anulación, el de lista de productos y el modal de detalle.
+   Acá solo va lo propio: la fila de cada venta, los estados de venta, el
+   botón de la lista de productos y la ventana de los productos de una venta.
 
    No declara colores literales: todos vienen de temas.css.
    ============================================================================ */
@@ -35,6 +35,29 @@
     user-select: none;
 }
 
+.fila-venta .col-codigo-venta .nombre-contenido {
+    display: inline-flex;
+    align-items: center;
+}
+
+/* Al abrirse, la flecha rota 90 grados: pasa de apuntar a la derecha
+   (detalle oculto) a apuntar hacia abajo (detalle visible) */
+.fila-venta.abierta .flecha-expandir {
+    transform: rotate(90deg);
+    color: var(--acento);
+}
+
+.fila-venta:hover .flecha-expandir {
+    color: var(--acento);
+}
+
+/* La fila abierta se marca con una barra de acento a la izquierda, para que se
+   vea claramente a qué venta pertenece el detalle */
+.fila-venta.abierta {
+    background: var(--input-bg);
+    box-shadow: inset 3px 0 0 var(--acento);
+}
+
 /* ---------------------------------------------------------------------------
    ESTADOS DE VENTA
 
@@ -53,62 +76,29 @@
     background: rgba(0, 0, 0, 0.15);
 }
 
-/* ---------------------------------------------------------------------------
-   BOTÓN DE LISTA DE PRODUCTOS
-
-   Va en su propia columna y no entre las acciones porque no modifica nada:
-   solo muestra información. Lleva texto además del icono para que esa
-   diferencia quede clara sin necesidad de pasar el mouse.
-   --------------------------------------------------------------------------- */
-.btn-lista-productos {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    padding: 5px 11px;
-    background: var(--input-bg);
-    border: 1px solid var(--input-border);
-    color: var(--texto-secundario);
-    font-family: inherit;
-    font-size: 0.6rem;
-    letter-spacing: 0.8px;
-    text-transform: uppercase;
-    cursor: pointer;
-    transition: all 0.2s ease;
-}
-
-.btn-lista-productos:hover {
-    border-color: var(--acento);
+/* La reserva pendiente, que espera que se la confirme o se la cancele, va con
+   el color de acento. La confirmada usa el de la venta exitosa. */
+.tag-pendiente {
     color: var(--acento);
-}
-
-.btn-lista-productos svg {
-    width: 13px;
-    height: 13px;
-    flex-shrink: 0;
+    border-color: var(--acento);
+    background: rgba(0, 0, 0, 0.15);
 }
 
 /* ---------------------------------------------------------------------------
-   BOTÓN DE ANULACIÓN
+   LISTA DE RESERVAS
 
-   Rojo, igual que el de baja en inventario: son acciones de la misma
-   naturaleza, y usar el mismo color evita que el usuario tenga que aprender
-   dos códigos distintos.
+   La fila de una reserva no se despliega: el código va destacado como el de
+   la venta, pero sin el cursor de despliegue. Los dos botones de una reserva
+   pendiente van uno al lado del otro.
    --------------------------------------------------------------------------- */
-.btn-icono.anular {
-    border-color: var(--accion-eliminar-borde);
-    color: var(--accion-eliminar);
+.tabla .col-codigo-reserva {
+    font-family: "Consolas", "Courier New", monospace;
+    font-weight: 500;
 }
 
-.btn-icono.anular:hover:not(:disabled) {
-    background: var(--accion-eliminar-fondo);
-    border-color: var(--accion-eliminar);
-}
-
-/* Una venta ya anulada no puede volver a anularse. Se muestra atenuado en
-   lugar de ocultarlo, para que la columna no quede vacía y desalineada. */
-.btn-icono.anular:disabled {
-    opacity: 0.25;
-    cursor: not-allowed;
+.acciones-reserva {
+    display: inline-flex;
+    gap: 6px;
 }
 
 /* ---------------------------------------------------------------------------
@@ -140,7 +130,7 @@
 }
 
 /* ---------------------------------------------------------------------------
-   MODAL DE DETALLE
+   VENTANA DE LOS PRODUCTOS DE UNA VENTA
 
    Dos columnas unidas: la izquierda da el contexto —quién, cuándo, cómo pagó—
    y la derecha el desglose de qué se llevó.
@@ -281,7 +271,63 @@
 }
 
 /* ---------------------------------------------------------------------------
-   RESPONSIVE (RNF-08)
+   VENTANA DE LA ANULACION
+
+   Las dos columnas del detalle más una tercera, con la razón y las notas.
+   La línea divisoria la separa del detalle, como la que separa los datos de
+   los productos.
+   --------------------------------------------------------------------------- */
+.modal-caja-venta-anular {
+    max-width: 1180px;
+}
+
+.venta-anular {
+    flex: 0 0 280px;
+    padding: 22px 24px;
+    border-left: 1px solid var(--linea);
+}
+
+.venta-anular .modal-titulo {
+    margin-bottom: 14px;
+}
+
+/* Los campos y los botones, uno debajo del otro con la misma separación que
+   los de Registrar venta. */
+.venta-anular form {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+}
+
+/* ---------------------------------------------------------------------------
+   VENTANAS DE LA CANCELACION Y LA CONFIRMACION DE UNA RESERVA
+
+   Las dos columnas del detalle y, debajo, la pregunta con sus botones (la
+   cancelación) o el paso del cobro (la confirmación). La línea divisoria la
+   separa del detalle, como la que separa los datos de los productos.
+   --------------------------------------------------------------------------- */
+.reserva-cancelar,
+.reserva-confirmar {
+    padding: 18px 24px 22px;
+    border-top: 1px solid var(--linea);
+}
+
+/* El título de la confirmación va arriba de las columnas, con su mismo
+   relleno, para quedar alineado con "Datos de la reserva". */
+.modal-caja-venta > .modal-titulo {
+    margin: 0;
+    padding: 22px 24px 0;
+}
+
+/* El método de pago: el mismo ancho que en Registrar venta, para que el
+   selector no se estire por toda la ventana. */
+.reserva-confirmar .venta-campo-bloque {
+    max-width: 260px;
+    margin-bottom: 14px;
+}
+
+/* ---------------------------------------------------------------------------
+   PANTALLAS ANGOSTAS
 
    Por debajo de 800px las dos columnas se apilan: a 270px la de datos más la
    tabla no entran una al lado de la otra.
@@ -295,5 +341,11 @@
         flex: none;
         border-right: none;
         border-bottom: 1px solid var(--linea);
+    }
+
+    .venta-anular {
+        flex: none;
+        border-left: none;
+        border-top: 1px solid var(--linea);
     }
 }

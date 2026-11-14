@@ -1,0 +1,114 @@
+{% comment %}
+  LISTA DE CLASIFICACIONES - Gestion Gama
+  ----------------------------------------------------------------------------
+  Fragmento con el formulario de alta y el listado. Es lo que HTMX reemplaza
+  tras cada alta, dejando intacto el encabezado del modal.
+
+  Se devuelve la lista entera y no solo el elemento nuevo porque los registros
+  se muestran ordenados por nombre: insertar el ultimo al final romperia ese
+  orden, y calcular su posicion desde el navegador duplicaria en JavaScript una
+  regla que ya esta en el modelo.
+
+  El identificador "clasificacion" del contexto es lo que permite que las cuatro
+  gestiones compartan este fragmento: se usa para construir las URLs de alta y
+  baja, que difieren unicamente en ese tramo.
+
+  El boton de alta y el tacho de cada fila se muestran siempre: si el usuario no
+  tiene el permiso de la operacion, al usarlos se le informa que no tiene acceso.
+{% endcomment %}
+
+{% if mensaje_exito %}
+<div class="modal-exito clasificacion-exito" role="status">
+    <p>{{ mensaje_exito }}</p>
+</div>
+{% endif %}
+
+{% if mensaje_error %}
+<div class="modal-error clasificacion-error" role="alert">
+    <p>{{ mensaje_error }}</p>
+</div>
+{% endif %}
+
+{# ---- Alta ---- #}
+<form class="clasificacion-alta"
+      hx-post="{% url 'inventario:crear_clasificacion' clasificacion %}"
+      hx-target="#clasificaciones-cuerpo"
+      hx-swap="innerHTML"
+      data-sin-carga>
+    {% csrf_token %}
+
+    {% comment %}
+      El boton se habilita desde JavaScript unicamente cuando el campo tiene
+      contenido valido. Se usa el atributo disabled y no una simple validacion
+      al enviar porque asi el usuario ve de antemano que el boton no esta
+      disponible, en lugar de descubrirlo al pulsarlo.
+    {% endcomment %}
+    <button type="submit" class="btn-agregar-clasificacion"
+            disabled aria-label="Agregar {{ singular }}">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+             stroke-width="2.2" aria-hidden="true">
+            <line x1="12" y1="5" x2="12" y2="19"></line>
+            <line x1="5" y1="12" x2="19" y2="12"></line>
+        </svg>
+    </button>
+
+    <input type="text" name="nombre" class="campo-clasificacion"
+           placeholder="Nombre {{ articulo }} nuev{{ genero }} {{ singular }}"
+           maxlength="30" autocomplete="off"
+           value="{{ form.nombre.value|default:'' }}">
+
+    {% comment %}
+      Categoria padre (solo en las categorias): si se elige, la nueva queda como
+      su subcategoria; si no, es una categoria raiz. Las opciones son las
+      categorias activas.
+    {% endcomment %}
+    {% if form.padre %}
+    <label class="clasificacion-padre">
+        {{ form.padre.label }}
+        {{ form.padre }}
+    </label>
+    {% endif %}
+</form>
+
+{% if form.errors %}
+<div class="modal-error clasificacion-error">
+    {% for campo, errores in form.errors.items %}
+        {% for error in errores %}
+            <p>{{ error }}</p>
+        {% endfor %}
+    {% endfor %}
+</div>
+{% endif %}
+
+{# ---- Listado ---- #}
+<ul class="clasificacion-lista">
+    {% for item in items %}
+    <li class="clasificacion-item">
+        <span class="clasificacion-nombre">{{ item.nombre }}</span>
+
+        {% comment %}
+          Tacho de basura: solicita la baja de la clasificacion.
+
+          No da de baja directamente: el sistema verifica que nada la use y
+          muestra la ventana de confirmacion (o lo que impide la baja), que
+          reemplaza a este modal. Por eso hx-target apunta al contenedor de
+          modales y no a este fragmento.
+        {% endcomment %}
+        <button type="button" class="btn-eliminar-clasificacion"
+                hx-get="{% url 'inventario:solicitar_baja_clasificacion' clasificacion item.pk %}"
+                hx-target="#modal-contenedor"
+                hx-swap="innerHTML"
+                data-sin-carga
+                aria-label="Dar de baja {{ item.nombre }}">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                 stroke-width="1.6" aria-hidden="true">
+                <path d="M3 6h18M8 6V4a1 1 0 011-1h6a1 1 0 011 1v2m3 0v14a2 2 0 01-2 2H7a2 2 0 01-2-2V6"></path>
+            </svg>
+        </button>
+    </li>
+    {% empty %}
+    <li class="clasificacion-vacio">
+        Todavia no hay {{ titulo|lower }} registrad{{ genero }}s.
+    </li>
+    {% endfor %}
+</ul>

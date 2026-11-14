@@ -1,0 +1,57 @@
+{% comment %}
+  CONSULTA DE LOS PERMISOS DE UN ROL - Gestion Gama (CU-73)
+  ----------------------------------------------------------------------------
+  El nombre y la descripcion del rol, y sus permisos agrupados por modulo:
+  cada modulo tiene una fila de titulo y debajo sus permisos, con su
+  descripcion. Es de SOLO LECTURA: para cambiar los permisos hay que usar el
+  boton de modificar de la fila. Se arma como la consulta de un descuento por
+  plazo.
+{% endcomment %}
+
+<div class="modal-fondo">
+    <div class="modal-caja modal-caja-productos" role="dialog" aria-modal="true"
+         aria-labelledby="titulo-consulta-rol">
+        <div class="modal-contenido">
+
+            {# ---- Encabezado: el rol y el cierre ---- #}
+            <div class="productos-encabezado">
+                <div>
+                    <h2 class="modal-titulo" id="titulo-consulta-rol">{{ rol.nombre_rol }}</h2>
+                    <p class="modal-nota">{{ rol.descripcion }}</p>
+                </div>
+                <button type="button" class="modal-cerrar" onclick="cerrarModal()"
+                        aria-label="Cerrar">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                         stroke-width="2" aria-hidden="true">
+                        <line x1="18" y1="6" x2="6" y2="18"></line>
+                        <line x1="6" y1="6" x2="18" y2="18"></line>
+                    </svg>
+                </button>
+            </div>
+
+            {# ---- Permisos ---- #}
+            <div class="productos-tabla">
+                <table class="tabla tabla-permisos">
+                    <thead>
+                        <tr>
+                            <th>Descripción</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for modulo, permisos in grupos %}
+                        <tr class="fila-modulo">
+                            <td>{{ modulo }}</td>
+                        </tr>
+                        {% for permiso in permisos %}
+                        <tr>
+                            <td>{{ permiso.descripcion }}</td>
+                        </tr>
+                        {% endfor %}
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+
+        </div>
+    </div>
+</div>

@@ -1,25 +1,22 @@
 {% comment %}
-  EDICION DE DESCUENTO POR PLAZO - Gestion Gama (RF-08)
+  MODIFICACION DE DESCUENTO POR PLAZO - Gestion Gama
   ----------------------------------------------------------------------------
-  Permite cambiar el nombre, el porcentaje, las fechas y la lista de productos.
+  Permite cambiar unicamente el nombre y el porcentaje. Las fechas y los
+  productos no se modifican: se muestran como informacion, para que el usuario
+  sepa sobre que descuento esta operando.
 
-  Las fechas y los productos llegan precargados con los valores actuales: sin
-  eso, el usuario abriria el formulario en blanco y tendria que rearmar todo
-  aunque solo quisiera corregir un porcentaje.
-
-  El selector de productos funciona igual que en el alta: buscar, elegir una
-  sugerencia, y pulsar el mas para agregarla a la lista. El tacho de basura de
-  cada fila la quita, dejandola disponible para volver a agregarse.
+  Si no se puede modificar (sin el permiso, o el descuento no existe), el modal
+  solo muestra el aviso.
 {% endcomment %}
 
 <div class="modal-fondo">
-    <div class="modal-caja modal-caja-descuento" role="dialog" aria-modal="true"
+    <div class="modal-caja modal-caja-angosta" role="dialog" aria-modal="true"
          aria-labelledby="titulo-editar-plazo">
 
         <div class="modal-contenido">
 
             <div class="modal-encabezado">
-                <h2 class="modal-titulo" id="titulo-editar-plazo">Editar plazo</h2>
+                <h2 class="modal-titulo" id="titulo-editar-plazo">Modificar descuento p. plazo</h2>
                 <button type="button" class="modal-cerrar" onclick="cerrarModal()"
                         aria-label="Cerrar">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
@@ -30,120 +27,16 @@
                 </button>
             </div>
 
+            {% if aviso %}
+            <div class="modal-error" role="alert">
+                <p>{{ aviso }}</p>
+            </div>
+            {% else %}
             <form hx-post="{% url 'descuentos:confirmar_editar_plazo' descuento.pk %}"
                   hx-target="#modal-contenedor"
                   hx-swap="innerHTML"
                   data-sin-carga>
                 {% csrf_token %}
-
-                <div class="modal-campo modal-campo-ancho">
-                    <label for="id_nombre">Nombre:</label>
-                    <input type="text" name="nombre" id="id_nombre"
-                           value="{{ form.nombre.value|default_if_none:'' }}"
-                           maxlength="100" placeholder="Texto" autocomplete="off"
-                           required autofocus>
-                </div>
-
-                <div class="modal-campo modal-campo-ancho">
-                    <label for="id_porcentaje">Porcentaje desc.:</label>
-                    <input type="number" name="porcentaje" id="id_porcentaje"
-                           value="{{ form.porcentaje.value|default_if_none:'' }}"
-                           min="1" max="99" step="1" placeholder="0"
-                           autocomplete="off" required>
-                    <span class="modal-sufijo">%</span>
-                </div>
-
-                {% comment %}
-                  Las fechas van sin anio: el plazo se repite todas las
-                  temporadas. La validacion real la hace el formulario del lado
-                  del servidor, que ademas verifica que la fecha exista en el
-                  calendario.
-                {% endcomment %}
-                <div class="modal-campo modal-campo-ancho">
-                    <label for="id_fecha_inicio">Dia de inicio:</label>
-                    <input type="text" name="fecha_inicio" id="id_fecha_inicio"
-                           value="{{ form.fecha_inicio.value|default_if_none:'' }}"
-                           maxlength="5" placeholder="DD/MM" autocomplete="off" required>
-                </div>
-
-                <div class="modal-campo modal-campo-ancho">
-                    <label for="id_fecha_fin">Dia de finalizacion:</label>
-                    <input type="text" name="fecha_fin" id="id_fecha_fin"
-                           value="{{ form.fecha_fin.value|default_if_none:'' }}"
-                           maxlength="5" placeholder="DD/MM" autocomplete="off" required>
-                </div>
-
-                {# ---- Selector de productos ---- #}
-                <div class="selector-producto">
-
-                    <div class="modal-campo modal-campo-ancho">
-                        <label for="buscar-producto">Productos:</label>
-
-                        {% comment %}
-                          Las sugerencias van DENTRO del envoltorio del buscador
-                          y no como elemento hermano: asi se alinean exactamente
-                          con el campo y no con la fila entera, que incluye la
-                          etiqueta y el boton de agregar.
-                        {% endcomment %}
-                        <div class="buscador-envoltorio">
-                            <span class="buscador-icono" aria-hidden="true">
-                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                                     stroke-width="2">
-                                    <circle cx="11" cy="11" r="8"></circle>
-                                    <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
-                                </svg>
-                            </span>
-                            <input type="text" id="buscar-producto" name="busqueda"
-                                   placeholder="Buscar producto..." autocomplete="off"
-                                   hx-get="{% url 'descuentos:buscar_producto_plazo' %}"
-                                   hx-trigger="keyup changed delay:300ms"
-                                   hx-target="#sugerencias-producto"
-                                   hx-swap="innerHTML"
-                                   data-sin-carga>
-
-                            <div id="sugerencias-producto" class="sugerencias-producto"></div>
-                        </div>
-
-                        <button type="button" class="btn-agregar-producto"
-                                id="btn-agregar-producto" disabled
-                                onclick="agregarProducto()"
-                                aria-label="Agregar el producto a la lista">
-                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                                 stroke-width="2.4" aria-hidden="true">
-                                <line x1="12" y1="5" x2="12" y2="19"></line>
-                                <line x1="5" y1="12" x2="19" y2="12"></line>
-                            </svg>
-                        </button>
-                    </div>
-
-                    {# Identificadores de los productos, separados por comas #}
-                    <input type="hidden" name="productos" id="id_productos"
-                           value="{{ form.productos.value|default_if_none:'' }}">
-
-                    {# Lista de productos alcanzados #}
-                    <div class="elegidos-lista" id="elegidos-lista">
-                        {% for producto in elegidos %}
-                        <div class="elegido-item" data-identificador="{{ producto.identificador }}">
-                            <span class="item-nombre">{{ producto.nombre }}</span>
-                            <span class="item-separador">&ndash;</span>
-                            <span class="item-codigo">{{ producto.codigo }}</span>
-                            <button type="button" class="btn-quitar"
-                                    onclick="quitarProducto('{{ producto.identificador|escapejs }}')"
-                                    aria-label="Quitar {{ producto.nombre }} de la lista">
-                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                                     stroke-width="1.7" aria-hidden="true">
-                                    <path d="M3 6h18M8 6V4a1 1 0 011-1h6a1 1 0 011 1v2m3 0v14a2 2 0 01-2 2H7a2 2 0 01-2-2V6"></path>
-                                </svg>
-                            </button>
-                        </div>
-                        {% empty %}
-                        <p class="elegidos-vacio" id="elegidos-vacio">
-                            Este plazo no tiene productos asignados.
-                        </p>
-                        {% endfor %}
-                    </div>
-
-                </div>
 
                 {% if form.errors %}
                 <div class="modal-error">
@@ -155,178 +48,39 @@
                 </div>
                 {% endif %}
 
+                <div class="modal-campo modal-campo-ancho">
+                    <label for="id_nombre_desc">Nombre:</label>
+                    <input type="text" name="nombre_desc" id="id_nombre_desc"
+                           value="{{ form.nombre_desc.value|default_if_none:'' }}"
+                           maxlength="50" placeholder="Texto" autocomplete="off" autofocus>
+                </div>
+
+                <div class="modal-campo modal-campo-ancho">
+                    <label for="id_porcentaje_desc">Porcentaje desc.:</label>
+                    <input type="number" name="porcentaje_desc" id="id_porcentaje_desc"
+                           value="{{ form.porcentaje_desc.value|default_if_none:'' }}"
+                           min="1" max="99" step="1" placeholder="0" autocomplete="off">
+                    <span class="modal-sufijo">%</span>
+                </div>
+
+                <div class="modal-nota">
+                    Este plazo rige del
+                    <strong>{{ descuento.dia_inicio|stringformat:"02d" }}/{{ descuento.mes_inicio|stringformat:"02d" }}</strong>
+                    al
+                    <strong>{{ descuento.dia_finalizacion|stringformat:"02d" }}/{{ descuento.mes_finalizacion|stringformat:"02d" }}</strong>
+                    de cada año, sobre
+                    <strong>{{ descuento.cantidad_productos }} producto{{ descuento.cantidad_productos|pluralize }}</strong>.
+                    Las fechas y los productos no se modifican.
+                </div>
+
                 <div class="modal-acciones">
-                    <button type="submit" class="btn btn-primario">Aceptar</button>
+                    <button type="submit" class="btn btn-primario">Guardar</button>
                     <button type="button" class="btn btn-secundario"
                             onclick="cerrarModal()">Cancelar</button>
                 </div>
             </form>
+            {% endif %}
 
         </div>
     </div>
 </div>
-
-<script>
-    // Producto resaltado en las sugerencias, a la espera de que se pulse el
-    // boton mas. null cuando no hay ninguno elegido.
-    let productoPendiente = null;
-
-    /**
-     * Marca una sugerencia como elegida, sin agregarla todavia.
-     *
-     * Se separa la eleccion del agregado porque el flujo tiene dos pasos: el
-     * usuario elige de la lista y despues confirma con el boton mas. Agregarlo
-     * de una haria imposible corregir un clic equivocado sin tener que quitarlo
-     * de la lista.
-     *
-     * @param {string} identificador  Tipo y clave, como "empaquetado-14".
-     * @param {string} nombre         Nombre del producto.
-     * @param {string} codigo         Codigo del producto.
-     */
-    function elegirSugerencia(identificador, nombre, codigo) {
-        // Un producto ya en la lista no puede volver a agregarse: aplicar dos
-        // veces el mismo descuento al mismo producto no tiene sentido.
-        if (yaAgregado(identificador)) return;
-
-        productoPendiente = { identificador, nombre, codigo };
-
-        document.getElementById("buscar-producto").value = nombre;
-        document.getElementById("sugerencias-producto").innerHTML = "";
-        document.getElementById("btn-agregar-producto").disabled = false;
-    }
-
-    /**
-     * Indica si un producto ya esta en la lista.
-     *
-     * @param {string} identificador  Tipo y clave del producto.
-     * @returns {boolean}
-     */
-    function yaAgregado(identificador) {
-        const actuales = document.getElementById("id_productos").value;
-        return actuales.split(",").includes(identificador);
-    }
-
-    /**
-     * Agrega a la lista el producto elegido en las sugerencias.
-     */
-    function agregarProducto() {
-        if (!productoPendiente) return;
-        if (yaAgregado(productoPendiente.identificador)) return;
-
-        // ---- Campo oculto ----
-        const campo = document.getElementById("id_productos");
-        const actuales = campo.value ? campo.value.split(",") : [];
-        actuales.push(productoPendiente.identificador);
-        campo.value = actuales.join(",");
-
-        // ---- Fila visible ----
-        const vacio = document.getElementById("elegidos-vacio");
-        if (vacio) vacio.remove();
-
-        document.getElementById("elegidos-lista").appendChild(
-            crearFila(productoPendiente)
-        );
-
-        // ---- Limpieza ----
-        productoPendiente = null;
-        const buscador = document.getElementById("buscar-producto");
-        buscador.value = "";
-        buscador.focus();
-        document.getElementById("btn-agregar-producto").disabled = true;
-    }
-
-    /**
-     * Construye la fila de un producto de la lista.
-     *
-     * Se arma con createElement y textContent en lugar de innerHTML con una
-     * plantilla: el nombre viene de la base de datos, y armarlo como cadena
-     * permitiria que un producto llamado con caracteres de marcado alterara la
-     * estructura de la pagina.
-     *
-     * @param {Object} producto  Datos del producto.
-     * @returns {HTMLElement}
-     */
-    function crearFila(producto) {
-        const fila = document.createElement("div");
-        fila.className = "elegido-item";
-        fila.dataset.identificador = producto.identificador;
-
-        fila.appendChild(crearTramo("item-nombre", producto.nombre));
-        fila.appendChild(crearTramo("item-separador", "\u2013"));
-        fila.appendChild(crearTramo("item-codigo", producto.codigo));
-
-        const boton = document.createElement("button");
-        boton.type = "button";
-        boton.className = "btn-quitar";
-        boton.setAttribute("aria-label", "Quitar " + producto.nombre + " de la lista");
-        boton.onclick = function () {
-            quitarProducto(producto.identificador);
-        };
-        boton.innerHTML =
-            '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" ' +
-            'stroke-width="1.7" aria-hidden="true"><path d="M3 6h18M8 6V4a1 ' +
-            '1 0 011-1h6a1 1 0 011 1v2m3 0v14a2 2 0 01-2 2H7a2 2 0 01-2-2V6">' +
-            '</path></svg>';
-
-        fila.appendChild(boton);
-
-        return fila;
-    }
-
-    /**
-     * Crea un tramo de texto de la fila.
-     *
-     * @param {string} clase  Clase CSS del elemento.
-     * @param {string} texto  Contenido.
-     * @returns {HTMLElement}
-     */
-    function crearTramo(clase, texto) {
-        const tramo = document.createElement("span");
-        tramo.className = clase;
-        tramo.textContent = texto;
-        return tramo;
-    }
-
-    /**
-     * Quita un producto de la lista, dejandolo disponible para volver a
-     * agregarse.
-     *
-     * @param {string} identificador  Tipo y clave del producto.
-     */
-    function quitarProducto(identificador) {
-        // ---- Campo oculto ----
-        const campo = document.getElementById("id_productos");
-        const actuales = campo.value.split(",").filter(function (valor) {
-            return valor && valor !== identificador;
-        });
-        campo.value = actuales.join(",");
-
-        // ---- Fila visible ----
-        const fila = document.querySelector(
-            '[data-identificador="' + identificador + '"]'
-        );
-        if (fila) fila.remove();
-
-        // Si no queda ninguno, vuelve el aviso de lista vacia.
-        if (actuales.length === 0) {
-            const vacio = document.createElement("p");
-            vacio.className = "elegidos-vacio";
-            vacio.id = "elegidos-vacio";
-            vacio.textContent = "Este plazo no tiene productos asignados.";
-            document.getElementById("elegidos-lista").appendChild(vacio);
-        }
-    }
-
-    /*
-     * Cierra las sugerencias al hacer clic fuera del selector.
-     *
-     * Sin esto, la lista quedaria abierta tapando los productos ya agregados
-     * hasta que el usuario eligiera una opcion.
-     */
-    document.addEventListener("click", function (evento) {
-        if (evento.target.closest(".selector-producto")) return;
-
-        const sugerencias = document.getElementById("sugerencias-producto");
-        if (sugerencias) sugerencias.innerHTML = "";
-    });
-</script>

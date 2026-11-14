@@ -1,25 +1,29 @@
 {% comment %}
   SUGERENCIAS DEL BUSCADOR DE PRODUCTOS - Gestion Gama
   ----------------------------------------------------------------------------
-  Fragmento que devuelve la vista mientras el usuario escribe.
-
-  A diferencia del selector del descuento normal, aca las sugerencias no se
-  agregan de inmediato: al pulsar una queda resaltada en el buscador, y recien
-  el boton mas la incorpora a la lista. Separar los dos pasos permite corregir
-  un clic equivocado sin tener que quitar el producto de la tabla.
+  Fragmento que devuelve la vista mientras el usuario escribe. Elegir una
+  sugerencia le pide al sistema que agregue ese producto (por su codigo) a la
+  lista del alta, junto con los que ya estan en ella; la respuesta reemplaza
+  a la lista. Las sugerencias y el buscador se limpian recien cuando termina
+  el pedido: si se borraran antes, el boton elegido ya no estaria en la
+  pagina y HTMX no enviaria el pedido.
 {% endcomment %}
 
+{% if sin_acceso %}
+<div class="sugerencia-vacia">No tiene acceso para dar de alta descuentos por plazo.</div>
+{% else %}
 {% for producto in productos %}
-{% comment %}
-  El nombre y el codigo se escapan con escapejs porque viajan dentro de una
-  llamada de JavaScript: un producto llamado O'Ring romperia la sintaxis sin
-  ese filtro.
-{% endcomment %}
 <button type="button" class="sugerencia-item"
-        onclick="elegirSugerencia('{{ producto.identificador }}', '{{ producto.nombre|escapejs }}', '{{ producto.codigo|escapejs }}')">
+        hx-post="{% url 'descuentos:seleccionar_producto_plazo' %}"
+        hx-vals='{"cod_producto": "{{ producto.cod_producto|escapejs }}"}'
+        hx-include="#lista-productos"
+        hx-target="#lista-productos"
+        hx-swap="outerHTML"
+        hx-on::after-request="document.getElementById('sugerencias-producto').innerHTML = ''; document.getElementById('buscar-producto').value = ''"
+        data-sin-carga>
     <span class="item-nombre">{{ producto.nombre }}</span>
     <span class="item-separador">&ndash;</span>
-    <span class="item-codigo">{{ producto.codigo }}</span>
+    <span class="item-codigo">{{ producto.cod_producto }}</span>
 </button>
 {% empty %}
 <div class="sugerencia-vacia">
@@ -30,3 +34,4 @@
     {% endif %}
 </div>
 {% endfor %}
+{% endif %}

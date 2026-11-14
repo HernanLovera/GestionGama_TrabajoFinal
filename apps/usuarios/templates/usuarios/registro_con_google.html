@@ -1,0 +1,183 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% comment %}
+  Pantalla del registro con Google — Gestión Gama
+
+  Se llega después de volver de Google para registrarse. El nombre y el
+  apellido vienen de Google y se pueden corregir; el correo es el de Google y
+  solo se muestra (no es un campo: no se puede cambiar); se piden el DNI, el
+  teléfono y la dirección. No hay contraseña: la cuenta entra con Google.
+
+  Como en la pantalla del registro, Registrar envía los datos con HTMX: si
+  están bien, el servidor responde la ventana de confirmación; si no, esta
+  misma pantalla con los errores, y HTMX reemplaza solo la tarjeta. Cancelar
+  envía el formulario de abajo, que descarta los datos de Google en el
+  servidor.
+{% endcomment %}
+
+{% block title %}Registrarse con Google — Gestión Gama{% endblock %}
+
+{% block extra_css %}
+    <link rel="stylesheet" href="{% static 'css/login.css' %}">
+    <link rel="stylesheet" href="{% static 'css/registro.css' %}">
+{% endblock %}
+
+{% block content %}
+<div class="login-pantalla">
+
+    <button type="button" class="toggle-tema" onclick="alternarTema()">
+        Cambiar tema
+    </button>
+
+    <div class="login-card registro-card" id="registro-tarjeta">
+        {% comment %}
+          Cuando la respuesta trae los errores de Aceptar, la ventana de la
+          confirmación tiene que cerrarse: este contenedor vacío reemplaza al
+          de las ventanas (hx-swap-oob).
+        {% endcomment %}
+        {% if errores %}<div id="modal-contenedor" hx-swap-oob="true"></div>{% endif %}
+
+        <div class="login-contenido">
+
+            <div class="login-encabezado registro-encabezado">
+                <svg class="icono-titulo" viewBox="0 0 24 24" fill="none"
+                     stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+                    <path d="M3 7v10a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-6l-2-2H5a2 2 0 00-2 2z"></path>
+                </svg>
+                <p class="titulo">Gama</p>
+                <p class="registro-subtitulo">Registrarse con Google</p>
+            </div>
+
+            <form class="registro-form" novalidate
+                  hx-post="{% url 'usuarios:confirmar_registro_con_google' %}"
+                  hx-target="#modal-contenedor"
+                  hx-swap="innerHTML">
+                {% csrf_token %}
+
+                {# Lo que no es de un dato: por ejemplo, el correo de Google que ya tiene una cuenta. #}
+                {% for mensaje in form.non_field_errors %}
+                    <div class="login-error">{{ mensaje }}</div>
+                {% endfor %}
+
+                <div class="registro-grilla">
+            <div class="registro-celda">
+                <div class="login-campo">
+                    <div class="icono-caja">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                             stroke-width="1.5" aria-hidden="true"><path d="M20 21v-2a4 4 0 00-4-4H8a4 4 0 00-4 4v2"></path><circle cx="12" cy="7" r="4"></circle></svg>
+                    </div>
+                    <div class="campo-contenido">
+                        <label for="id_nombre_usuario">Nombre</label>
+                        <input type="text" name="nombre_usuario" id="id_nombre_usuario"
+                               placeholder="Ingrese su nombre"
+                               value="{{ form.nombre_usuario.value|default:'' }}"
+                               autocomplete="given-name">
+                    </div>
+                </div>
+                {% for mensaje in form.nombre_usuario.errors %}
+                    <div class="login-error">{{ mensaje }}</div>
+                {% endfor %}
+            </div>
+            <div class="registro-celda">
+                <div class="login-campo">
+                    <div class="icono-caja">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                             stroke-width="1.5" aria-hidden="true"><path d="M20 21v-2a4 4 0 00-4-4H8a4 4 0 00-4 4v2"></path><circle cx="12" cy="7" r="4"></circle></svg>
+                    </div>
+                    <div class="campo-contenido">
+                        <label for="id_apellido_usuario">Apellido</label>
+                        <input type="text" name="apellido_usuario" id="id_apellido_usuario"
+                               placeholder="Ingrese su apellido"
+                               value="{{ form.apellido_usuario.value|default:'' }}"
+                               autocomplete="family-name">
+                    </div>
+                </div>
+                {% for mensaje in form.apellido_usuario.errors %}
+                    <div class="login-error">{{ mensaje }}</div>
+                {% endfor %}
+            </div>
+            <div class="registro-celda">
+                <div class="login-campo">
+                    <div class="icono-caja">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                             stroke-width="1.5" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"></rect><circle cx="9" cy="12" r="2"></circle><path d="M14 10h4M14 14h4"></path></svg>
+                    </div>
+                    <div class="campo-contenido">
+                        <label for="id_dni_usuario">DNI</label>
+                        <input type="text" name="dni_usuario" id="id_dni_usuario"
+                               placeholder="Sin puntos"
+                               value="{{ form.dni_usuario.value|default:'' }}"
+                               autocomplete="off">
+                    </div>
+                </div>
+                {% for mensaje in form.dni_usuario.errors %}
+                    <div class="login-error">{{ mensaje }}</div>
+                {% endfor %}
+            </div>
+            <div class="registro-celda">
+                <div class="login-campo">
+                    <div class="icono-caja">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                             stroke-width="1.5" aria-hidden="true"><path d="M22 16.92v3a2 2 0 01-2.18 2 19.79 19.79 0 01-8.63-3.07 19.5 19.5 0 01-6-6 19.79 19.79 0 01-3.07-8.67A2 2 0 014.11 2h3a2 2 0 012 1.72c.13.96.36 1.9.7 2.81a2 2 0 01-.45 2.11L8.09 9.91a16 16 0 006 6l1.27-1.27a2 2 0 012.11-.45c.91.34 1.85.57 2.81.7A2 2 0 0122 16.92z"></path></svg>
+                    </div>
+                    <div class="campo-contenido">
+                        <label for="id_telefono_usuario">Teléfono</label>
+                        <input type="text" name="telefono_usuario" id="id_telefono_usuario"
+                               placeholder="Ingrese su teléfono"
+                               value="{{ form.telefono_usuario.value|default:'' }}"
+                               autocomplete="tel">
+                    </div>
+                </div>
+                {% for mensaje in form.telefono_usuario.errors %}
+                    <div class="login-error">{{ mensaje }}</div>
+                {% endfor %}
+            </div>
+            <div class="registro-celda registro-celda-ancha">
+                <div class="login-campo registro-campo-ancho">
+                    <div class="icono-caja">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                             stroke-width="1.5" aria-hidden="true"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0118 0z"></path><circle cx="12" cy="10" r="3"></circle></svg>
+                    </div>
+                    <div class="campo-contenido">
+                        <label for="id_direccion_usuario">Dirección</label>
+                        <input type="text" name="direccion_usuario" id="id_direccion_usuario"
+                               placeholder="Calle, número y localidad"
+                               value="{{ form.direccion_usuario.value|default:'' }}"
+                               autocomplete="street-address">
+                    </div>
+                </div>
+                {% for mensaje in form.direccion_usuario.errors %}
+                    <div class="login-error">{{ mensaje }}</div>
+                {% endfor %}
+            </div>
+            <div class="registro-celda registro-celda-ancha">
+                <div class="login-campo registro-campo-ancho">
+                    <div class="icono-caja">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                             stroke-width="1.5" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="2"></rect><path d="M22 6l-10 7L2 6"></path></svg>
+                    </div>
+                    <div class="campo-contenido">
+                        <label>Correo electrónico</label>
+                        <span>{{ correo }}</span>
+                    </div>
+                </div>
+            </div>
+                </div>
+
+                <div class="registro-acciones">
+                    <button class="login-btn registro-btn" type="submit">Registrar</button>
+                    <button class="registro-cancelar" type="submit" form="cancelar-registro-google">Cancelar</button>
+                </div>
+            </form>
+
+            {# Cancelar descarta los datos de Google en el servidor: por eso es un formulario. #}
+            <form id="cancelar-registro-google" method="post"
+                  action="{% url 'usuarios:cancelar_registro_con_google' %}">
+                {% csrf_token %}
+            </form>
+
+        </div>
+    </div>
+</div>
+{% endblock %}

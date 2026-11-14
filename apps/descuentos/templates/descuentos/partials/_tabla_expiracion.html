@@ -1,12 +1,12 @@
+{% load permisos %}
 {% comment %}
   TABLA DE DESCUENTOS POR EXPIRACION - Gestion Gama (RF-09)
   ----------------------------------------------------------------------------
   Descuentos que se activan solos cuando a un lote le faltan pocos dias para
   vencer. Se asocian a un unico producto.
 
-  A diferencia de los otros dos tipos, no llevan activacion manual: su estado
-  depende de si hay lotes cargados. Cargar uno ya expresa la intencion de que el
-  descuento rija sobre esa mercaderia, y quitarlos todos la retira.
+  A diferencia de los descuentos por plazo, no llevan activacion manual: su
+  estado lo calcula el sistema segun sus lotes y los dias de anticipacion.
 {% endcomment %}
 
 <div class="panel" id="tabla-descuentos">
@@ -40,9 +40,9 @@
 
                 {% for descuento in descuentos %}
                 <tr>
-                    <td class="col-nombre-desc">{{ descuento.nombre }}</td>
+                    <td class="col-nombre-desc">{{ descuento.nombre_desc }}</td>
 
-                    <td class="num porcentaje">{{ descuento.porcentaje }}%</td>
+                    <td class="num porcentaje">{{ descuento.porcentaje_desc }}%</td>
 
                     {% comment %}
                       El numero va destacado y la unidad atenuada: asi la
@@ -50,23 +50,22 @@
                     {% endcomment %}
                     <td>
                         <span class="dias-numero">{{ descuento.dias_anticipacion }}</span>
-                        <span class="dias-unidad">dias</span>
+                        <span class="dias-unidad">días</span>
                     </td>
                     <td class="num precio-original">
-                        $ {{ descuento.precio_venta|floatformat:"0g" }}
+                        $ {{ descuento.producto.precio_venta|floatformat:"2g" }}
                     </td>
 
                     <td class="num precio-rebajado">
-                        $ {{ descuento.precio_rebajado|floatformat:"0g" }}
+                        $ {{ descuento.precio_rebajado_producto|floatformat:"2g" }}
                     </td>
 
                     {% comment %}
-                      El estado se deriva de si hay lotes cargados: sin ellos no
-                      hay ninguna fecha de vencimiento contra la cual comparar,
-                      asi que el descuento no puede dispararse.
+                      El estado guardado, que el sistema recalcula al cambiar
+                      los lotes y cada dia.
                     {% endcomment %}
                     <td>
-                        {% if descuento.activo %}
+                        {% if descuento.estado_desc == "Activo" %}
                             <span class="tag tag-activo">Activo</span>
                         {% else %}
                             <span class="tag tag-inactivo">Inactivo</span>
@@ -82,7 +81,7 @@
                       derivado a granel son registros separados.
                     {% endcomment %}
                     <td>
-                        {% if descuento.tipo_producto == "empaquetado" %}
+                        {% if descuento.producto.tipo_producto == "Empaquetado" %}
                             <span class="tag tag-empaquetado">Empaquetado</span>
                         {% else %}
                             <span class="tag tag-fraccionado">Fraccionado</span>
@@ -90,42 +89,60 @@
                     </td>
 
                     <td class="centro">
+                        <span class="celda-lotes">
+                        {% if descuento.por_cargar > 0 %}
+                        <span class="aviso-lotes" tabindex="0"
+                              data-tooltip="Faltan cargar {{ descuento.por_cargar|floatformat:"-2" }} unidades"
+                              aria-label="Faltan cargar {{ descuento.por_cargar|floatformat:"-2" }} unidades">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                                 aria-hidden="true">
+                                <path d="M12 3 2 21h20L12 3z"></path>
+                                <line x1="12" y1="10" x2="12" y2="14"></line>
+                                <line x1="12" y1="17.5" x2="12" y2="17.6"></line>
+                            </svg>
+                        </span>
+                        {% endif %}
                         <button type="button" class="btn-tabla"
-                                hx-get="{% url 'descuentos:gestionar_lotes' descuento.pk %}"
+                                hx-get="{% url 'inventario:ver_lotes' descuento.producto_id %}"
                                 hx-target="#modal-contenedor"
                                 hx-swap="innerHTML"
                                 data-sin-carga
-                                aria-label="Ver los lotes de {{ descuento.nombre }}">
+                                aria-label="Ver los lotes de {{ descuento.nombre_desc }}">
                             Ver ({{ descuento.cantidad_lotes }})
                         </button>
+                        </span>
                     </td>
 
                     <td class="acciones">
                         <div class="botones-apilados">
+                            {% if user|tiene_permiso:"descuentos.modificar_descuento_expiracion" %}
                             <button type="button" class="btn-icono editar"
                                     hx-get="{% url 'descuentos:editar_expiracion' descuento.pk %}"
                                     hx-target="#modal-contenedor"
                                     hx-swap="innerHTML"
                                     data-sin-carga
-                                    aria-label="Modificar {{ descuento.nombre }}">
+                                    aria-label="Modificar {{ descuento.nombre_desc }}">
                                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
                                      stroke-width="1.5" aria-hidden="true">
                                     <path d="M11 4H4a2 2 0 00-2 2v14a2 2 0 002 2h14a2 2 0 002-2v-7"></path>
                                     <path d="M18.5 2.5a2.12 2.12 0 013 3L12 15l-4 1 1-4 9.5-9.5z"></path>
                                 </svg>
                             </button>
+                            {% endif %}
 
+                            {% if user|tiene_permiso:"descuentos.baja_descuento_expiracion" %}
                             <button type="button" class="btn-icono eliminar"
-                                    hx-get="{% url 'descuentos:eliminar_expiracion' descuento.pk %}"
+                                    hx-get="{% url 'descuentos:baja_expiracion' descuento.pk %}"
                                     hx-target="#modal-contenedor"
                                     hx-swap="innerHTML"
                                     data-sin-carga
-                                    aria-label="Eliminar {{ descuento.nombre }}">
+                                    aria-label="Dar de baja {{ descuento.nombre_desc }}">
                                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
                                      stroke-width="1.5" aria-hidden="true">
                                     <path d="M3 6h18M8 6V4a1 1 0 011-1h6a1 1 0 011 1v2m3 0v14a2 2 0 01-2 2H7a2 2 0 01-2-2V6"></path>
                                 </svg>
                             </button>
+                            {% endif %}
                         </div>
                     </td>
                 </tr>
@@ -154,7 +171,7 @@
     <div class="tabla-pie">
         <span class="info">
             Mostrando {{ pagina.start_index }} a {{ pagina.end_index }}
-            de {{ pagina.paginator.count }} descuentos
+            de {{ pagina.paginator.count }} descuento{{ pagina.paginator.count|pluralize }}
         </span>
 
         {% if pagina.paginator.num_pages > 1 %}
