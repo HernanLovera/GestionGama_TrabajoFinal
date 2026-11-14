@@ -1,37 +1,33 @@
 from django.contrib.auth.base_user import BaseUserManager
+from django.core.exceptions import ValidationError
+from django.db import transaction
 
 
 class UsuarioManager(BaseUserManager):
-    """Manager para el modelo Usuario, que usa email como identificador único."""
+    """Manager del usuario, que se identifica por su correo."""
 
     use_in_migrations = True
 
-    def _create_user(self, email, password, **extra_fields):
-        if not email:
-            raise ValueError("El correo electrónico es obligatorio")
-        email = self.normalize_email(email)
-        usuario = self.model(email=email, **extra_fields)
+    def create_superuser(self, correo_usuario, password=None, **datos):
+        """
+        Crea el gerente inicial de la ferretería, con el comando de Django para
+        crear el superusuario: activo, con el rol de gerente y acceso al admin.
+        Hay un solo usuario gerente: si ya existe, no se crea otro.
+        """
+        rol = self.model._meta.get_field("roles").related_model
+        gerente = [r for r in rol.objects.all() if r.es_gerente]
+        if self.model.objects.filter(roles__in=gerente).exists():
+            raise ValidationError("Ya existe el usuario gerente.")
+        usuario = self.model(
+            correo_usuario=correo_usuario,
+            estado=self.model.Estado.ACTIVO,
+            is_staff=True,
+            is_superuser=True,
+            **datos,
+        )
+        usuario.full_clean(exclude=["password"])
         usuario.set_password(password)
-        usuario.save(using=self._db)
+        with transaction.atomic():
+            usuario.save(using=self._db)
+            usuario.roles.set(gerente)
         return usuario
-
-    def create_user(self, email, password=None, **extra_fields):
-        """Crea un usuario común. Queda inactivo hasta que el gerente lo apruebe (RF-18)."""
-        extra_fields.setdefault("is_staff", False)
-        extra_fields.setdefault("is_superuser", False)
-        extra_fields.setdefault("is_active", False)
-        return self._create_user(email, password, **extra_fields)
-
-    def create_superuser(self, email, password=None, **extra_fields):
-        """Crea el gerente inicial del sistema. Activo desde el momento de su creación."""
-        extra_fields.setdefault("is_staff", True)
-        extra_fields.setdefault("is_superuser", True)
-        extra_fields.setdefault("is_active", True)
-        extra_fields.setdefault("rol", "gerente")
-
-        if extra_fields.get("is_staff") is not True:
-            raise ValueError("El superusuario debe tener is_staff=True")
-        if extra_fields.get("is_superuser") is not True:
-            raise ValueError("El superusuario debe tener is_superuser=True")
-
-        return self._create_user(email, password, **extra_fields)

@@ -1,0 +1,73 @@
+{% comment %}
+  AVISO DE CLASIFICACION EN USO - Gestion Gama
+  ----------------------------------------------------------------------------
+  Se muestra al intentar dar de baja una categoria, marca, modelo o tamano que
+  todavia tienen productos activos asignados o, si es una categoria,
+  subcategorias activas.
+
+  Se lista cada producto con su nombre y codigo en lugar de dar un mensaje
+  generico: sin ese detalle, el usuario quedaria buscando a mano entre todo el
+  inventario cuales son los que debe reasignar.
+
+  Solo aparecen productos empaquetados. Los datos del fraccionado no se editan
+  por separado, sino que reflejan los de su paquete de origen, asi que incluirlo
+  duplicaria cada producto en la lista.
+{% endcomment %}
+
+<div class="clasificacion-bloqueo">
+
+    <svg class="modal-icono-alerta" viewBox="0 0 24 24" fill="none"
+         stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"
+         stroke-linecap="round" aria-hidden="true">
+        <path d="M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z"></path>
+        <line x1="12" y1="9" x2="12" y2="14"></line>
+        <line x1="12" y1="17.5" x2="12.01" y2="17.5"></line>
+    </svg>
+
+    <p class="modal-advertencia">
+        No se puede dar de baja {{ articulo }} {{ singular }}
+        <strong>{{ nombre_item }}</strong>.
+    </p>
+
+    {% if productos %}
+    <p class="modal-detalle">
+        Estos productos activos l{{ genero }} tienen asignad{{ genero }}. Para darl{{ genero }}
+        de baja, primero modifique {{ articulo }} {{ singular }} de cada uno:
+    </p>
+    <ul class="clasificacion-productos">
+        {% for producto in productos %}
+        <li>
+            <span class="producto-nombre">{{ producto.nombre }}</span>
+            <span class="producto-separador">&ndash;</span>
+            <span class="producto-codigo">{{ producto.cod_producto }}</span>
+        </li>
+        {% endfor %}
+    </ul>
+    {% endif %}
+
+    {% if subcategorias %}
+    <p class="modal-detalle">
+        Tiene estas subcategorias activas. Para darla de baja, primero hay que dar de baja
+        sus subcategorias:
+    </p>
+    <ul class="clasificacion-productos">
+        {% for subcategoria in subcategorias %}
+        <li><span class="producto-nombre">{{ subcategoria.nombre }}</span></li>
+        {% endfor %}
+    </ul>
+    {% endif %}
+
+    {% comment %}
+      Aceptar devuelve al listado en lugar de cerrar el modal: el usuario venia
+      gestionando estos registros y probablemente quiera seguir haciendolo,
+      aunque este en particular no se pueda dar de baja.
+    {% endcomment %}
+    <div class="modal-acciones">
+        <button type="button" class="btn btn-secundario"
+                hx-get="{% url 'inventario:gestionar_clasificaciones' clasificacion %}"
+                hx-target="#modal-contenedor"
+                hx-swap="innerHTML"
+                data-sin-carga>Aceptar</button>
+    </div>
+
+</div>

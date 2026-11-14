@@ -1,0 +1,12 @@
+{% comment %}
+  RESPUESTA AL FILTRAR - Gestion Gama
+  ----------------------------------------------------------------------------
+  Lo que devuelve el servidor cuando el gerente busca, filtra o pasa de pagina,
+  sin recargar: la tabla, que reemplaza a la anterior, y el contador del
+  encabezado, que esta fuera de la tabla y llega marcado con hx-swap-oob para
+  que HTMX lo reemplace por su id.
+{% endcomment %}
+{% include "usuarios/partials/_tabla_usuarios.html" %}
+<span class="contador" id="contador-usuarios" hx-swap-oob="true">
+    {{ total_resultados }} usuario{% if total_resultados != 1 %}s{% endif %}
+</span>

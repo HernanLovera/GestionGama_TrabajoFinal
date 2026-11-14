@@ -1,0 +1,99 @@
+{% comment %}
+  DETALLE DE UNA RESERVA - Gestion Gama
+  ----------------------------------------------------------------------------
+  Las dos columnas que describen una reserva, como las de una venta (usan sus
+  mismos estilos): a la izquierda quien y cuando reservo; a la derecha que
+  reservo. Las comparten la ventana de los productos y la de la cancelacion.
+
+  LOS DATOS SON LOS DEL MOMENTO DE LA RESERVA
+  Cada item guarda el nombre, el codigo, el precio y el descuento tal como
+  estaban al reservar, y los totales salen de la reserva: si despues cambio
+  algun producto, la ventana sigue mostrando lo reservado.
+
+  Recibe la reserva y sus items (con la cantidad ya formateada).
+{% endcomment %}
+
+{# ---- Columna izquierda: datos de la reserva ---- #}
+<div class="venta-datos">
+    <h2 class="modal-titulo" id="titulo-detalle-reserva">Datos de la reserva</h2>
+
+    <div class="venta-campo">
+        <span class="etiqueta">Código</span>
+        <span class="valor numero">{{ reserva.cod_reserva }}</span>
+    </div>
+    <div class="venta-campo">
+        <span class="etiqueta">Fecha y hora</span>
+        <span class="valor">{{ reserva.fecha_hora|date:"d/m/Y H:i" }}</span>
+    </div>
+    <div class="venta-campo">
+        <span class="etiqueta">Estado</span>
+        <span class="valor">
+            {% if reserva.estado == "Pendiente" %}
+                <span class="tag tag-pendiente">Pendiente</span>
+            {% elif reserva.estado == "Confirmada" %}
+                <span class="tag tag-exitosa">Confirmada</span>
+            {% else %}
+                <span class="tag tag-anulada">Anulada</span>
+            {% endif %}
+        </span>
+    </div>
+    <div class="venta-campo">
+        <span class="etiqueta">Cliente</span>
+        <span class="valor">{{ reserva.cliente.nombre_cliente }} {{ reserva.cliente.apellido_cliente }}</span>
+    </div>
+</div>
+
+{# ---- Columna derecha: lista de productos ---- #}
+<div class="venta-productos">
+    <h2 class="modal-titulo">Lista de productos</h2>
+
+    <div class="tabla-envoltorio">
+        <table class="tabla tabla-venta">
+            <thead>
+                <tr>
+                    <th>Nombre</th>
+                    <th>Código</th>
+                    <th class="num">Cant.</th>
+                    <th class="num">Precio</th>
+                    <th class="num">Descuento</th>
+                    <th class="num">Total</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for item in items %}
+                <tr>
+                    <td class="col-nombre">{{ item.nombre_producto }}</td>
+                    <td class="col-codigo">{{ item.cod_producto }}</td>
+                    <td class="num">{{ item.cantidad_texto }}</td>
+                    <td class="num">$ {{ item.precio_unit|floatformat:"2g" }}</td>
+                    <td class="num">
+                        {% if item.porcentaje_desc %}
+                            <span class="valor-descuento">{{ item.porcentaje_desc }} %</span>
+                        {% else %}
+                            <span class="vacio">&mdash;</span>
+                        {% endif %}
+                    </td>
+                    <td class="num">$ {{ item.precio_total|floatformat:"2g" }}</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+
+    <div class="venta-totales">
+        <div class="total-linea">
+            <span>Subtotal</span>
+            <span class="numero">$ {{ reserva.subtotal|floatformat:"2g" }}</span>
+        </div>
+        {% if reserva.descuento_total %}
+        <div class="total-linea">
+            <span>Descuentos</span>
+            <span class="numero valor-descuento">&minus; $ {{ reserva.descuento_total|floatformat:"2g" }}</span>
+        </div>
+        {% endif %}
+        <div class="total-linea total-final">
+            <span>Precio total</span>
+            <span class="numero">$ {{ reserva.precio_total|floatformat:"2g" }}</span>
+        </div>
+    </div>
+</div>

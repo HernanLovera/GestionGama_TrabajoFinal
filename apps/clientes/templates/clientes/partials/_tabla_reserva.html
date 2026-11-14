@@ -1,0 +1,95 @@
+{% comment %}
+  PANEL DE LA PROMOCION - pagina de reserva del cliente
+  ----------------------------------------------------------------------------
+  La promocion y la tabla de sus productos, con la casilla para reservar cada
+  uno y su cantidad. La cantidad empieza en 1 y bloqueada; se habilita al
+  marcar la casilla (static/js/reservar.js, que tambien calcula los totales
+  mientras se escribe). El servidor no recibe los totales: los calcula el.
+
+  Cada fila envia, ocultos, el precio y el porcentaje que muestra: el servidor
+  los compara con los actuales para avisar si la promocion cambio. Nunca se
+  usan para la reserva.
+
+  novalidate: los errores los informa el servidor, con los mensajes del
+  sistema, y no el navegador con los suyos.
+{% endcomment %}
+
+<section class="reserva-panel" id="reserva">
+    <h1 class="reserva-titulo">Realizar reserva</h1>
+
+    <p class="reserva-promocion">{{ promocion }}</p>
+    {% for lote in lotes %}
+    <p class="reserva-lote">{{ lote }}</p>
+    {% endfor %}
+
+    <form class="reserva-formulario" novalidate
+          hx-post="{% url 'clientes:confirmar_reserva' codigo %}"
+          hx-target="#reserva" hx-swap="outerHTML">
+        {% csrf_token %}
+
+        {% if errores_generales %}
+        <div class="reserva-errores" role="alert">
+            {% for error in errores_generales %}
+            <p>{{ error }}</p>
+            {% endfor %}
+        </div>
+        {% endif %}
+
+        <div class="reserva-tabla-contenedor">
+            <table class="reserva-tabla">
+                <thead>
+                    <tr>
+                        <th>Nombre</th>
+                        <th class="numero">Precio</th>
+                        <th class="numero">Desc. %</th>
+                        <th class="numero">Precio c. descuento</th>
+                        <th class="numero">Disponible</th>
+                        <th class="centro">Cantidad a reservar</th>
+                        <th class="numero">Total</th>
+                        <th class="centro">¿Reservar?</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for fila in filas %}
+                    <tr class="reserva-fila" data-lotes="{{ fila.lotes }}">
+                        <td>{{ fila.nombre }}</td>
+                        <td class="numero">{{ fila.precio }}</td>
+                        <td class="numero">{{ fila.porcentaje }}</td>
+                        <td class="numero acento">{{ fila.rebajado }}</td>
+                        <td class="numero">{{ fila.disponible }}</td>
+                        <td class="centro">
+                            <input type="number" class="reserva-cantidad" name="cantidad_{{ fila.codigo }}"
+                                   value="{{ fila.cantidad }}" min="0" step="{{ fila.paso }}"
+                                   aria-label="Cantidad a reservar de {{ fila.nombre }}"
+                                   {% if not fila.marcado %}disabled{% endif %}>
+                            {% for error in fila.errores %}
+                            <span class="reserva-error-fila">{{ error }}</span>
+                            {% endfor %}
+                        </td>
+                        <td class="numero reserva-total-fila">{{ fila.total }}</td>
+                        <td class="centro">
+                            <input type="checkbox" class="reserva-casilla" name="producto"
+                                   value="{{ fila.codigo }}"
+                                   aria-label="Reservar {{ fila.nombre }}"
+                                   {% if fila.marcado %}checked{% endif %}>
+                            <input type="hidden" class="reserva-precio" name="precio_{{ fila.codigo }}" value="{{ fila.precio_valor }}">
+                            <input type="hidden" class="reserva-porcentaje" name="porcentaje_{{ fila.codigo }}" value="{{ fila.porcentaje_valor }}">
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+
+        <p class="reserva-total">Total de la reserva: <span id="reserva-total">{{ total }}</span></p>
+
+        <div class="reserva-acciones">
+            <button type="submit" class="btn btn-primario">Realizar reserva</button>
+            <a class="btn btn-secundario" href="{% url 'clientes:cancelar_reserva' codigo %}">Cancelar</a>
+        </div>
+    </form>
+</section>
+
+{% if cerrar_confirmacion %}
+<div id="modal-contenedor" hx-swap-oob="true"></div>
+{% endif %}

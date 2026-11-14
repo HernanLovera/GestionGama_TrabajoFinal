@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% comment %}
+  PAGINA DE RESERVA DEL CLIENTE - Gestion Gama
+  ----------------------------------------------------------------------------
+  La pagina que abre el enlace del correo de la promocion. No pide sesion: al
+  cliente lo identifica el codigo del enlace. No tiene la barra lateral del
+  sistema.
+
+  Muestra un solo panel: la tabla de la promocion o un mensaje (el del enlace,
+  el de la reserva registrada o el de Cancelar). Al usarla, el servidor
+  devuelve solo el panel nuevo, que reemplaza al anterior.
+{% endcomment %}
+
+{% block title %}Reserva - Gama{% endblock %}
+
+{% block extra_css %}
+    <link rel="stylesheet" href="{% static 'css/reservar.css' %}">
+{% endblock %}
+
+{% block content %}
+<main class="reserva-pantalla">
+    {% include parte %}
+</main>
+{% endblock %}
+
+{% block extra_js %}
+    <script src="{% static 'js/reservar.js' %}" defer></script>
+{% endblock %}

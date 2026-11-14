@@ -1,18 +1,15 @@
 {% comment %}
-  PRODUCTOS DE UN DESCUENTO POR PLAZO - Gestion Gama (RF-08)
+  CONSULTA DE UN DESCUENTO POR PLAZO - Gestion Gama
   ----------------------------------------------------------------------------
-  Listado de los productos alcanzados por el descuento, con el precio antes y
-  despues de aplicarlo.
+  El nombre, el porcentaje y el plazo del descuento, y sus productos con el
+  precio antes y despues de aplicarlo.
 
-  Es de SOLO LECTURA. Nada de lo que aparece se edita desde aca: ni el
-  porcentaje ni la lista de productos. Para modificar el descuento hay que usar
-  el boton de edicion de la fila, que es donde el usuario espera encontrar esa
-  accion.
+  Es de SOLO LECTURA: para modificar el descuento hay que usar el boton de
+  modificar de la fila.
 
-  Por eso el campo del porcentaje se muestra deshabilitado en lugar de como
-  texto plano: conserva la forma de un campo, lo que deja claro que es el mismo
-  dato que se edita en otro lado, pero su estado atenuado indica que aca no se
-  toca.
+  Los productos dados de baja siguen asociados al descuento, pero ya no lo
+  reciben: su fila aparece entera tachada, con la aclaracion "dado de baja"
+  (que no se tacha, para que se lea).
 {% endcomment %}
 
 <div class="modal-fondo">
@@ -21,18 +18,18 @@
 
         <div class="modal-contenido">
 
-            <h2 class="sr-only" id="titulo-productos-plazo">
-                Productos alcanzados por el descuento {{ descuento.nombre }}
-            </h2>
-
-            {# ---- Encabezado: porcentaje y cierre ---- #}
+            {# ---- Encabezado: el descuento y el cierre ---- #}
             <div class="productos-encabezado">
-                <div class="porcentaje-vista">
-                    <span class="porcentaje-etiqueta">Descuento</span>
-                    <input type="text" class="porcentaje-campo"
-                           value="{{ descuento.porcentaje }}"
-                           disabled aria-label="Porcentaje de descuento aplicado">
-                    <span class="porcentaje-simbolo">%</span>
+                <div>
+                    <h2 class="modal-titulo" id="titulo-productos-plazo">{{ descuento.nombre_desc }}</h2>
+                    <p class="modal-nota">
+                        <strong>{{ descuento.porcentaje_desc }}%</strong>
+                        del
+                        {{ descuento.dia_inicio|stringformat:"02d" }}/{{ descuento.mes_inicio|stringformat:"02d" }}
+                        al
+                        {{ descuento.dia_finalizacion|stringformat:"02d" }}/{{ descuento.mes_finalizacion|stringformat:"02d" }}
+                        de cada año
+                    </p>
                 </div>
 
                 <button type="button" class="modal-cerrar" onclick="cerrarModal()"
@@ -45,7 +42,7 @@
                 </button>
             </div>
 
-            {# ---- Listado de productos ---- #}
+            {# ---- Productos ---- #}
             <div class="productos-tabla">
                 <table class="tabla tabla-productos-desc">
                     <thead>
@@ -53,40 +50,22 @@
                             <th>Nombre</th>
                             <th>Codigo</th>
                             <th class="num">P. venta</th>
-                            <th class="num">P. rebajado</th>
+                            <th class="num">P. con descuento</th>
                         </tr>
                     </thead>
                     <tbody>
                         {% for producto in productos %}
-                        <tr>
-                            <td class="col-nombre">{{ producto.nombre }}</td>
-                            <td class="col-codigo">{{ producto.codigo }}</td>
-                            {% comment %}
-                              El precio original va tachado y atenuado, y el
-                              rebajado en el color de acento. Ver los dos juntos
-                              permite evaluar el descuento sin hacer la cuenta
-                              mentalmente.
-                            {% endcomment %}
+                        <tr{% if producto.baja %} class="tachado"{% endif %}>
+                            <td class="col-nombre">
+                                {{ producto.nombre }}
+                                {% if producto.baja %}<span class="aclaracion">(dado de baja)</span>{% endif %}
+                            </td>
+                            <td class="col-codigo">{{ producto.cod_producto }}</td>
                             <td class="num precio-original">
-                                $ {{ producto.precio_venta|floatformat:"0g" }}
+                                $ {{ producto.precio_venta|floatformat:"2g" }}
                             </td>
                             <td class="num precio-rebajado">
-                                $ {{ producto.precio_rebajado|floatformat:"0g" }}
-                            </td>
-                        </tr>
-                        {% empty %}
-                        <tr>
-                            <td colspan="4">
-                                <div class="productos-vacio">
-                                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                                         stroke-width="1.5" aria-hidden="true">
-                                        <path d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4"></path>
-                                    </svg>
-                                    <p>Este descuento todavia no tiene productos asignados.</p>
-                                    <p class="sugerencia">
-                                        Agregalos desde el boton de edicion de la fila.
-                                    </p>
-                                </div>
+                                $ {{ producto.precio_con_descuento|floatformat:"2g" }}
                             </td>
                         </tr>
                         {% endfor %}

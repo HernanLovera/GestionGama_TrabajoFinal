@@ -1,205 +1,126 @@
 """
-Fixtures compartidas por los tests del módulo de Descuentos — Gestión Gama.
+Fixtures de las pruebas del módulo de Descuentos — Gestión Gama.
 
-pytest descubre este archivo solo: cualquier test dentro de este paquete puede
-pedir estas fixtures por nombre, sin importarlas.
+Construidas únicamente a partir de la documentación del proyecto (TF, modelo
+relacional y decisiones del autor registradas en
+docs/Descuentos/pruebas/PRUEBAS_descuentos_modelos.md). Los productos se crean
+con la operación del alta de inventario (ProductoEmpaquetado.crear); los
+descuentos, con las operaciones del modelo de descuentos.
+
+Los lotes son del producto (D-710): se cargan con las operaciones de inventario.
 """
 
-from datetime import date, timedelta
+from datetime import date
 from decimal import Decimal
 
 import pytest
-from django.contrib.auth import get_user_model
 
-from apps.descuentos.models import (
-    DescuentoExpiracion,
-    DescuentoNormal,
-    DescuentoPlazo,
-    Lote,
-)
+from apps.descuentos.models import DescPorExpiracion, DescPorPlazo
 from apps.inventario.models import (
-    CategoriaProducto,
+    Categoria,
     FormulaCalculo,
+    Marca,
+    Modelo,
     ProductoEmpaquetado,
-    ProductoFraccionado,
+    Tamano,
 )
 
-Usuario = get_user_model()
-
-CLAVE = "clave-segura-123"
+# Fecha de referencia de las pruebas: las operaciones que dependen del día la
+# reciben como dato.
+HOY = date(2026, 10, 18)
 
 
 @pytest.fixture
-def formula(db):
+def datos_paquete(db):
     """
-    Fórmula de cálculo con los valores por defecto del negocio.
-
-    IVA 21% y ganancia 103% dan un factor de 2,24. Con un precio de compra de
-    1000, el de venta queda en 2240,00: es la referencia de todos los tests de
-    precios rebajados.
+    Datos válidos para dar de alta un producto empaquetado. Fórmula vigente por
+    defecto (IVA 21 %, ganancia 103 %): precio de compra 1000 → venta 2240,00.
     """
-    calculo = FormulaCalculo.obtener()
-    calculo.iva = 21
-    calculo.ganancia = 103
-    calculo.save()
-    return calculo
+    FormulaCalculo.obtener_formula()
+    return {
+        "nombre": "Caja de tornillos 6x40",
+        "cod_producto": "TOR001",
+        "marca": Marca.objects.create(nombre="Bahco"),
+        "modelo": Modelo.objects.create(nombre="B640"),
+        "categoria": Categoria.objects.create(nombre="Fijaciones"),
+        "tamano": Tamano.objects.create(nombre="6x40 mm"),
+        "tipo_medicion": "Unidades",
+        "precio_compra": Decimal("1000.00"),
+        "es_fraccionable": False,
+        "es_expirable": False,
+        "cant_paquete": Decimal("100"),
+        "cant_reposicion": 20,
+        "cant_stock": Decimal("40"),
+        "umbral_minimo": 10,
+    }
 
 
 @pytest.fixture
-def categoria(db):
-    """Categoría de prueba para asignar a los productos."""
-    return CategoriaProducto.objects.create(nombre="Construccion")
+def paquete(datos_paquete):
+    """Empaquetado no expirable TOR001, stock 40, precio de venta 2240,00."""
+    return ProductoEmpaquetado.crear(**datos_paquete)
 
 
 @pytest.fixture
-def gerente(db):
-    """Usuario con rol gerente, activo y con acceso a todo el sistema."""
-    return Usuario.objects.create_user(
-        email="gerente@gama.test",
-        password=CLAVE,
-        first_name="Gabriela",
-        last_name="Marino",
-        rol="gerente",
-        is_active=True,
+def otro_paquete(datos_paquete):
+    """Empaquetado no expirable TOR002, stock 40, precio de venta 2240,00."""
+    return ProductoEmpaquetado.crear(
+        **dict(datos_paquete, nombre="Caja de tornillos 8x60", cod_producto="TOR002")
     )
 
 
 @pytest.fixture
-def cliente_logueado(client, gerente):
-    """Cliente de pruebas con una sesión de gerente ya iniciada."""
-    client.force_login(gerente)
-    return client
-
-
-@pytest.fixture
-def producto(db, formula, categoria):
-    """
-    Producto empaquetado sin vencimiento.
-
-    Precio de venta 2240,00 y 100 unidades en stock: con un 25% de descuento
-    queda en 1680,00, un número exacto que no depende del redondeo.
-    """
-    return ProductoEmpaquetado.objects.create(
-        codigo="HRM-0001",
-        nombre="Martillo carpintero 500 g",
-        marca="Stanley",
-        modelo="S-500",
-        categoria=categoria,
-        tamano="500 g",
-        precio_compra=Decimal("1000.00"),
-        medicion="unidades",
-        cantidad_por_paquete=Decimal("1"),
-        es_fraccionable=False,
-        es_expirable=False,
-        cantidad_stock=100,
-        umbral_minimo=20,
+def paquete_expirable(datos_paquete):
+    """Empaquetado expirable LAT004 (por unidades), stock 30, precio de venta 2240,00."""
+    return ProductoEmpaquetado.crear(
+        **dict(
+            datos_paquete,
+            nombre="Latex interior 4 L",
+            cod_producto="LAT004",
+            es_expirable=True,
+            cant_stock=Decimal("30"),
+        )
     )
 
 
 @pytest.fixture
-def producto_expirable(db, formula, categoria):
+def paquete_expirable_por_peso(datos_paquete):
     """
-    Producto empaquetado con fecha de vencimiento.
-
-    Es el único que puede recibir un descuento por expiración. Tiene 30
-    unidades: un número chico a propósito, para que los tests del límite de
-    stock en los lotes sean legibles.
+    Bolsa de cemento de 25 kg (CEM001), expirable y fraccionable, stock 12 bolsas;
+    su fraccionado CEM001F se mide por peso.
     """
-    return ProductoEmpaquetado.objects.create(
-        codigo="CON-0001",
-        nombre="Bolsa de cemento 50 kg",
-        marca="Loma Negra",
-        modelo="LN-50",
-        categoria=categoria,
-        tamano="50 kg",
-        precio_compra=Decimal("1000.00"),
-        medicion="peso",
-        cantidad_por_paquete=Decimal("1"),
-        es_fraccionable=False,
-        es_expirable=True,
-        cantidad_stock=30,
-        umbral_minimo=10,
+    return ProductoEmpaquetado.crear(
+        **dict(
+            datos_paquete,
+            nombre="Bolsa de cemento 25 kg",
+            cod_producto="CEM001",
+            tipo_medicion="Peso",
+            cant_paquete=Decimal("25"),
+            es_expirable=True,
+            es_fraccionable=True,
+            cod_fraccionable="CEM001F",
+            cant_stock=Decimal("12"),
+            umbral_minimo=5,
+        )
     )
 
 
 @pytest.fixture
-def paquete_fraccionable(db, formula, categoria):
-    """Producto empaquetado que admite fraccionamiento y vence."""
-    return ProductoEmpaquetado.objects.create(
-        codigo="CON-0002",
-        nombre="Bolsa de cal 25 kg",
-        marca="Generica",
-        modelo="G-25",
-        categoria=categoria,
-        tamano="25 kg",
-        precio_compra=Decimal("1000.00"),
-        medicion="peso",
-        cantidad_por_paquete=Decimal("25"),
-        es_fraccionable=True,
-        es_expirable=True,
-        cantidad_stock=40,
-        umbral_minimo=10,
-    )
+def fraccionado_por_peso(paquete_expirable_por_peso):
+    """El fraccionado expirable CEM001F (por peso), con 37,5 kg en stock."""
+    fraccionado = paquete_expirable_por_peso.producto_fraccionado
+    type(fraccionado).objects.filter(pk=fraccionado.pk).update(cant_stock=Decimal("37.5"))
+    fraccionado.refresh_from_db()
+    return fraccionado
 
 
 @pytest.fixture
-def fraccionado(db, paquete_fraccionable):
-    """Producto fraccionado derivado del paquete fraccionable."""
-    return ProductoFraccionado.crear_desde_paquete(paquete_fraccionable, "CON-0002-F")
+def desc_plazo(paquete):
+    """Descuento por plazo "Verano" del 20 %, del 01/01 al 31/03, sobre TOR001."""
+    return DescPorPlazo.crear([paquete], "Verano", 20, 1, 1, 31, 3)
 
 
 @pytest.fixture
-def descuento_normal(db, producto):
-    """Descuento normal del 25% sobre el producto de prueba."""
-    return DescuentoNormal.objects.create(
-        nombre="Promo martillos",
-        porcentaje=25,
-        producto_empaquetado=producto,
-        activo=True,
-    )
-
-
-@pytest.fixture
-def descuento_plazo(db, producto):
-    """
-    Plazo de descuento de junio a agosto, con un producto asignado.
-
-    Es un rango dentro del mismo año, que es el caso habitual.
-    """
-    descuento = DescuentoPlazo.objects.create(
-        nombre="Liquidacion invierno",
-        porcentaje=15,
-        dia_inicio=1,
-        mes_inicio=6,
-        dia_fin=31,
-        mes_fin=8,
-        activo=True,
-    )
-    descuento.productos_empaquetados.add(producto)
-    return descuento
-
-
-@pytest.fixture
-def descuento_expiracion(db, producto_expirable):
-    """Descuento por expiración sin lotes, sobre el producto que vence."""
-    return DescuentoExpiracion.objects.create(
-        nombre="Cemento proximo a vencer",
-        porcentaje=20,
-        dias_anticipacion=30,
-        producto_empaquetado=producto_expirable,
-    )
-
-
-@pytest.fixture
-def lote(db, descuento_expiracion):
-    """
-    Lote que vence en diez días.
-
-    Cae dentro de la ventana de treinta días del descuento, así que sirve para
-    verificar que este se considere aplicándose.
-    """
-    return Lote.objects.create(
-        descuento=descuento_expiracion,
-        fecha_expiracion=date.today() + timedelta(days=10),
-        cantidad=10,
-    )
+def desc_expiracion(paquete_expirable):
+    """Descuento por expiración "Vencimiento latex" del 25 %, 10 días de anticipación."""
+    return DescPorExpiracion.crear("Vencimiento latex", 25, 10, paquete_expirable)

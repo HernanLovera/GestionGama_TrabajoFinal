@@ -1,0 +1,93 @@
+{% comment %}
+  HISTORIAL DE CAMBIOS DE UN PRODUCTO - Gestion Gama
+  ----------------------------------------------------------------------------
+  Una fila por cada vez que se dio de alta o cambio un dato del producto, desde
+  la mas reciente, de a 10 por pagina. Cada fila muestra el estado del
+  producto en ese momento. Lo que un fraccionado no tiene (precio de compra,
+  umbral y reposicion) se muestra con una raya.
+
+  Es de solo lectura y se cierra con la X de la esquina. Los botones de la
+  paginacion cambian la pagina sin cerrar la ventana.
+{% endcomment %}
+
+<div class="modal-fondo">
+    <div class="modal-caja modal-caja-historial" role="dialog" aria-modal="true"
+         aria-labelledby="titulo-historial">
+
+        <div class="modal-contenido">
+
+            <div class="modal-encabezado">
+                <h2 class="modal-titulo" id="titulo-historial">Historial de cambios de {{ producto.nombre }}</h2>
+                <button type="button" class="modal-cerrar" onclick="cerrarModal()" aria-label="Cerrar">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                         stroke-width="2" aria-hidden="true">
+                        <line x1="18" y1="6" x2="6" y2="18"></line>
+                        <line x1="6" y1="6" x2="18" y2="18"></line>
+                    </svg>
+                </button>
+            </div>
+
+            <div class="modal-nota">Código: <strong>{{ producto.cod_producto }}</strong></div>
+
+            <div class="tabla-historial-envoltorio">
+                <table class="tabla tabla-historial">
+                    <thead>
+                        <tr>
+                            <th>Fecha y hora</th>
+                            <th>Tipo</th>
+                            <th>Código</th>
+                            <th>Nombre</th>
+                            <th>Categoría</th>
+                            <th>Marca</th>
+                            <th>Tamaño</th>
+                            <th>Modelo</th>
+                            <th class="num">P. compra</th>
+                            <th class="num">P. venta</th>
+                            <th class="num">Umbral</th>
+                            <th class="num">Reposición</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for entrada in entradas %}
+                        <tr>
+                            <td>{{ entrada.fecha_hora|date:"d/m/Y H:i" }}</td>
+                            <td>{{ entrada.get_tipo_producto_display }}</td>
+                            <td>{{ entrada.cod_producto }}</td>
+                            <td>{{ entrada.nombre }}</td>
+                            <td>{{ entrada.categoria }}</td>
+                            <td>{{ entrada.marca }}</td>
+                            <td>{{ entrada.tamano }}</td>
+                            <td>{{ entrada.modelo }}</td>
+                            <td class="num">{% if entrada.precio_compra is None %}&mdash;{% else %}$ {{ entrada.precio_compra|floatformat:"2g" }}{% endif %}</td>
+                            <td class="num">$ {{ entrada.precio_venta|floatformat:"2g" }}</td>
+                            <td class="num">{% if entrada.umbral_minimo is None %}&mdash;{% else %}{{ entrada.umbral_minimo }}{% endif %}</td>
+                            <td class="num">{% if entrada.cant_reposicion is None %}&mdash;{% else %}{{ entrada.cant_reposicion }}{% endif %}</td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+
+            {% if entradas.paginator.num_pages > 1 %}
+            <div class="paginacion paginacion-historial">
+                {% if entradas.has_previous %}
+                <button type="button" class="pagina" aria-label="Página anterior"
+                        hx-get="{% url 'inventario:historial_producto' producto.pk %}?page={{ entradas.previous_page_number }}"
+                        hx-target="#modal-contenedor" hx-swap="innerHTML" data-sin-carga>&lsaquo;</button>
+                {% else %}
+                <button type="button" class="pagina" disabled aria-label="Página anterior">&lsaquo;</button>
+                {% endif %}
+                <span class="pagina-actual">Página {{ entradas.number }} de {{ entradas.paginator.num_pages }}</span>
+                {% if entradas.has_next %}
+                <button type="button" class="pagina" aria-label="Página siguiente"
+                        hx-get="{% url 'inventario:historial_producto' producto.pk %}?page={{ entradas.next_page_number }}"
+                        hx-target="#modal-contenedor" hx-swap="innerHTML" data-sin-carga>&rsaquo;</button>
+                {% else %}
+                <button type="button" class="pagina" disabled aria-label="Página siguiente">&rsaquo;</button>
+                {% endif %}
+            </div>
+            {% endif %}
+
+        </div>
+    </div>
+</div>

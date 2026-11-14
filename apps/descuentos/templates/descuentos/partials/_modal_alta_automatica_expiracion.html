@@ -1,0 +1,89 @@
+{% comment %}
+  ALTA AUTOMATICA DE DESCUENTO POR EXPIRACION - Gestion Gama
+  ----------------------------------------------------------------------------
+  Se abre despues de dar de alta un producto expirable en el inventario, y
+  pide los datos de su descuento por expiracion. "Confirmar" lo registra en un
+  solo paso.
+
+  La cruz hace lo mismo que "Cancelar", para que se informe que el descuento
+  no se creo y se siga con el fraccionado, si lo hay.
+{% endcomment %}
+
+<div class="modal-fondo">
+    <div class="modal-caja modal-caja-angosta" role="dialog" aria-modal="true"
+         aria-labelledby="titulo-alta-expiracion">
+
+        <div class="modal-contenido">
+
+            <div class="modal-encabezado">
+                <h2 class="modal-titulo" id="titulo-alta-expiracion">Descuento por expiración</h2>
+                <button type="button" class="modal-cerrar" aria-label="Cancelar"
+                        hx-post="{% url 'descuentos:cancelar_alta_automatica_expiracion' producto.pk %}"
+                        hx-target="#modal-contenedor"
+                        hx-swap="innerHTML"
+                        data-sin-carga>
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                         stroke-width="2" aria-hidden="true">
+                        <line x1="18" y1="6" x2="6" y2="18"></line>
+                        <line x1="6" y1="6" x2="18" y2="18"></line>
+                    </svg>
+                </button>
+            </div>
+
+            <div class="modal-nota">
+                El producto <strong>{{ producto.nombre }}</strong> ({{ producto.cod_producto }})
+                puede vencer. Ingrese los datos de su descuento por expiración.
+            </div>
+
+            <form hx-post="{% url 'descuentos:aplicar_alta_automatica_expiracion' producto.pk %}"
+                  hx-target="#modal-contenedor"
+                  hx-swap="innerHTML"
+                  data-sin-carga>
+                {% csrf_token %}
+
+                {% if form.errors %}
+                <div class="modal-error">
+                    {% for campo, errores in form.errors.items %}
+                        {% for error in errores %}
+                            <p>{{ error }}</p>
+                        {% endfor %}
+                    {% endfor %}
+                </div>
+                {% endif %}
+
+                <div class="modal-campo modal-campo-ancho">
+                    <label for="id_nombre_desc">Nombre:</label>
+                    <input type="text" name="nombre_desc" id="id_nombre_desc"
+                           value="{{ form.nombre_desc.value|default_if_none:'' }}"
+                           maxlength="50" placeholder="Texto" autocomplete="off" autofocus>
+                </div>
+
+                <div class="modal-campo modal-campo-ancho">
+                    <label for="id_porcentaje_desc">Porcentaje desc.:</label>
+                    <input type="number" name="porcentaje_desc" id="id_porcentaje_desc"
+                           value="{{ form.porcentaje_desc.value|default_if_none:'' }}"
+                           min="1" max="99" step="1" placeholder="0" autocomplete="off">
+                    <span class="modal-sufijo">%</span>
+                </div>
+
+                <div class="modal-campo modal-campo-ancho">
+                    <label for="id_dias_anticipacion">Días de anticipación:</label>
+                    <input type="number" name="dias_anticipacion" id="id_dias_anticipacion"
+                           value="{{ form.dias_anticipacion.value|default_if_none:'' }}"
+                           min="2" step="1" placeholder="0" autocomplete="off">
+                    <span class="modal-sufijo">días</span>
+                </div>
+
+                <div class="modal-acciones">
+                    <button type="submit" class="btn btn-primario">Confirmar</button>
+                    <button type="button" class="btn btn-secundario"
+                            hx-post="{% url 'descuentos:cancelar_alta_automatica_expiracion' producto.pk %}"
+                            hx-target="#modal-contenedor"
+                            hx-swap="innerHTML"
+                            data-sin-carga>Cancelar</button>
+                </div>
+            </form>
+
+        </div>
+    </div>
+</div>

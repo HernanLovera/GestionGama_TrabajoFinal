@@ -1,0 +1,28 @@
+{% comment %}
+  RESPUESTA AL FILTRAR - Gestion Gama
+  ----------------------------------------------------------------------------
+  Lo que devuelve el servidor cuando el usuario cambia un filtro, escribe en la
+  busqueda o pasa de pagina, sin recargar la pantalla: la lista, que reemplaza
+  a la anterior, y el contador, que esta fuera de la lista y llega marcado con
+  hx-swap-oob para que HTMX lo reemplace por su id.
+
+  Sirve para las dos pestanias: la de ventas y la de reservas.
+{% endcomment %}
+
+{% if pestana == "reservas" %}
+
+{% include "ventas/partials/_tabla_reservas.html" %}
+
+<span class="contador" id="contador-reservas" hx-swap-oob="true">
+    {{ total_resultados }} reserva{% if total_resultados != 1 %}s{% endif %}
+</span>
+
+{% else %}
+
+{% include "ventas/partials/_tabla_ventas.html" %}
+
+<span class="contador" id="contador-ventas" hx-swap-oob="true">
+    {{ total_resultados }} venta{% if total_resultados != 1 %}s{% endif %}
+</span>
+
+{% endif %}

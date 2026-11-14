@@ -1,0 +1,115 @@
+{% comment %}
+  MI CUENTA - Gestion Gama
+  ----------------------------------------------------------------------------
+  La ventana con la informacion de la cuenta del usuario que tiene la sesion
+  iniciada, sin la contrasena, y sus roles. A la izquierda, las pestanas "Mi
+  cuenta" (los datos) y "Configuracion" (por ahora vacia), que se cambian sin
+  ir al servidor. Desde aca se piden los cambios ("Modificar datos"); la X de
+  arriba cierra la ventana.
+
+  Si la cuenta no esta vinculada a Google, "Vincular cuenta de Google" es un
+  enlace comun (no de HTMX), porque se sale del sistema hacia Google; si ya
+  esta vinculada, en su lugar se lee "Cuenta de Google vinculada".
+{% endcomment %}
+<div class="modal-fondo">
+    <div class="modal-caja modal-caja-ancha" role="dialog" aria-modal="true"
+         aria-labelledby="titulo-mi-cuenta">
+        <div class="modal-contenido">
+            <div class="modal-encabezado">
+                <p class="modal-titulo" id="titulo-mi-cuenta">Mi cuenta</p>
+                <button type="button" class="modal-cerrar" onclick="cerrarModal()" aria-label="Cerrar">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                        <line x1="18" y1="6" x2="6" y2="18"></line>
+                        <line x1="6" y1="6" x2="18" y2="18"></line>
+                    </svg>
+                </button>
+            </div>
+
+            <div class="mi-cuenta-cuerpo">
+                <div class="mi-cuenta-pestanas">
+                    <button type="button" class="mi-cuenta-pestana activa"
+                            data-panel="panel-mi-cuenta" onclick="mostrarPestanaMiCuenta(this)">Mi cuenta</button>
+                    <button type="button" class="mi-cuenta-pestana"
+                            data-panel="panel-configuracion" onclick="mostrarPestanaMiCuenta(this)">Configuración</button>
+                </div>
+
+                <div class="mi-cuenta-panel" id="panel-mi-cuenta">
+                    <div class="mi-cuenta-cabecera">
+                        <div class="mi-cuenta-avatar">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+                                <path d="M20 21v-2a4 4 0 00-4-4H8a4 4 0 00-4 4v2"></path>
+                                <circle cx="12" cy="7" r="4"></circle>
+                            </svg>
+                        </div>
+                        <p class="mi-cuenta-nombre">{{ usuario.nombre_usuario }} {{ usuario.apellido_usuario }}</p>
+                        {% if usuario.id_google_usuario %}
+                        <span class="mi-cuenta-google vinculada">
+                            <svg viewBox="0 0 32 32" aria-hidden="true">
+                                <path d="M16.318 13.714v5.484h9.078c-0.37 2.354-2.745 6.901-9.078 6.901-5.458 0-9.917-4.521-9.917-10.099s4.458-10.099 9.917-10.099c3.109 0 5.193 1.318 6.38 2.464l4.339-4.182c-2.786-2.599-6.396-4.182-10.719-4.182-8.844 0-16 7.151-16 16s7.156 16 16 16c9.234 0 15.365-6.49 15.365-15.635 0-1.052-0.115-1.854-0.255-2.651z"></path>
+                            </svg>
+                            <span>Cuenta de Google vinculada</span>
+                        </span>
+                        {% else %}
+                        <a class="mi-cuenta-google" href="{% url 'usuarios:vincular_con_google' %}">
+                            <svg viewBox="0 0 32 32" aria-hidden="true">
+                                <path d="M16.318 13.714v5.484h9.078c-0.37 2.354-2.745 6.901-9.078 6.901-5.458 0-9.917-4.521-9.917-10.099s4.458-10.099 9.917-10.099c3.109 0 5.193 1.318 6.38 2.464l4.339-4.182c-2.786-2.599-6.396-4.182-10.719-4.182-8.844 0-16 7.151-16 16s7.156 16 16 16c9.234 0 15.365-6.49 15.365-15.635 0-1.052-0.115-1.854-0.255-2.651z"></path>
+                            </svg>
+                            <span>Vincular cuenta de Google</span>
+                        </a>
+                        {% endif %}
+                    </div>
+
+                    <div class="mi-cuenta-datos">
+                        <div class="mi-cuenta-dato">
+                            <span>DNI</span>
+                            <p class="mi-cuenta-valor">{{ dni_con_puntos }}</p>
+                        </div>
+                        <div class="mi-cuenta-dato">
+                            <span>Dirección</span>
+                            <p class="mi-cuenta-valor">{{ usuario.direccion_usuario }}</p>
+                        </div>
+                        <div class="mi-cuenta-dato">
+                            <span>Teléfono</span>
+                            <p class="mi-cuenta-valor">{{ usuario.telefono_usuario }}</p>
+                        </div>
+                        <div class="mi-cuenta-dato">
+                            <span>Correo</span>
+                            <p class="mi-cuenta-valor">{{ usuario.correo_usuario }}</p>
+                        </div>
+                    </div>
+
+                    <div class="mi-cuenta-dato">
+                        <span>Roles</span>
+                        <ul class="mi-cuenta-roles">
+                            {% for rol in roles %}
+                            <li>{{ rol }}</li>
+                            {% empty %}
+                            <li>Sin roles asignados.</li>
+                            {% endfor %}
+                        </ul>
+                    </div>
+
+                    <div class="modal-acciones">
+                        <button type="button" class="btn btn-primario"
+                                hx-get="{% url 'usuarios:editar_mi_cuenta' %}"
+                                hx-target="#modal-contenedor" hx-swap="innerHTML"
+                                data-sin-carga>Modificar datos</button>
+                    </div>
+                </div>
+
+                <div class="mi-cuenta-panel" id="panel-configuracion" hidden></div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // Marca la pestaña tocada y muestra solo su panel.
+        function mostrarPestanaMiCuenta(boton) {
+            document.querySelectorAll(".mi-cuenta-pestana").forEach(function (pestana) {
+                const activa = pestana === boton;
+                pestana.classList.toggle("activa", activa);
+                document.getElementById(pestana.dataset.panel).hidden = !activa;
+            });
+        }
+    </script>
+</div>

@@ -1,0 +1,165 @@
+{% comment %}
+  CONFIRMAR UNA RESERVA - Gestion Gama
+  ----------------------------------------------------------------------------
+  Los datos de la reserva y su lista de productos tal como se registraron (las
+  mismas columnas de "Ver productos", en _detalle_reserva.html) y, debajo, uno
+  de los pasos de la confirmacion:
+
+    - el metodo de pago: "Efectivo" elegido o "Mercado Pago". "Aceptar" pide
+      la confirmacion del cobro (efectivo) o crea la orden de pago (Mercado
+      Pago); "Cancelar" y la cruz solo cierran. Si un cobro con Mercado Pago no
+      se pudo efectuar, aparece su aviso;
+    - el cobro en efectivo: la casilla de que el cobro fue efectuado, que
+      habilita "Confirmar cobro", y "Volver", que regresa al metodo de pago;
+    - el cobro con Mercado Pago: en lugar de la casilla, el QR de la orden. La
+      ventana consulta el estado de la orden cada 3 segundos; mientras sigue
+      pendiente, el servidor no responde nada y la ventana queda igual. Con la
+      pasarela simulada, el QR es un recuadro con el total y dos botones
+      simulan el resultado del pago.
+
+  La reserva es siempre la de la direccion: el servidor la lee de la base en
+  cada paso. Lo unico que se envia es el metodo de pago, la casilla y la clave
+  de la orden.
+{% endcomment %}
+
+<div class="modal-fondo">
+    <div class="modal-caja modal-caja-venta" role="dialog" aria-modal="true"
+         aria-labelledby="titulo-confirmar-reserva">
+
+        <button type="button" class="modal-cerrar modal-cerrar-flotante"
+                onclick="cerrarModal()" aria-label="Cerrar">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                 stroke-width="2" aria-hidden="true">
+                <line x1="18" y1="6" x2="6" y2="18"></line>
+                <line x1="6" y1="6" x2="18" y2="18"></line>
+            </svg>
+        </button>
+
+        <h2 class="modal-titulo" id="titulo-confirmar-reserva">Confirmar reserva</h2>
+
+        <div class="venta-columnas">
+
+            {% include "ventas/partials/_detalle_reserva.html" %}
+
+        </div>
+
+        {% if orden %}
+        {# ---- El cobro con Mercado Pago ---- #}
+        <div class="reserva-confirmar">
+            <p class="modal-detalle">Método de pago: Mercado Pago</p>
+
+            {# La consulta del estado: cada 3 segundos, con la clave de la orden, sin la pantalla de carga. #}
+            <div class="cobro-qr" data-sin-carga
+                 hx-post="{% url 'ventas:estado_cobro_reserva' reserva.pk %}"
+                 hx-trigger="every 3s"
+                 hx-vals='{"orden": "{{ orden.clave_cobro }}"}'
+                 hx-target="#modal-contenedor" hx-swap="innerHTML">
+                <div class="qr-simulado">
+                    <span class="qr-simulado-titulo">QR simulado</span>
+                    <span class="qr-simulado-total">$ {{ orden.precio_total|floatformat:"2g" }}</span>
+                </div>
+                <p class="cobro-vence">Vence a las {{ orden.fecha_hora_vencimiento|time:"H:i" }}</p>
+                <p class="cobro-esperando">Esperando el pago…</p>
+            </div>
+
+            <div class="modal-acciones">
+                {% if simulada %}
+                <button type="button" class="btn btn-primario"
+                        hx-post="{% url 'ventas:simular_pago_reserva' reserva.pk %}"
+                        hx-vals='{"orden": "{{ orden.clave_cobro }}", "resultado": "aprobado"}'
+                        hx-target="#modal-contenedor" hx-swap="innerHTML"
+                        hx-disabled-elt="this"
+                        data-sin-carga>
+                    Simular pago aprobado
+                </button>
+                <button type="button" class="btn btn-secundario"
+                        hx-post="{% url 'ventas:simular_pago_reserva' reserva.pk %}"
+                        hx-vals='{"orden": "{{ orden.clave_cobro }}", "resultado": "rechazado"}'
+                        hx-target="#modal-contenedor" hx-swap="innerHTML"
+                        hx-disabled-elt="this"
+                        data-sin-carga>
+                    Simular pago rechazado
+                </button>
+                {% endif %}
+                <button type="button" class="btn btn-secundario"
+                        hx-post="{% url 'ventas:cancelar_cobro_reserva' reserva.pk %}"
+                        hx-vals='{"orden": "{{ orden.clave_cobro }}"}'
+                        hx-target="#modal-contenedor" hx-swap="innerHTML"
+                        hx-disabled-elt="this"
+                        data-sin-carga>
+                    Cancelar el cobro
+                </button>
+            </div>
+        </div>
+
+        {% else %}
+        <form id="form-confirmar-reserva" class="reserva-confirmar" data-sin-carga>
+            {% csrf_token %}
+
+            {% if con_cobro %}
+            {# ---- El cobro en efectivo ---- #}
+            <input type="hidden" name="metodo_de_pago" value="{{ form.cleaned_data.metodo_de_pago|default:'Efectivo' }}">
+            <p class="modal-detalle">Método de pago: {{ form.cleaned_data.metodo_de_pago|default:"Efectivo" }}</p>
+
+            <div class="confirmar-cobro">
+                <label>
+                    <input type="checkbox" name="cobro_efectuado"
+                           onchange="document.getElementById('confirmar-cobro-reserva').disabled = !this.checked">
+                    El cobro fue efectuado
+                </label>
+                {% for error in form.cobro_efectuado.errors %}
+                <div class="modal-error" role="alert"><p>{{ error }}</p></div>
+                {% endfor %}
+            </div>
+
+            <div class="modal-acciones">
+                {# hx-disabled-elt: el boton se deshabilita apenas se hace clic. #}
+                <button type="button" class="btn btn-primario" id="confirmar-cobro-reserva" disabled
+                        hx-post="{% url 'ventas:aplicar_confirmacion_reserva' reserva.pk %}"
+                        hx-include="#form-confirmar-reserva"
+                        hx-target="#modal-contenedor" hx-swap="innerHTML"
+                        hx-disabled-elt="this"
+                        data-mensaje-carga="Confirmando la reserva">
+                    Confirmar cobro
+                </button>
+                <button type="button" class="btn btn-secundario"
+                        hx-post="{% url 'ventas:volver_confirmacion_reserva' reserva.pk %}"
+                        hx-include="#form-confirmar-reserva"
+                        hx-target="#modal-contenedor" hx-swap="innerHTML"
+                        data-sin-carga>
+                    Volver
+                </button>
+            </div>
+
+            {% else %}
+            {# ---- El metodo de pago ---- #}
+            {% if aviso %}
+            <div class="modal-error" role="alert"><p>{{ aviso }}</p></div>
+            {% endif %}
+
+            <div class="venta-campo-bloque">
+                <label for="metodo-de-pago-reserva">Método de pago</label>
+                <select name="metodo_de_pago" id="metodo-de-pago-reserva">
+                    <option value="Efectivo" selected>Efectivo</option>
+                    <option value="Mercado Pago">Mercado Pago</option>
+                </select>
+                {% for error in form.metodo_de_pago.errors %}
+                <div class="modal-error" role="alert"><p>{{ error }}</p></div>
+                {% endfor %}
+            </div>
+
+            <div class="modal-acciones">
+                <button type="button" class="btn btn-primario"
+                        hx-post="{% url 'ventas:cobro_confirmacion_reserva' reserva.pk %}"
+                        hx-include="#form-confirmar-reserva"
+                        hx-target="#modal-contenedor" hx-swap="innerHTML"
+                        data-sin-carga>Aceptar</button>
+                <button type="button" class="btn btn-secundario"
+                        onclick="cerrarModal()">Cancelar</button>
+            </div>
+            {% endif %}
+        </form>
+        {% endif %}
+
+    </div>
+</div>

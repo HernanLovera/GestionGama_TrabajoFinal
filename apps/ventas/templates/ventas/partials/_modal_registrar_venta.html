@@ -1,0 +1,190 @@
+{% comment %}
+  REGISTRO DE UNA VENTA - Gestion Gama
+  ----------------------------------------------------------------------------
+  Dos columnas: a la izquierda la carga (cantidad y codigo, metodo de pago y
+  comentario); a la derecha el comprobante que se va armando.
+
+  LA VENTA NO EXISTE HASTA CONFIRMARSE
+  Lo cargado (solo codigos y cantidades) viaja oculto en el formulario y el
+  servidor arma la venta de nuevo en cada paso: los precios nunca salen del
+  navegador.
+
+  DOS FORMULARIOS, UN SOLO ENVIO
+  "Agregar" y "Confirmar venta" se controlan con formularios distintos
+  (form_agregar_producto y form_confirmar_venta), pero los dos botones envian
+  todos los campos: asi, al agregar un producto, el metodo de pago y el
+  comentario vuelven como estaban. Cada error se muestra debajo de su campo;
+  los de lo cargado, arriba de la lista del comprobante.
+
+  EL ESCANER ESCRIBE Y PULSA ENTER
+  Enter en el codigo envia el formulario, que agrega el producto con la
+  cantidad del campo: escanear tres veces el mismo producto suma tres unidades
+  al mismo renglon. La cantidad vuelve a 1 despues de cada producto agregado.
+{% endcomment %}
+
+<div class="modal-fondo">
+    <div class="modal-caja modal-caja-venta-registro" role="dialog" aria-modal="true"
+         aria-labelledby="titulo-registrar-venta">
+
+        <h2 class="sr-only" id="titulo-registrar-venta">Registrar una venta</h2>
+
+        <form id="form-venta"
+              hx-post="{% url 'ventas:agregar_producto' %}"
+              hx-target="#modal-contenedor"
+              hx-swap="innerHTML"
+              data-sin-carga>
+            {% csrf_token %}
+            <input type="hidden" name="cargas" value="{{ cargas }}">
+
+            <div class="venta-registro-columnas">
+
+                {# ---- Columna izquierda: carga ---- #}
+                <div class="venta-registro-carga">
+
+                    <div class="modal-campo modal-campo-ancho campo-carga-item">
+                        <label for="codigo-producto">Código prod.:</label>
+                        <input type="text" id="cantidad-producto" name="cantidad"
+                               class="campo-cantidad" value="1" inputmode="decimal"
+                               autocomplete="off" aria-label="Cantidad">
+                        <span class="separador-por" aria-hidden="true">&times;</span>
+                        <input type="text" id="codigo-producto" name="codigo"
+                               class="campo-codigo" autocomplete="off" autofocus>
+                        <button type="submit" class="btn-agregar-producto">Agregar</button>
+                    </div>
+
+                    {% for error in form_agregar_producto.cantidad.errors %}
+                    <p class="venta-aviso error" role="alert">{{ error }}</p>
+                    {% endfor %}
+                    {% for error in form_agregar_producto.codigo.errors %}
+                    <p class="venta-aviso error" role="alert">{{ error }}</p>
+                    {% endfor %}
+
+                    {% if aviso %}
+                    <p class="venta-aviso error" role="alert">{{ aviso }}</p>
+                    {% endif %}
+
+                    <div class="venta-campo-bloque">
+                        <label for="id_metodo_de_pago">Método de pago</label>
+                        <select name="metodo_de_pago" id="id_metodo_de_pago">
+                            {% with metodo=form_confirmar_venta.metodo_de_pago.value %}
+                            <option value="Efectivo" {% if metodo == "Efectivo" %}selected{% endif %}>Efectivo</option>
+                            <option value="Mercado Pago" {% if metodo == "Mercado Pago" %}selected{% endif %}>Mercado Pago</option>
+                            {% endwith %}
+                        </select>
+                        {% for error in form_confirmar_venta.metodo_de_pago.errors %}
+                        <p class="venta-aviso error" role="alert">{{ error }}</p>
+                        {% endfor %}
+                    </div>
+
+                    <div class="venta-campo-bloque">
+                        <label for="id_comentario">Comentario</label>
+                        <textarea name="comentario" id="id_comentario" rows="5"
+                                  maxlength="200">{{ form_confirmar_venta.comentario.value|default_if_none:"" }}</textarea>
+                        {% for error in form_confirmar_venta.comentario.errors %}
+                        <p class="venta-aviso error" role="alert">{{ error }}</p>
+                        {% endfor %}
+                    </div>
+                </div>
+
+                {# ---- Columna derecha: comprobante ---- #}
+                <div class="venta-registro-detalle">
+                    {% for error in form_confirmar_venta.cargas.errors %}
+                    <p class="venta-aviso error" role="alert">{{ error }}</p>
+                    {% endfor %}
+
+                    <div class="venta-items-envoltorio">
+                        <table class="tabla tabla-venta-items">
+                            <thead>
+                                <tr>
+                                    <th>Nombre</th>
+                                    <th>Cód.</th>
+                                    <th class="num">Cant.</th>
+                                    <th class="num">Precio</th>
+                                    <th class="num">Desc.</th>
+                                    <th class="num">Total</th>
+                                    <th></th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {% for item in items %}
+                                <tr>
+                                    <td class="col-nombre">{{ item.nombre_producto }}</td>
+                                    <td class="col-codigo">{{ item.cod_producto }}</td>
+                                    <td class="num">{{ item.cantidad_texto }}</td>
+                                    <td class="num">$ {{ item.precio_unit|floatformat:"2g" }}</td>
+                                    <td class="num">{% if item.porcentaje_desc %}{{ item.porcentaje_desc }} %{% else %}<span class="vacio">&mdash;</span>{% endif %}</td>
+                                    <td class="num">$ {{ item.precio_total|floatformat:"2g" }}</td>
+                                    <td>
+                                        {# Quita el producto completo, aunque este en dos renglones. #}
+                                        <button type="button" class="btn-quitar"
+                                                aria-label="Quitar {{ item.nombre_producto }}"
+                                                hx-post="{% url 'ventas:quitar_producto' %}"
+                                                hx-include="#form-venta"
+                                                hx-vals='{"codigo": "{{ item.cod_producto|escapejs }}"}'
+                                                hx-target="#modal-contenedor" hx-swap="innerHTML"
+                                                data-sin-carga>
+                                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                                                 stroke-width="2" aria-hidden="true">
+                                                <line x1="18" y1="6" x2="6" y2="18"></line>
+                                                <line x1="6" y1="6" x2="18" y2="18"></line>
+                                            </svg>
+                                        </button>
+                                    </td>
+                                </tr>
+                                {% empty %}
+                                <tr>
+                                    <td colspan="7" class="venta-items-vacio">Todavía no hay productos cargados.</td>
+                                </tr>
+                                {% endfor %}
+                            </tbody>
+                        </table>
+                    </div>
+
+                    <div class="venta-registro-totales">
+                        <div class="total-linea">
+                            <span>Subtotal</span>
+                            <span class="numero">$ {{ venta.subtotal|default:0|floatformat:"2g" }}</span>
+                        </div>
+                        <div class="total-linea">
+                            <span>Descuentos</span>
+                            <span class="numero">$ {{ venta.descuento_total|default:0|floatformat:"2g" }}</span>
+                        </div>
+                        <div class="total-linea total-final">
+                            <span>Total</span>
+                            <span class="numero">$ {{ venta.precio_total|default:0|floatformat:"2g" }}</span>
+                        </div>
+                    </div>
+
+                    <div class="modal-acciones">
+                        <button type="button" class="btn btn-primario"
+                                hx-post="{% url 'ventas:confirmar_venta' %}"
+                                hx-include="#form-venta"
+                                hx-target="#modal-contenedor" hx-swap="innerHTML"
+                                data-sin-carga>
+                            Confirmar venta
+                        </button>
+                        {% comment %}
+                          Con productos cargados, cancelar pregunta, porque se van a
+                          perder; sin productos, cierra la ventana directamente.
+                        {% endcomment %}
+                        {% if hay_cargas %}
+                        <button type="button" class="btn btn-secundario" id="cancelar-venta"
+                                hx-post="{% url 'ventas:cancelar_venta' %}"
+                                hx-include="#form-venta"
+                                hx-target="#modal-contenedor" hx-swap="innerHTML"
+                                data-sin-carga>
+                            Cancelar
+                        </button>
+                        {% else %}
+                        <button type="button" class="btn btn-secundario" id="cancelar-venta"
+                                onclick="cerrarModal()">
+                            Cancelar
+                        </button>
+                        {% endif %}
+                    </div>
+                </div>
+
+            </div>
+        </form>
+    </div>
+</div>

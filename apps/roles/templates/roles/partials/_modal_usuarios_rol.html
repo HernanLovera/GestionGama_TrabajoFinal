@@ -1,0 +1,67 @@
+{% comment %}
+  CONSULTA DE LOS USUARIOS DE UN ROL - Gestion Gama (CU-74)
+  ----------------------------------------------------------------------------
+  El nombre y la descripcion del rol, y los usuarios que lo tienen: activos,
+  pendientes y dados de baja, con su DNI y su estado (con los colores de la
+  pantalla de usuarios). Es de SOLO LECTURA. Se arma como la consulta de un
+  descuento por plazo.
+{% endcomment %}
+
+<div class="modal-fondo">
+    <div class="modal-caja modal-caja-productos" role="dialog" aria-modal="true"
+         aria-labelledby="titulo-consulta-rol">
+        <div class="modal-contenido">
+
+            {# ---- Encabezado: el rol y el cierre ---- #}
+            <div class="productos-encabezado">
+                <div>
+                    <h2 class="modal-titulo" id="titulo-consulta-rol">{{ rol.nombre_rol }}</h2>
+                    <p class="modal-nota">{{ rol.descripcion }}</p>
+                </div>
+                <button type="button" class="modal-cerrar" onclick="cerrarModal()"
+                        aria-label="Cerrar">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                         stroke-width="2" aria-hidden="true">
+                        <line x1="18" y1="6" x2="6" y2="18"></line>
+                        <line x1="6" y1="6" x2="18" y2="18"></line>
+                    </svg>
+                </button>
+            </div>
+
+            {# ---- Usuarios ---- #}
+            {% if usuarios %}
+            <div class="productos-tabla">
+                <table class="tabla tabla-productos-desc">
+                    <thead>
+                        <tr>
+                            <th>Nombre</th>
+                            <th>DNI</th>
+                            <th>Estado</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for usuario in usuarios %}
+                        <tr>
+                            <td class="col-nombre">{{ usuario.nombre_usuario }} {{ usuario.apellido_usuario }}</td>
+                            <td class="mono">{{ usuario.dni_con_puntos }}</td>
+                            <td>
+                                {% if usuario.estado == "Pendiente" %}
+                                    <span class="tag tag-pendiente">Pendiente</span>
+                                {% elif usuario.estado == "Activo" %}
+                                    <span class="tag tag-activo">Activo</span>
+                                {% else %}
+                                    <span class="tag tag-inactivo">Inactivo</span>
+                                {% endif %}
+                            </td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+            {% else %}
+            <p class="modal-detalle">Ningún usuario tiene este rol.</p>
+            {% endif %}
+
+        </div>
+    </div>
+</div>

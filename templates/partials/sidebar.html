@@ -1,3 +1,4 @@
+{% load permisos %}
 {% comment %}
   SIDEBAR GLOBAL - Gestion Gama
   ----------------------------------------------------------------------------
@@ -5,12 +6,13 @@
   gestion. Se incluye desde base.html mediante el bloque "sidebar", que cada
   pantalla activa segun lo necesite.
 
-  VISIBILIDAD POR ROL
-  Las opciones exclusivas del gerente se filtran con user.rol, de modo que las
-  restricciones del RF-19 se reflejan en la interfaz. Importante: esto oculta
-  los enlaces, NO protege las vistas. Cada vista debe validar los permisos del
-  lado del servidor de todas formas, porque un empleado podria escribir la URL
-  a mano.
+  VISIBILIDAD SEGUN EL USUARIO
+  El boton de cada pantalla se muestra solo si el usuario tiene el permiso de
+  verla (filtro tiene_permiso, de usuarios/templatetags/permisos.py). Las
+  pantallas de administracion se muestran solo al gerente (filtro es_gerente).
+  Importante: esto oculta los enlaces, NO protege las vistas. Cada vista
+  controla el permiso del lado del servidor de todas formas, porque un usuario
+  podria escribir la direccion a mano.
 
   ITEM ACTIVO
   Se resuelve comparando request.resolver_match.app_name con el nombre de la
@@ -59,13 +61,19 @@
         {% comment %}
           GRUPO 1 - OPERACION DIARIA
           Pantallas que el empleado usa de forma habitual durante la jornada.
-          Accesibles para ambos roles segun el RF-19.
+          Las usan el gerente y el empleado.
 
           El atributo data-etiqueta alimenta el tooltip que aparece cuando la
           sidebar esta colapsada (ver sidebar.css).
         {% endcomment %}
         <span class="sidebar-grupo">Operacion</span>
 
+        {% comment %}
+          El boton de cada pantalla solo se muestra si el rol del usuario tiene
+          el permiso de verla. La pantalla controla el permiso por su cuenta:
+          ocultar el boton no impide escribir la direccion a mano.
+        {% endcomment %}
+        {% if user|tiene_permiso:"inventario.ver_inventario" %}
         <a href="{% url 'inventario:inventario' %}" data-sin-carga
            class="sidebar-item {% if request.resolver_match.app_name == 'inventario' %}activo{% endif %}"
            data-etiqueta="Inventario">
@@ -77,8 +85,11 @@
             </span>
             <span class="etiqueta">Inventario</span>
         </a>
-
-        <a href="{% url 'ventas:ventas' %}" class="sidebar-item {% if request.resolver_match.app_name == 'ventas' %}activo{% endif %}" data-etiqueta="Ventas" data-sin-carga>
+        {% endif %}
+        {% if user|tiene_permiso:"ventas.ver_ventas" %}
+        <a href="{% url 'ventas:ventas' %}" data-sin-carga
+           class="sidebar-item {% if request.resolver_match.app_name == 'ventas' %}activo{% endif %}"
+           data-etiqueta="Ventas">
             <span class="icono-caja">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
                      stroke-width="1.5" aria-hidden="true">
@@ -89,6 +100,7 @@
             </span>
             <span class="etiqueta">Ventas</span>
         </a>
+        {% endif %}
 
         <a href="#" class="sidebar-item" data-etiqueta="Pedidos">
             <span class="icono-caja">
@@ -102,7 +114,8 @@
             <span class="etiqueta">Pedidos</span>
         </a>
 
-        <a href="#" class="sidebar-item" data-etiqueta="Clientes">
+        {% if user|tiene_permiso:"clientes.ver_clientes" %}
+        <a href="{% url 'clientes:clientes' %}" class="sidebar-item {% if request.resolver_match.app_name == 'clientes' %}activo{% endif %}" data-etiqueta="Clientes" data-sin-carga>
             <span class="icono-caja">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
                      stroke-width="1.5" aria-hidden="true">
@@ -113,7 +126,10 @@
             </span>
             <span class="etiqueta">Clientes</span>
         </a>
+        {% endif %}
 
+        
+        {% if user|tiene_permiso:"descuentos.ver_descuentos" %}
         <a href="{% url 'descuentos:descuentos' %}" class="sidebar-item {% if request.resolver_match.app_name == 'descuentos' %}activo{% endif %}" data-etiqueta="Descuentos" data-sin-carga>
             <span class="icono-caja">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
@@ -125,13 +141,15 @@
             </span>
             <span class="etiqueta">Descuentos</span>
         </a>
+        {% endif %}
+        
 
         {% comment %}
           GRUPO 2 - ADMINISTRACION
-          Pantallas restringidas al rol Gerente segun el RF-19. El empleado no
-          debe ver siquiera los enlaces.
+          Pantallas restringidas al rol Gerente. El empleado no debe ver
+          siquiera los enlaces.
         {% endcomment %}
-        {% if user.rol == "gerente" %}
+        {% if user|es_gerente %}
 
         <span class="sidebar-grupo">Administracion</span>
 
@@ -171,7 +189,13 @@
             <span class="etiqueta">Auditoria</span>
         </a>
 
-        <a href="#" class="sidebar-item" data-etiqueta="Usuarios">
+        {% comment %}
+          La gestion de usuarios tiene dos pantallas, usuarios y roles: el boton
+          lleva a la de usuarios y se marca como activo en las dos.
+        {% endcomment %}
+        <a href="{% url 'usuarios:usuarios' %}" data-sin-carga
+           class="sidebar-item {% if request.resolver_match.url_name == 'usuarios' or request.resolver_match.app_name == 'roles' %}activo{% endif %}"
+           data-etiqueta="Usuarios">
             <span class="icono-caja">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
                      stroke-width="1.5" aria-hidden="true">
@@ -190,23 +214,26 @@
     {# Pie: datos del usuario, cambio de tema y cierre de sesion #}
     <div class="sidebar-pie">
 
-        <div class="sidebar-usuario">
-            {% comment %}
-              Inicial del usuario para el avatar. Si no cargo su nombre, se usa
-              la primera letra del correo, que siempre existe por ser el
-              identificador del sistema.
-            {% endcomment %}
-            <span class="avatar">
-                {% if user.first_name %}{{ user.first_name.0|upper }}{% else %}{{ user.email.0|upper }}{% endif %}
+        {% comment %}
+          Inicial del nombre del usuario para el avatar, su nombre completo y
+          sus roles. Es un boton: abre la ventana de Mi cuenta sobre la
+          pantalla en la que esta el usuario. Dentro de un boton solo puede ir
+          texto en linea, por eso los datos van en span.
+        {% endcomment %}
+        <button type="button" class="sidebar-usuario" title="Mi cuenta"
+                hx-get="{% url 'usuarios:mi_cuenta' %}"
+                hx-target="#modal-contenedor"
+                hx-swap="innerHTML"
+                data-sin-carga>
+            <span class="avatar">{{ user.nombre_usuario.0|upper }}</span>
+            <span class="datos">
+                <span class="nombre">{{ user.nombre_usuario }} {{ user.apellido_usuario }}</span>
+                <span class="rol">{{ user.roles.all|join:", " }}</span>
             </span>
-            <div class="datos">
-                <p class="nombre">{{ user.get_full_name|default:user.email }}</p>
-                <p class="rol">{{ user.get_rol_display }}</p>
-            </div>
-        </div>
+        </button>
 
         {% comment %}
-          Cambio de tema (RNF-10).
+          Cambio de tema.
 
           El boton aplica el cambio de inmediato en la interfaz y, en paralelo,
           lo persiste en el perfil del usuario mediante una peticion al servidor
@@ -221,29 +248,23 @@
         </button>
 
         {% comment %}
-          Cierre de sesion (CU-25).
+          Cierre de sesion.
 
-          Es un formulario POST y no un enlace: si el cierre de sesion
-          respondiera a un GET, bastaria con que una pagina externa incluyera
-          una imagen apuntando a esa URL para desloguear al usuario sin su
-          intervencion. Django exige POST para esta operacion desde la
-          version 4.1.
-
-          El token CSRF que genera este formulario tambien habilita la peticion
-          de cambio de tema, que lo lee desde la cookie.
+          El boton abre la ventana que pide confirmar el cierre; el cierre en
+          si lo envia el boton Aceptar de esa ventana (por POST).
         {% endcomment %}
-        <form method="post" action="{% url 'usuarios:logout' %}" class="sidebar-form" data-mensaje-carga="Cerrando sesion...">
-            {# Token CSRF para proteger el formulario #}
-            {% csrf_token %}
-            <button type="submit" class="sidebar-accion">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                     stroke-width="1.5" aria-hidden="true">
-                    <path d="M9 21H5a2 2 0 01-2-2V5a2 2 0 012-2h4"></path>
-                    <path d="M16 17l5-5-5-5M21 12H9"></path>
-                </svg>
-                <span class="etiqueta">Cerrar sesion</span>
-            </button>
-        </form>
+        <button type="button" class="sidebar-accion"
+                hx-get="{% url 'usuarios:confirmar_cierre' %}"
+                hx-target="#modal-contenedor"
+                hx-swap="innerHTML"
+                data-sin-carga>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                 stroke-width="1.5" aria-hidden="true">
+                <path d="M9 21H5a2 2 0 01-2-2V5a2 2 0 012-2h4"></path>
+                <path d="M16 17l5-5-5-5M21 12H9"></path>
+            </svg>
+            <span class="etiqueta">Cerrar sesión</span>
+        </button>
 
     </div>
 </aside>

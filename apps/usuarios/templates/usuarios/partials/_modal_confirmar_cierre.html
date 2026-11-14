@@ -1,0 +1,39 @@
+{% comment %}
+  CONFIRMACION DEL CIERRE DE SESION - Gestion Gama
+  ----------------------------------------------------------------------------
+  La abre el boton "Cerrar sesion" del menu lateral. Aceptar envia el cierre
+  (POST); la respuesta lleva la pagina entera al inicio de sesion. Cancelar
+  cierra la ventana sin cambiar nada.
+{% endcomment %}
+
+<div class="modal-fondo">
+    <div class="modal-caja modal-caja-angosta" role="alertdialog" aria-modal="true"
+         aria-labelledby="texto-confirmacion-cierre">
+
+        <div class="modal-contenido">
+
+            <svg class="modal-icono-alerta" viewBox="0 0 24 24" fill="none"
+                 stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"
+                 stroke-linecap="round" aria-hidden="true">
+                <path d="M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z"></path>
+                <line x1="12" y1="9" x2="12" y2="14"></line>
+                <line x1="12" y1="17.5" x2="12.01" y2="17.5"></line>
+            </svg>
+
+            <p class="modal-advertencia" id="texto-confirmacion-cierre">¿Está seguro de que quiere cerrar la sesión?</p>
+
+            <form hx-post="{% url 'usuarios:logout' %}"
+                  hx-target="#modal-contenedor"
+                  hx-swap="innerHTML"
+                  data-mensaje-carga="Cerrando sesión...">
+                {% csrf_token %}
+                <div class="modal-acciones">
+                    <button type="submit" class="btn btn-primario">Aceptar</button>
+                    <button type="button" class="btn btn-secundario"
+                            onclick="cerrarModal()">Cancelar</button>
+                </div>
+            </form>
+
+        </div>
+    </div>
+</div>

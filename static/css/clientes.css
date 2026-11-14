@@ -1,0 +1,40 @@
+/* ===========================================================================
+   PANTALLA DE CLIENTES - Gestion Gama
+   ---------------------------------------------------------------------------
+   Solo lo propio de esta pantalla: la barra superior, el panel de busqueda y
+   la tabla son los de todas las pantallas (pantallas.css).
+   =========================================================================== */
+
+/* El selector de "Buscar por" no necesita mas ancho que su opcion mas larga. */
+.campo-tipobusqueda {
+    min-width: 115px;
+}
+
+/* El correo es un dato secundario de la fila. */
+.col-correo {
+    color: var(--texto-secundario);
+}
+
+/* El DNI y el telefono se leen mejor con todos los digitos del mismo ancho. */
+.tabla-clientes .mono {
+    font-family: "Consolas", "Courier New", monospace;
+    font-variant-numeric: tabular-nums;
+}
+
+/* ---------------------------------------------------------------------------
+   ESTADOS
+
+   Las mismas etiquetas de color de las otras pantallas: activo en verde,
+   inactivo (dado de baja) en gris.
+   --------------------------------------------------------------------------- */
+.tag-activo {
+    color: var(--estado-exitosa);
+    border-color: var(--estado-exitosa);
+    background: rgba(0, 0, 0, 0.15);
+}
+
+.tag-inactivo {
+    color: var(--texto-secundario);
+    border-color: var(--input-border-hover);
+    background: rgba(0, 0, 0, 0.15);
+}

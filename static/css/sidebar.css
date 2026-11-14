@@ -354,6 +354,20 @@ body.sidebar-colapsada .sidebar-nav {
     gap: 7px;
     padding: 4px 6px;
     margin-bottom: 2px;
+    /* Es el botón de Mi cuenta: sin el aspecto propio de un botón, para que
+       se vea igual que el resto del pie. */
+    width: 100%;
+    box-sizing: border-box;
+    background: transparent;
+    border: 1px solid transparent;
+    font-family: inherit;
+    text-align: left;
+    cursor: pointer;
+    transition: all 0.25s ease;
+}
+
+.sidebar-usuario:hover {
+    border-color: var(--acento);
 }
 
 /* Círculo con la inicial del usuario */
@@ -372,11 +386,13 @@ body.sidebar-colapsada .sidebar-nav {
 }
 
 .sidebar-usuario .datos {
+    display: block;
     min-width: 0;
     overflow: hidden;
 }
 
 .sidebar-usuario .nombre {
+    display: block;
     font-size: 0.57rem;
     color: var(--input-texto);
     white-space: nowrap;
@@ -386,6 +402,7 @@ body.sidebar-colapsada .sidebar-nav {
 }
 
 .sidebar-usuario .rol {
+    display: block;
     font-size: 0.45rem;
     letter-spacing: 0.8px;
     text-transform: uppercase;

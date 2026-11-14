@@ -1,13 +1,18 @@
 {% comment %}
-  MODAL DE MODIFICACION DE FORMULA - Gestion Gama (CU-09, paso 1)
+  MODAL DE MODIFICACION DE FORMULA - Gestion Gama
   ----------------------------------------------------------------------------
-  Se carga sobre la pantalla de inventario mediante HTMX, sin recargarla.
+  Se carga sobre la pantalla de inventario mediante HTMX, sin recargarla. Tiene
+  dos estados:
 
-  El calculo del factor se hace en el navegador mientras el usuario escribe, y
-  no consultando al servidor en cada tecla: la formula es una division simple y
-  una peticion por pulsacion seria trabajo desperdiciado. El valor definitivo lo
-  recalcula igual el servidor al guardar, asi que la vista previa no puede
-  quedar como fuente de verdad de nada.
+    - aviso: el usuario no tiene el permiso de modificar la formula; solo se
+      muestra el aviso.
+    - formulario: la formula vigente y sus parametros (IVA y ganancia), para
+      cambiarlos. "Aceptar" valida y pide la contrasena antes de aplicar.
+
+  El factor de la vista previa se calcula en el navegador mientras el usuario
+  escribe, y no consultando al servidor en cada tecla: la formula es una
+  division simple. El valor definitivo lo calcula el servidor al aplicar, asi
+  que la vista previa no es fuente de verdad de nada.
 {% endcomment %}
 
 <div class="modal-fondo" id="modal-formula">
@@ -16,18 +21,27 @@
 
         <div class="modal-contenido">
 
+            {% if aviso %}
+            <div class="modal-error" role="alert">
+                <p>{{ aviso }}</p>
+            </div>
+            <div class="modal-acciones">
+                <button type="button" class="btn btn-secundario"
+                        onclick="cerrarModal()">Cerrar</button>
+            </div>
+
+            {% else %}
             <h2 class="modal-titulo" id="titulo-modal-formula">Formula de calculo</h2>
 
-            {% comment %}
-              Vista previa. Muestra la expresion completa con los valores que el
-              usuario esta cargando y el factor resultante.
-            {% endcomment %}
+            <p class="modal-detalle">Fórmula vigente: {{ formula.expresion }}</p>
+
+            {# Vista previa con los valores que el usuario esta cargando #}
             <div class="formula-previa">
                 <code>
-                    100% + <span id="previa-iva">{{ form.iva.value|default:"0" }}</span>%
-                    + <span id="previa-ganancia">{{ form.ganancia.value|default:"0" }}</span>%
-                    &nbsp;&rarr;&nbsp;
-                    <strong id="previa-factor">{{ formula.factor }}</strong>
+                    (100% + <span id="previa-iva">{{ form.iva.value|default:"0" }}</span>%
+                    + <span id="previa-ganancia">{{ form.ganancia.value|default:"0" }}</span>%) / 100
+                    &nbsp;=&nbsp;
+                    <strong id="previa-factor"></strong>
                 </code>
             </div>
 
@@ -38,9 +52,10 @@
                 {% csrf_token %}
 
                 {% comment %}
-                  Errores de validacion. Se muestran juntos arriba de los campos
-                  y no bajo cada uno: con solo dos campos, agruparlos evita que
-                  el modal cambie de alto al aparecer o desaparecer un mensaje.
+                  Errores de validacion, juntos arriba de los campos: con solo
+                  dos campos, agruparlos evita que el modal cambie de alto. Cada
+                  mensaje nombra el parametro; el error general (un precio de
+                  venta que superaria el maximo) nombra el producto.
                 {% endcomment %}
                 {% if form.errors %}
                 <div class="modal-error">
@@ -55,14 +70,12 @@
                 <div class="modal-campo">
                     <label for="id_iva">IVA:</label>
                     {% comment %}
-                      step permite decimales; oninput actualiza la vista previa
-                      en cada pulsacion. Se usa oninput y no onchange porque este
-                      ultimo solo se dispara al salir del campo, y la vista previa
-                      debe seguir al usuario mientras escribe.
+                      oninput actualiza la vista previa en cada pulsacion (onchange
+                      solo se dispara al salir del campo).
                     {% endcomment %}
                     <input type="number" name="iva" id="id_iva"
                            value="{{ form.iva.value|default:"" }}"
-                           step="1" min="0" placeholder="0"
+                           step="1" min="1" max="99" placeholder="0"
                            oninput="actualizarPrevia()" autocomplete="off">
                     <span class="modal-sufijo">%</span>
                 </div>
@@ -71,53 +84,41 @@
                     <label for="id_ganancia">Ganancia:</label>
                     <input type="number" name="ganancia" id="id_ganancia"
                            value="{{ form.ganancia.value|default:"" }}"
-                           step="1" min="0" placeholder="0"
+                           step="1" min="1" placeholder="0"
                            oninput="actualizarPrevia()" autocomplete="off">
                     <span class="modal-sufijo">%</span>
                 </div>
 
                 <div class="modal-acciones">
                     <button type="submit" class="btn btn-primario">Aceptar</button>
-                    {% comment %}
-                      Cancelar vacia el contenedor del modal, descartando todo lo
-                      cargado. No hace falta pedir nada al servidor: nada se
-                      guardo todavia.
-                    {% endcomment %}
+                    {# Cancelar cierra el modal: todavia no se guardo nada #}
                     <button type="button" class="btn btn-secundario"
                             onclick="cerrarModal()">Cancelar</button>
                 </div>
             </form>
 
+            <script>
+                /**
+                 * Actualiza la vista previa mientras el usuario escribe, con el
+                 * mismo calculo del modelo: factor = (100 + IVA + ganancia) / 100,
+                 * con dos decimales y coma decimal. Un campo vacio se toma como cero.
+                 */
+                function actualizarPrevia() {
+                    const iva = parseInt(document.getElementById("id_iva").value) || 0;
+                    const ganancia = parseInt(document.getElementById("id_ganancia").value) || 0;
+                    const factor = (100 + iva + ganancia) / 100;
+
+                    document.getElementById("previa-iva").textContent = iva;
+                    document.getElementById("previa-ganancia").textContent = ganancia;
+                    document.getElementById("previa-factor").textContent =
+                        factor.toFixed(2).replace(".", ",");
+                }
+
+                // Refleja los valores con los que se abre el modal.
+                actualizarPrevia();
+            </script>
+            {% endif %}
+
         </div>
     </div>
 </div>
-
-<script>
-    /**
-     * Actualiza la vista previa de la formula mientras el usuario escribe.
-     *
-     * Replica el calculo del modelo:
-     *
-     *     factor = (100 + IVA + ganancia) / 100
-     *
-     * El redondeo a dos decimales coincide con el quantize del servidor, para
-     * que el valor mostrado sea el mismo que terminara guardandose.
-     *
-     * Un campo vacio se toma como cero: asi la vista previa sigue siendo
-     * legible mientras el usuario carga el primero de los dos valores.
-     */
-    function actualizarPrevia() {
-        const iva = parseInt(document.getElementById("id_iva").value) || 0;
-        const ganancia = parseInt(document.getElementById("id_ganancia").value) || 0;
-
-        const factor = (100 + iva + ganancia) / 100;
-
-        document.getElementById("previa-iva").textContent = iva;
-        document.getElementById("previa-ganancia").textContent = ganancia;
-        document.getElementById("previa-factor").textContent = factor.toFixed(2);
-    }
-
-    // Se ejecuta al cargar el modal para reflejar los valores actuales, que
-    // vienen precargados desde el servidor.
-    actualizarPrevia();
-</script>

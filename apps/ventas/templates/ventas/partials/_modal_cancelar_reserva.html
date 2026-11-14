@@ -1,0 +1,54 @@
+{% comment %}
+  CANCELAR UNA RESERVA - Gestion Gama
+  ----------------------------------------------------------------------------
+  Los datos de la reserva y su lista de productos (las mismas columnas de "Ver
+  productos", en _detalle_reserva.html) y, debajo, la pregunta de si esta
+  seguro de cancelarla.
+
+  "Si, cancelar" pide la cancelacion; el servidor vuelve a controlar que la
+  reserva siga pendiente. "Volver" y la cruz solo cierran: la reserva sigue
+  pendiente.
+{% endcomment %}
+
+<div class="modal-fondo">
+    <div class="modal-caja modal-caja-venta" role="alertdialog" aria-modal="true"
+         aria-labelledby="titulo-detalle-reserva" aria-describedby="texto-cancelar-reserva">
+
+        <button type="button" class="modal-cerrar modal-cerrar-flotante"
+                onclick="cerrarModal()" aria-label="Cerrar">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                 stroke-width="2" aria-hidden="true">
+                <line x1="18" y1="6" x2="6" y2="18"></line>
+                <line x1="6" y1="6" x2="18" y2="18"></line>
+            </svg>
+        </button>
+
+        <div class="venta-columnas">
+
+            {% include "ventas/partials/_detalle_reserva.html" %}
+
+        </div>
+
+        {# ---- Debajo: la pregunta y los botones ---- #}
+        <div class="reserva-cancelar">
+            <p class="modal-advertencia" id="texto-cancelar-reserva">
+                ¿Está seguro de que quiere cancelar la reserva {{ reserva.cod_reserva }}?
+                La reserva quedará anulada y no se puede deshacer.
+            </p>
+
+            <form hx-post="{% url 'ventas:aplicar_cancelacion_reserva' reserva.pk %}"
+                  hx-target="#modal-contenedor"
+                  hx-swap="innerHTML"
+                  data-mensaje-carga="Cancelando la reserva">
+                {% csrf_token %}
+
+                <div class="modal-acciones">
+                    <button type="submit" class="btn btn-primario">Sí, cancelar</button>
+                    <button type="button" class="btn btn-secundario"
+                            onclick="cerrarModal()">Volver</button>
+                </div>
+            </form>
+        </div>
+
+    </div>
+</div>

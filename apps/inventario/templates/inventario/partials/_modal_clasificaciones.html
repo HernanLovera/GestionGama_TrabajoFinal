@@ -1,0 +1,55 @@
+{% comment %}
+  MODAL DE GESTION DE CLASIFICACIONES - Gestion Gama
+  ----------------------------------------------------------------------------
+  Alta y baja de las cuatro clasificaciones de producto: categorias, marcas,
+  modelos y tamanos.
+
+  Un solo template atiende a las cuatro porque son estructuralmente identicas:
+  una lista de nombres unicos que se pueden agregar y quitar, y que no admiten
+  la baja mientras algun producto las tenga asignadas.
+
+  Lo que cambia entre ellas viaja en el contexto:
+
+    titulo            encabezado del modal, en plural
+    clasificacion     identificador del tipo, para construir las URLs
+    items             los registros a listar
+    form              formulario de alta
+
+  El contenido dinamico -el formulario y la lista- vive en su propio fragmento,
+  que HTMX reemplaza tras cada alta o baja. Asi el encabezado del modal y su
+  boton de cierre permanecen estables mientras el listado cambia.
+{% endcomment %}
+
+<div class="modal-fondo" id="modal-clasificaciones">
+    <div class="modal-caja modal-caja-lista" role="dialog" aria-modal="true"
+         aria-labelledby="titulo-clasificaciones">
+
+        <div class="modal-contenido">
+
+            <div class="modal-encabezado">
+                <h2 class="modal-titulo" id="titulo-clasificaciones">{{ titulo }}</h2>
+                <button type="button" class="modal-cerrar" onclick="cerrarModal()"
+                        aria-label="Cerrar">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                         stroke-width="2" aria-hidden="true">
+                        <line x1="18" y1="6" x2="6" y2="18"></line>
+                        <line x1="6" y1="6" x2="18" y2="18"></line>
+                    </svg>
+                </button>
+            </div>
+
+            {% comment %}
+              Fragmento intercambiable: el formulario de alta y el listado o,
+              si se intento dar de baja una que esta en uso, lo que lo impide.
+            {% endcomment %}
+            <div id="clasificaciones-cuerpo">
+                {% if bloqueo %}
+                {% include "inventario/partials/_clasificacion_en_uso.html" %}
+                {% else %}
+                {% include "inventario/partials/_lista_clasificaciones.html" %}
+                {% endif %}
+            </div>
+
+        </div>
+    </div>
+</div>

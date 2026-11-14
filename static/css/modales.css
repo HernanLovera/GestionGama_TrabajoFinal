@@ -319,6 +319,34 @@
 }
 
 /* ---------------------------------------------------------------------------
+   CONFIRMACIONES
+
+   Mensaje de que la operación se realizó con éxito. Es el mismo en todas las
+   pantallas: verde, con una franja a la izquierda y una tilde antes del
+   texto. La tilde la agrega el CSS, así las plantillas solo escriben el
+   mensaje.
+   --------------------------------------------------------------------------- */
+.modal-exito {
+    padding: 9px 12px;
+    margin-bottom: 16px;
+    font-size: 0.72rem;
+    color: var(--exito-texto);
+    background: var(--exito-bg);
+    border: 1px solid var(--exito-border);
+    border-left: 3px solid var(--exito-texto);
+}
+
+.modal-exito p {
+    margin: 0;
+}
+
+.modal-exito p::before {
+    content: "\2713";
+    margin-right: 8px;
+    font-weight: 700;
+}
+
+/* ---------------------------------------------------------------------------
    ACCIONES
 
    Alineadas a la derecha, con la acción principal primero. Es la disposición
@@ -333,21 +361,6 @@
 
 .modal-acciones .btn {
     min-width: 96px;
-}
-
-/* ---------------------------------------------------------------------------
-   AVISO DE BLOQUEO
-
-   Se muestra cuando otro usuario está recalculando los precios y la operación
-   solicitada involucra productos (CU-09).
-   --------------------------------------------------------------------------- */
-.aviso-bloqueo {
-    padding: 12px 16px;
-    font-size: 0.75rem;
-    color: var(--error-texto);
-    background: var(--error-bg);
-    border: 1px solid var(--error-border);
-    margin-bottom: 1rem;
 }
 
 /* ---------------------------------------------------------------------------
@@ -407,19 +420,24 @@
 }
 
 /* ---------------------------------------------------------------------------
-   ALTA DE CATEGORÍA
+   ALTA DE CLASIFICACIÓN
+
+   Comparte un único fragmento entre las cuatro clasificaciones de producto
+   -categoría, marca, modelo y tamaño-, porque son estructuralmente idénticas:
+   una lista de nombres únicos que se agregan y se quitan.
 
    El botón va a la izquierda del campo, siguiendo el diseño acordado. Es una
    disposición menos habitual que a la derecha, pero funciona bien acá porque
    el botón es cuadrado y actúa como un icono que precede al campo.
    --------------------------------------------------------------------------- */
-.categoria-alta {
+.clasificacion-alta {
     display: flex;
+    flex-wrap: wrap;
     gap: 9px;
     margin-bottom: 16px;
 }
 
-.btn-agregar-categoria {
+.btn-agregar-clasificacion {
     width: 38px;
     height: 38px;
     background: var(--input-bg);
@@ -434,7 +452,7 @@
     padding: 0;
 }
 
-.btn-agregar-categoria:hover:not(:disabled) {
+.btn-agregar-clasificacion:hover:not(:disabled) {
     border-color: var(--acento);
     color: var(--acento);
     background: var(--input-bg);
@@ -443,17 +461,17 @@
 /* Estado deshabilitado: mientras el nombre no sea válido, el botón se atenúa y
    el cursor indica que no está disponible. Mostrarlo así, en lugar de
    ocultarlo, deja claro que la acción existe pero requiere completar el campo. */
-.btn-agregar-categoria:disabled {
+.btn-agregar-clasificacion:disabled {
     opacity: 0.35;
     cursor: not-allowed;
 }
 
-.btn-agregar-categoria svg {
+.btn-agregar-clasificacion svg {
     width: 16px;
     height: 16px;
 }
 
-.categoria-alta input {
+.clasificacion-alta input {
     flex: 1;
     min-width: 0;
     padding: 8px 12px;
@@ -466,30 +484,79 @@
     box-sizing: border-box;
 }
 
-.categoria-alta input:hover {
+.clasificacion-alta input:hover {
     border-color: var(--input-border-hover);
 }
 
-.categoria-alta input:focus {
+.clasificacion-alta input:focus {
     outline: none;
     border-color: var(--acento);
 }
 
-.categoria-alta input::placeholder {
+.clasificacion-alta input::placeholder {
     color: var(--input-placeholder);
 }
 
-.categoria-error {
+/* ---- Categoría padre (solo en el alta de categorías) ----
+   Va en un renglón propio, debajo del nombre, con la etiqueta en mayúsculas
+   chicas como las de los filtros. Las reglas cuelgan de .clasificacion-padre
+   para no cruzarse con las del campo del nombre (que es un input). */
+.clasificacion-alta .clasificacion-padre {
+    flex: 1 1 100%;
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    font-size: 0.52rem;
+    font-weight: 500;
+    letter-spacing: 1.2px;
+    text-transform: uppercase;
+    color: var(--texto-secundario);
+}
+
+.clasificacion-alta .clasificacion-padre select {
+    width: 100%;
+    padding: 8px 12px;
+    background: var(--input-bg);
+    border: 1px solid var(--input-border);
+    color: var(--input-texto);
+    font-size: 0.78rem;
+    font-family: inherit;
+    letter-spacing: normal;
+    text-transform: none;
+    transition: border-color 0.2s ease;
+    box-sizing: border-box;
+}
+
+.clasificacion-alta .clasificacion-padre select:hover {
+    border-color: var(--input-border-hover);
+}
+
+.clasificacion-alta .clasificacion-padre select:focus {
+    outline: none;
+    border-color: var(--acento);
+}
+
+/* Las opciones no heredan el fondo del desplegable: se les da color plano. */
+.clasificacion-alta .clasificacion-padre select option {
+    background-color: #0f1522;
+    color: var(--input-texto);
+}
+
+[data-tema="claro"] .clasificacion-alta .clasificacion-padre select option {
+    background-color: #ffffff;
+}
+
+.clasificacion-error {
     margin-bottom: 14px;
 }
 
 /* ---------------------------------------------------------------------------
    LISTADO
 
-   Alto máximo con scroll propio: con veinte categorías el modal crecería más
+   Alto máximo con scroll propio: con veinte registros el modal crecería más
    allá de la ventana y el botón de cierre quedaría fuera de alcance.
    --------------------------------------------------------------------------- */
-.categoria-lista {
+.clasificacion-lista {
     list-style: none;
     padding: 0;
     margin: 0;
@@ -498,7 +565,7 @@
     border: 1px solid var(--input-border);
 }
 
-.categoria-item {
+.clasificacion-item {
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -508,15 +575,15 @@
     transition: background 0.15s ease;
 }
 
-.categoria-item:last-child {
+.clasificacion-item:last-child {
     border-bottom: none;
 }
 
-.categoria-item:hover {
+.clasificacion-item:hover {
     background: var(--input-bg);
 }
 
-.categoria-nombre {
+.clasificacion-nombre {
     font-size: 0.78rem;
     font-weight: 500;
     color: var(--input-texto);
@@ -528,14 +595,14 @@
 
 /* El formulario de baja no debe introducir espaciado propio: el botón que
    contiene ya trae el suyo. */
-.categoria-item form {
+.clasificacion-item form {
     margin: 0;
     padding: 0;
     display: flex;
     flex-shrink: 0;
 }
 
-.btn-eliminar-categoria {
+.btn-eliminar-clasificacion {
     width: 26px;
     height: 26px;
     background: transparent;
@@ -549,17 +616,17 @@
     padding: 0;
 }
 
-.btn-eliminar-categoria:hover {
+.btn-eliminar-clasificacion:hover {
     background: var(--accion-eliminar-fondo);
     border-color: var(--accion-eliminar);
 }
 
-.btn-eliminar-categoria svg {
+.btn-eliminar-clasificacion svg {
     width: 13px;
     height: 13px;
 }
 
-.categoria-vacio {
+.clasificacion-vacio {
     padding: 24px 12px;
     text-align: center;
     font-size: 0.72rem;
@@ -567,13 +634,13 @@
 }
 
 /* ---------------------------------------------------------------------------
-   AVISO DE CATEGORÍA EN USO
+   AVISO DE CLASIFICACIÓN EN USO
    --------------------------------------------------------------------------- */
-.categoria-bloqueo {
+.clasificacion-bloqueo {
     text-align: center;
 }
 
-.categoria-bloqueo .modal-advertencia {
+.clasificacion-bloqueo .modal-advertencia {
     font-size: 0.75rem;
     margin-bottom: 16px;
 }
@@ -581,7 +648,7 @@
 /* Listado de productos que bloquean la eliminación. Tiene scroll propio porque
    pueden ser muchos: mostrar los primeros y dejar el resto accesible es más
    útil que un modal que se extiende fuera de la pantalla. */
-.categoria-productos {
+.clasificacion-productos {
     list-style: none;
     padding: 0;
     margin: 0 0 20px;
@@ -591,7 +658,7 @@
     text-align: left;
 }
 
-.categoria-productos li {
+.clasificacion-productos li {
     display: flex;
     align-items: baseline;
     gap: 7px;
@@ -600,11 +667,11 @@
     font-size: 0.73rem;
 }
 
-.categoria-productos li:last-child {
+.clasificacion-productos li:last-child {
     border-bottom: none;
 }
 
-.categoria-productos .producto-nombre {
+.clasificacion-productos .producto-nombre {
     font-weight: 500;
     color: var(--input-texto);
     min-width: 0;
@@ -613,14 +680,14 @@
     white-space: nowrap;
 }
 
-.categoria-productos .producto-separador {
+.clasificacion-productos .producto-separador {
     color: var(--texto-secundario);
     flex-shrink: 0;
 }
 
 /* El código va monoespaciado para que todos tengan el mismo ancho de carácter
    y la columna se lea alineada, igual que en la tabla del inventario. */
-.categoria-productos .producto-codigo {
+.clasificacion-productos .producto-codigo {
     font-family: "Consolas", "Courier New", monospace;
     font-size: 0.68rem;
     color: var(--texto-secundario);
@@ -628,7 +695,7 @@
     margin-left: auto;
 }
 
-.categoria-bloqueo .modal-acciones {
+.clasificacion-bloqueo .modal-acciones {
     justify-content: center;
 }
 
@@ -716,6 +783,25 @@
 }
 
 /* ---------------------------------------------------------------------------
+   LISTA DEBAJO DEL DETALLE
+
+   Renglones que acompañan al detalle, por ejemplo los usuarios que pierden un
+   rol al darlo de baja. Tiene una altura máxima y se desplaza, para que los
+   botones queden siempre a la vista.
+   --------------------------------------------------------------------------- */
+.modal-lista {
+    list-style: none;
+    max-height: 200px;
+    overflow-y: auto;
+    margin: -8px 0 18px;
+    padding: 8px 12px;
+    font-size: 0.72rem;
+    line-height: 1.6;
+    color: var(--texto-secundario);
+    border: 1px solid var(--input-border);
+}
+
+/* ---------------------------------------------------------------------------
    NOTA ACLARATORIA
 
    Se usa en el modal del fraccionado para explicar por qué faltan campos que
@@ -749,60 +835,62 @@
 }
 
 /* ---------------------------------------------------------------------------
-   RESUMEN DEL PRODUCTO DE ORIGEN
+   RESUMEN DEL PAQUETE DE ORIGEN
 
-   La acción se inicia desde la fila del producto fraccionado, así que sin este
-   bloque el usuario no tendría a la vista cuál es el paquete que se va a abrir
-   ni cuántos quedan disponibles.
+   Recuadro con el paquete que se va a fraccionar, sus paquetes disponibles y
+   el contenido de cada paquete. Las cantidades van en el color de acento y el
+   nombre del producto resaltado, para leer los datos de un vistazo.
    --------------------------------------------------------------------------- */
 .fraccionar-resumen {
-    display: flex;
-    flex-direction: column;
-    gap: 12px;
-    padding: 14px 16px;
-    margin-bottom: 20px;
+    font-size: 0.8rem;
+    line-height: 1.7;
+    color: var(--texto-secundario);
+    padding: 16px 20px;
+    margin: 0 0 22px;
     background: var(--input-bg);
-    border-left: 2px solid var(--acento);
+    border: 1px solid var(--input-border);
+    border-left: 3px solid var(--acento);
 }
 
-.fraccionar-resumen .detalle-campo {
-    gap: 4px;
-}
-
-.fraccionar-resumen .valor {
-    /* Los valores del resumen no llevan la barra de acento que sí usan los del
-       detalle de la tabla: acá el bloque entero ya tiene una, y repetirla en
-       cada dato sería ruido visual. */
-    border-left: none;
-    padding-left: 0;
+.fraccionar-resumen strong {
+    color: var(--acento);
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
 }
 
 /* ---------------------------------------------------------------------------
-   VISTA PREVIA DEL RESULTADO
+   CUENTA DE LO QUE SE VA A FRACCIONAR
 
-   Traduce la cantidad ingresada a sus dos consecuencias: cuántas unidades se
-   suman y cuántos paquetes quedan. Ver ambas antes de confirmar es lo que evita
-   descubrir que el almacén quedó desabastecido después de haber fraccionado.
+   Debajo del campo: cuántos paquetes se fraccionan y cuánto se suma al
+   fraccionado. Se actualiza mientras el usuario escribe. El borde punteado la
+   distingue del resumen (dato fijo) y el verde marca lo que va a cambiar.
    --------------------------------------------------------------------------- */
 .fraccionar-previa {
-    font-size: 0.72rem;
-    line-height: 1.55;
+    font-size: 0.8rem;
+    line-height: 1.7;
     color: var(--texto-secundario);
-    text-align: center;
-    margin: 4px 0 20px;
+    padding: 14px 20px;
+    margin: 6px 0 22px;
+    border: 1px dashed var(--input-border-hover);
 }
 
 .fraccionar-previa strong {
-    color: var(--acento);
-    font-weight: 500;
+    color: var(--exito-texto);
+    font-weight: 600;
     font-variant-numeric: tabular-nums;
+}
+
+/* El nombre de los productos, en el color del texto principal en los dos bloques */
+.fraccionar-resumen strong.nombre,
+.fraccionar-previa strong.nombre {
+    color: var(--input-texto);
 }
 
 /* ---------------------------------------------------------------------------
    BOTÓN DE FRACCIONAR EN LA TABLA
 
-   Ocupa el lugar donde antes estaba el de baja en las filas de productos
-   fraccionados. Va en el color de acento del sistema y no en el azul de editar
+   Va en las filas de los empaquetados fraccionables, después del de baja.
+   Lleva el color de acento del sistema y no el azul de editar
    ni en el rojo de eliminar: no es ninguna de esas dos cosas, sino una
    operación sobre el stock.
    --------------------------------------------------------------------------- */
@@ -1651,96 +1739,6 @@
 }
 
 /* ---------------------------------------------------------------------------
-   FILA DE CARGA
-
-   Los dos campos van en línea porque forman una unidad: no se puede agregar un
-   lote sin fecha ni sin cantidad, así que presentarlos juntos deja claro que
-   ambos hacen falta antes de pulsar el botón.
-   --------------------------------------------------------------------------- */
-.lote-carga {
-    display: flex;
-    align-items: center;
-    gap: 9px;
-    flex-wrap: wrap;
-    margin-bottom: 10px;
-}
-
-.lote-carga label {
-    font-size: 0.7rem;
-    color: var(--input-texto);
-    flex-shrink: 0;
-}
-
-.lote-carga input {
-    padding: 7px 10px;
-    background: var(--input-bg);
-    border: 1px solid var(--input-border);
-    color: var(--input-texto);
-    font-size: 0.74rem;
-    font-family: inherit;
-    transition: border-color 0.2s ease;
-    box-sizing: border-box;
-    min-width: 0;
-}
-
-.lote-carga input:hover {
-    border-color: var(--input-border-hover);
-}
-
-.lote-carga input:focus {
-    outline: none;
-    border-color: var(--acento);
-}
-
-/* La fecha ocupa más porque el control nativo incluye el ícono del calendario;
-   la cantidad es un número corto y no necesita tanto. */
-.lote-carga input[type="date"] {
-    flex: 1 1 140px;
-}
-
-.lote-carga input[type="number"] {
-    flex: 0 1 90px;
-    text-align: right;
-}
-
-.lote-carga input::placeholder {
-    color: var(--input-placeholder);
-}
-
-/* El selector de fecha nativo dibuja su ícono en negro sobre fondo oscuro, lo
-   que lo vuelve invisible. El filtro lo invierte para que se distinga. */
-[data-tema="oscuro"] .lote-carga input[type="date"]::-webkit-calendar-picker-indicator {
-    filter: invert(0.8);
-    cursor: pointer;
-}
-
-/* ---------------------------------------------------------------------------
-   BOTÓN DE AGREGAR LOTE
-
-   Va debajo de los campos y no al lado: en la fila ya hay dos etiquetas y dos
-   controles, y sumarle un tercer elemento los estrecharía tanto que la fecha
-   dejaría de leerse.
-   --------------------------------------------------------------------------- */
-#btn-agregar-lote {
-    margin-left: 0;
-    margin-bottom: 10px;
-}
-
-/* Margen disponible para cargar lotes. Ver cuántas unidades quedan sin asignar
-   evita que el usuario cargue una cantidad y descubra recién al pulsar el
-   botón que no entra. */
-.lote-disponible {
-    font-size: 0.65rem;
-    color: var(--texto-secundario);
-    margin: 0 0 10px;
-    min-height: 1em;
-}
-
-.lote-disponible:empty {
-    margin-bottom: 0;
-}
-
-/* ---------------------------------------------------------------------------
    ETIQUETA DE TIPO DE PRODUCTO
 
    Distingue el paquete cerrado de las unidades sueltas en los resultados de
@@ -1767,4 +1765,840 @@
 .tipo-fraccionado {
     color: var(--tag-fraccionado);
     border-color: var(--tag-fraccionado);
+}
+
+/* ---------------------------------------------------------------------------
+   CAJA
+
+   Es el modal más grande del sistema: contiene la carga por un lado y el
+   comprobante por el otro. A menos ancho, la tabla de productos quedaría con
+   siete columnas apretadas y los nombres cortados casi siempre.
+   --------------------------------------------------------------------------- */
+.modal-caja-venta-registro {
+    max-width: 1000px;
+}
+
+/* ---------------------------------------------------------------------------
+   COLUMNAS
+
+   A la izquierda los datos de la operación —qué se vende, cómo se paga—; a la
+   derecha el comprobante que se va armando.
+
+   Esa división sigue el orden real del mostrador: el cajero carga por un lado
+   y verifica por el otro, sin cambiar de contexto.
+   --------------------------------------------------------------------------- */
+.venta-registro-columnas {
+    display: flex;
+    align-items: stretch;
+}
+
+.venta-registro-carga {
+    /* Ancho fijo y ajustado: los campos de carga son cortos y estables,
+       mientras que el comprobante crece con la cantidad de productos. Darle más
+       espacio del necesario deja la tabla de siete columnas con scroll
+       horizontal, que es donde el cajero verifica lo que está por cobrar. */
+    flex: 0 0 220px;
+    padding: 20px 18px;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    /* La línea divisoria es lo que une visualmente las dos columnas: sin ella
+       parecerían dos tarjetas sueltas. */
+    border-right: 1px solid var(--linea);
+}
+
+.venta-registro-detalle {
+    flex: 1;
+    min-width: 0;
+    padding: 22px 24px;
+    display: flex;
+    flex-direction: column;
+}
+
+/* ---------------------------------------------------------------------------
+   CAMPOS APILADOS
+
+   El método de pago y los comentarios llevan la etiqueta encima y no al lado:
+   uno es un desplegable largo y el otro un área de texto de varias líneas, y
+   con la etiqueta en línea quedarían desalineados entre sí.
+   --------------------------------------------------------------------------- */
+.venta-campo-bloque {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.venta-campo-bloque label {
+    font-size: 0.72rem;
+    color: var(--input-texto);
+}
+
+.venta-campo-bloque select,
+.venta-campo-bloque textarea {
+    width: 100%;
+    padding: 8px 11px;
+    background: var(--input-bg);
+    border: 1px solid var(--input-border);
+    color: var(--input-texto);
+    font-size: 0.78rem;
+    font-family: inherit;
+    transition: border-color 0.2s ease;
+    box-sizing: border-box;
+}
+
+.venta-campo-bloque select:hover,
+.venta-campo-bloque textarea:hover {
+    border-color: var(--input-border-hover);
+}
+
+.venta-campo-bloque select:focus,
+.venta-campo-bloque textarea:focus {
+    outline: none;
+    border-color: var(--acento);
+}
+
+.venta-campo-bloque textarea {
+    resize: vertical;
+    line-height: 1.5;
+    /* Un mínimo evita que el usuario lo achique tanto que deje de verse el
+       texto que escribió. */
+    min-height: 90px;
+}
+
+.venta-campo-bloque textarea::placeholder {
+    color: var(--input-placeholder);
+}
+
+/* Los <option> se renderizan fuera del flujo del documento y no heredan los
+   colores del <select>. Sin declararlos, el navegador usa fondo blanco
+   mientras el texto puede quedar en blanco, volviéndolos ilegibles. */
+.venta-campo-bloque select option {
+    background-color: #0f1522;
+    color: var(--input-texto);
+}
+
+[data-tema="claro"] .venta-campo-bloque select option {
+    background-color: #ffffff;
+}
+
+/* ---------------------------------------------------------------------------
+   ETIQUETAS DE LA COLUMNA DE CARGA
+
+   Con menos ancho disponible, la etiqueta se achica para que los campos
+   conserven espacio suficiente.
+   --------------------------------------------------------------------------- */
+.venta-registro-carga .modal-campo-ancho label {
+    min-width: 70px;
+    font-size: 0.68rem;
+}
+
+/* ---------------------------------------------------------------------------
+   TABLA DE PRODUCTOS
+
+   Alto fijo con scroll propio. Sin él, una venta de veinte productos empujaría
+   los totales y los botones fuera de la pantalla, que es justo lo que el
+   cajero necesita ver antes de confirmar.
+   --------------------------------------------------------------------------- */
+.venta-items-envoltorio {
+    max-height: 240px;
+    min-height: 150px;
+    overflow-y: auto;
+}
+
+.tabla-venta-items {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.7rem;
+}
+
+.tabla-venta-items thead th {
+    /* Encabezados fijos al hacer scroll: con quince productos cargados, saber
+       qué columna es cuál sin volver arriba. */
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    background: var(--card-bg-solido);
+    padding: 8px 9px;
+    font-size: 0.53rem;
+    font-weight: 500;
+    letter-spacing: 1px;
+    text-transform: uppercase;
+    color: var(--texto-secundario);
+    text-align: left;
+    border-bottom: 1px solid var(--linea);
+    white-space: nowrap;
+}
+
+.tabla-venta-items th.num,
+.tabla-venta-items td.num {
+    text-align: right;
+}
+
+.tabla-venta-items tbody td {
+    padding: 9px;
+    border-bottom: 1px solid var(--linea);
+    color: var(--input-texto);
+}
+
+.tabla-venta-items tbody tr:last-child td {
+    border-bottom: none;
+}
+
+.tabla-venta-items .col-nombre {
+    max-width: 150px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.tabla-venta-items .col-codigo {
+    font-family: "Consolas", "Courier New", monospace;
+    font-size: 0.64rem;
+    color: var(--texto-secundario);
+    white-space: nowrap;
+}
+
+.venta-items-vacio {
+    padding: 40px 12px !important;
+    text-align: center;
+    font-size: 0.7rem;
+    color: var(--texto-secundario);
+    font-style: italic;
+    border-bottom: none !important;
+}
+
+/* ---------------------------------------------------------------------------
+   TOTALES
+
+   margin-top: auto los empuja al fondo de la columna, de modo que queden
+   alineados con el borde inferior aunque la lista de productos sea corta.
+   --------------------------------------------------------------------------- */
+.venta-registro-totales {
+    margin-top: auto;
+    padding-top: 16px;
+    border-top: 1px solid var(--linea);
+}
+
+.venta-registro-totales .total-linea {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 16px;
+    padding: 6px 12px;
+    font-size: 0.74rem;
+    color: var(--texto-secundario);
+}
+
+.venta-registro-totales .numero {
+    font-family: "Consolas", "Courier New", monospace;
+    font-variant-numeric: tabular-nums;
+}
+
+/* El total es el dato que el cliente va a pagar: se destaca del resto. */
+.venta-registro-totales .total-final {
+    margin-top: 6px;
+    padding: 12px;
+    background: var(--input-bg);
+    border-left: 2px solid var(--acento);
+    font-size: 0.84rem;
+    font-weight: 500;
+    color: var(--input-texto);
+}
+
+.venta-registro-totales .total-final .numero {
+    color: var(--acento);
+}
+
+.venta-registro-detalle .modal-acciones {
+    margin-top: 16px;
+}
+
+/* ---------------------------------------------------------------------------
+   RESPONSIVE (RNF-08)
+
+   Por debajo de 900px las columnas se apilan: a 290px la de carga más la tabla
+   de siete columnas no entran una al lado de la otra.
+   --------------------------------------------------------------------------- */
+/* ---------------------------------------------------------------------------
+   LÍNEA DE CARGA DE PRODUCTO
+
+   Cantidad, multiplicador, código y botón en una sola fila. Se lee como una
+   expresión —"3 × FIJ-0014"— que es la forma en que una venta se dicta en el
+   mostrador.
+   --------------------------------------------------------------------------- */
+.campo-carga-item {
+    gap: 7px;
+}
+
+/* La cantidad ocupa lo justo para tres dígitos: más ancho le daría un peso
+   visual que no corresponde, ya que casi siempre vale 1.
+
+   Se declara con !important porque .modal-campo-ancho input estira todos sus
+   campos con flex: 1, y acá ese comportamiento es exactamente lo que no
+   queremos. Es una excepción puntual a una regla general del sistema, no un
+   parche para ordenar la cascada. */
+.campo-carga-item .campo-cantidad {
+    flex: 0 0 48px !important;
+    width: 48px !important;
+    min-width: 48px;
+    text-align: center;
+    padding-left: 4px;
+    padding-right: 4px;
+}
+
+/* Las flechas del campo numérico se ocultan: a 48px de ancho ocupan casi la
+   mitad del espacio y desplazan el número fuera del centro. */
+.campo-carga-item .campo-cantidad::-webkit-outer-spin-button,
+.campo-carga-item .campo-cantidad::-webkit-inner-spin-button {
+    -webkit-appearance: none;
+    margin: 0;
+}
+
+.campo-carga-item .campo-cantidad {
+    -moz-appearance: textfield;
+    appearance: textfield;
+}
+
+.separador-por {
+    font-size: 0.78rem;
+    color: var(--texto-secundario);
+    flex-shrink: 0;
+}
+
+.campo-carga-item .campo-codigo {
+    flex: 1;
+    min-width: 0;
+}
+
+.campo-carga-item .btn-agregar-producto {
+    margin-left: 0;
+}
+
+/* ---------------------------------------------------------------------------
+   RESPONSIVE (RNF-08)
+
+   Por debajo de 900px las columnas se apilan: a 250px la de carga más la tabla
+   de siete columnas no entran una al lado de la otra.
+   --------------------------------------------------------------------------- */
+@media (max-width: 900px) {
+    .venta-registro-columnas {
+        flex-direction: column;
+    }
+
+    .venta-registro-carga {
+        flex: none;
+        border-right: none;
+        border-bottom: 1px solid var(--linea);
+    }
+}
+
+/* ---------------------------------------------------------------------------
+   AVISO DE CARGA
+
+   Confirma lo que se acaba de agregar o explica por qué no se pudo. Aparece
+   junto al campo de carga y no como diálogo: el cajero está escaneando en
+   secuencia y un modal por cada aviso interrumpiría el ritmo.
+   --------------------------------------------------------------------------- */
+.venta-aviso {
+    font-size: 0.65rem;
+    line-height: 1.4;
+    color: var(--estado-exitosa);
+    margin: -6px 0 0;
+    /* El alto mínimo reserva el espacio: sin él, los campos de abajo saltarían
+       cada vez que aparece o desaparece un aviso. */
+    min-height: 2.4em;
+}
+
+.venta-aviso.error {
+    color: var(--accion-eliminar);
+}
+
+/* ---------------------------------------------------------------------------
+   COLUMNA DE TIPO EN LA TABLA
+   --------------------------------------------------------------------------- */
+.tabla-venta-items .col-tipo {
+    font-size: 0.62rem;
+    color: var(--texto-secundario);
+    white-space: nowrap;
+}
+
+.tabla-venta-items .vacio {
+    color: var(--texto-secundario);
+}
+
+/* El botón de quitar renglón es más chico que los de las otras tablas: la fila
+   ya tiene ocho columnas y no hay espacio para uno del tamaño habitual. */
+.tabla-venta-items .btn-quitar {
+    width: 20px;
+    height: 20px;
+    margin-left: 0;
+}
+
+.tabla-venta-items .btn-quitar svg {
+    width: 10px;
+    height: 10px;
+}
+
+/* ---------------------------------------------------------------------------
+   COMPROBANTE DE LA CONFIRMACIÓN
+
+   Los importes vuelven a mostrarse recalculados por el servidor. Es la última
+   oportunidad de advertir una diferencia —por ejemplo, si otro usuario
+   modificó un precio mientras tanto— antes de cobrarle al cliente.
+   --------------------------------------------------------------------------- */
+.confirmar-items {
+    max-height: 220px;
+    overflow-y: auto;
+    border: 1px solid var(--input-border);
+    margin-bottom: 4px;
+}
+
+.confirmar-items .tabla-venta-items thead th {
+    background: var(--card-bg-solido);
+}
+
+/* ---------------------------------------------------------------------------
+   CASILLA DE COBRO
+
+   Bloquea el registro hasta que el cajero confirme que recibió el dinero.
+   Registrar la venta descuenta el stock, y hacerlo antes de cobrar deja
+   mercadería salida del sistema sin contrapartida en la caja.
+
+   Va destacada con el borde de acento porque es un paso deliberado, no un
+   campo más del formulario.
+   --------------------------------------------------------------------------- */
+.confirmar-cobro {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 12px 14px;
+    margin: 16px 0;
+    background: var(--input-bg);
+    border-left: 2px solid var(--acento);
+}
+
+.confirmar-cobro label {
+    font-size: 0.75rem;
+    font-weight: 500;
+    color: var(--input-texto);
+    cursor: pointer;
+    user-select: none;
+}
+
+/* Cobro con Mercado Pago: en lugar de la casilla, el QR (simulado: un
+   recuadro con el total) y el vencimiento de la orden. */
+.cobro-qr {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+    padding: 12px 14px;
+    margin: 16px 0;
+    background: var(--input-bg);
+    border-left: 2px solid var(--acento);
+}
+
+.qr-simulado {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    width: 160px;
+    height: 160px;
+    border: 2px dashed var(--input-border);
+    color: var(--input-texto);
+}
+
+.qr-simulado-titulo {
+    font-size: 0.75rem;
+    font-weight: 500;
+}
+
+.qr-simulado-total {
+    font-size: 1.1rem;
+    font-weight: 600;
+}
+
+.cobro-vence,
+.cobro-esperando {
+    margin: 0;
+    font-size: 0.75rem;
+    color: var(--texto-secundario);
+}
+
+/* Stock restante en los diálogos de baja. Va en línea aparte y en color de
+   acento porque es el dato que puede hacer que el usuario reconsidere. */
+.modal-stock {
+    font-size: 0.75rem;
+    font-weight: 500;
+    color: var(--acento);
+    text-align: center;
+    margin: -10px 0 18px;
+}
+
+/* ---------------------------------------------------------------------------
+   VENTANAS DE LOS LOTES DE UN DESCUENTO
+
+   Van acá y no en descuentos.css porque estas ventanas también se abren sobre
+   otras pantallas (la del inventario, al crear un descuento o al fraccionar),
+   que no cargan esa hoja.
+   --------------------------------------------------------------------------- */
+
+/* Botones de texto para acciones que no entran en un icono: "Ver lotes" o
+   "Desactivar" no tienen un símbolo evidente, y uno inventado obligaría al
+   usuario a pasar el mouse para descubrir qué hace.
+   Los usan también las tablas de la pantalla de descuentos. */
+.btn-tabla {
+    padding: 4px 10px;
+    background: transparent;
+    border: 1px solid var(--input-border);
+    color: var(--texto-secundario);
+    font-family: inherit;
+    font-size: 0.55rem;
+    letter-spacing: 0.8px;
+    text-transform: uppercase;
+    cursor: pointer;
+    transition: all 0.2s ease;
+    white-space: nowrap;
+}
+
+.btn-tabla:hover:not(:disabled) {
+    border-color: var(--acento);
+    color: var(--acento);
+}
+
+/* Un descuento ya activo no puede volver a activarse. Se muestra atenuado en
+   lugar de ocultarlo, para que la columna no cambie de alto entre filas. */
+.btn-tabla:disabled {
+    opacity: 0.25;
+    cursor: not-allowed;
+}
+
+/* Aviso de unidades por cargar, a la izquierda del botón de los lotes ("Ver
+   (N)" en descuentos, "Ver lotes" en inventario). Va fuera del ancho del botón para que "Ver (N)" quede centrado y
+   alineado en todas las filas, tengan aviso o no. */
+.celda-lotes {
+    position: relative;
+    display: inline-block;
+}
+
+.aviso-lotes {
+    position: absolute;
+    right: 100%;
+    top: 50%;
+    transform: translateY(-50%);
+    display: flex;
+    margin-right: 6px;
+    color: var(--accion-eliminar);
+    cursor: help;
+}
+
+.aviso-lotes svg {
+    width: 16px;
+    height: 16px;
+}
+
+/* En la parte desplegable de un producto de inventario, el botón de los lotes
+   va a la derecha del todo. */
+.detalle-cuerpo .celda-lotes {
+    margin-left: auto;
+}
+
+/* El calendario de la fecha del lote necesita más ancho que los demás campos
+   de la ventana para mostrar la fecha completa y su ícono. */
+.lote-nuevo input[type="date"] {
+    width: 140px;
+}
+
+/* En el tema oscuro, el calendario se dibuja con colores oscuros; si no, su
+   ícono queda negro sobre el fondo oscuro. */
+[data-tema="oscuro"] .lote-nuevo input[type="date"] {
+    color-scheme: dark;
+}
+
+/* ---------------------------------------------------------------------------
+   HISTORIAL DE CAMBIOS DE UN PRODUCTO
+
+   La tabla tiene doce columnas: la ventana es más ancha que las demás y, si
+   igual no entra, la tabla se desplaza a lo ancho dentro de la ventana.
+   --------------------------------------------------------------------------- */
+.modal-caja-historial {
+    max-width: 1100px;
+}
+
+.tabla-historial-envoltorio {
+    overflow-x: auto;
+    margin-bottom: 12px;
+}
+
+.tabla-historial th,
+.tabla-historial td {
+    white-space: nowrap;
+}
+
+.paginacion-historial {
+    justify-content: center;
+    align-items: center;
+    margin-bottom: 12px;
+}
+
+.paginacion-historial .pagina-actual {
+    font-size: 0.7rem;
+    color: var(--texto-secundario);
+    padding: 0 8px;
+}
+
+/* ---------------------------------------------------------------------------
+   MI CUENTA
+
+   La ventana de la cuenta propia (se abre desde el menú, en cualquier
+   pantalla: por eso sus reglas están acá). A la izquierda, las pestañas; a la derecha,
+   el panel de la pestaña abierta. En el de "Mi cuenta", la cabecera (el
+   círculo con el ícono, el nombre y el botón de Google, con la línea dorada
+   debajo), los datos en dos columnas, cada uno en un recuadro con el borde
+   izquierdo dorado, y los roles, uno por fila.
+   --------------------------------------------------------------------------- */
+.mi-cuenta-cuerpo {
+    display: grid;
+    grid-template-columns: 170px 1fr;
+    gap: 24px;
+}
+
+.mi-cuenta-pestanas {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding-right: 18px;
+    border-right: 1px solid var(--input-border);
+}
+
+.mi-cuenta-pestana {
+    padding: 10px 14px;
+    background: transparent;
+    border: 1px solid var(--input-border);
+    color: var(--texto-secundario);
+    font-family: inherit;
+    font-size: 0.7rem;
+    letter-spacing: 1.5px;
+    text-transform: uppercase;
+    text-align: left;
+    cursor: pointer;
+    transition: all 0.2s ease;
+}
+
+.mi-cuenta-pestana:hover,
+.mi-cuenta-pestana.activa {
+    border-color: var(--acento);
+    color: var(--acento);
+}
+
+.mi-cuenta-panel {
+    min-width: 0;
+}
+
+.mi-cuenta-cabecera {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    padding-bottom: 18px;
+    margin-bottom: 20px;
+    border-bottom: 2px solid transparent;
+    border-image: linear-gradient(90deg, var(--acento), transparent) 1;
+}
+
+.mi-cuenta-avatar {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 56px;
+    height: 56px;
+    flex-shrink: 0;
+    border: 2px solid var(--acento);
+    border-radius: 50%;
+    color: var(--acento);
+}
+
+.mi-cuenta-avatar svg {
+    width: 26px;
+    height: 26px;
+}
+
+.mi-cuenta-nombre {
+    margin: 0;
+    color: var(--input-texto);
+    font-size: 1.1rem;
+    font-weight: 500;
+}
+
+.mi-cuenta-google {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-left: auto;
+    padding: 10px 16px;
+    background: var(--input-bg);
+    border: 1px solid var(--input-border);
+    color: var(--texto-secundario);
+    font-family: inherit;
+    font-size: 0.65rem;
+    letter-spacing: 1.5px;
+    text-transform: uppercase;
+    cursor: pointer;
+    transition: all 0.2s ease;
+}
+
+.mi-cuenta-google:hover {
+    border-color: var(--acento);
+    color: var(--acento);
+}
+
+/* Es un enlace: sin el subrayado. */
+a.mi-cuenta-google {
+    text-decoration: none;
+}
+
+/* La cuenta ya vinculada: el mismo recuadro, en dorado, sin acción. */
+.mi-cuenta-google.vinculada {
+    border-color: var(--acento);
+    color: var(--acento);
+    cursor: default;
+}
+
+.mi-cuenta-google svg {
+    width: 16px;
+    height: 16px;
+    fill: currentColor;
+    flex-shrink: 0;
+}
+
+.mi-cuenta-datos {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 16px 20px;
+    margin-bottom: 16px;
+}
+
+.mi-cuenta-dato {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin-bottom: 16px;
+}
+
+.mi-cuenta-datos .mi-cuenta-dato {
+    margin-bottom: 0;
+}
+
+.mi-cuenta-dato > span {
+    color: var(--texto-secundario);
+    font-size: 0.65rem;
+    letter-spacing: 1.5px;
+    text-transform: uppercase;
+}
+
+.mi-cuenta-valor {
+    margin: 0;
+    padding: 10px 14px;
+    background: var(--input-bg);
+    border: 1px solid var(--input-border);
+    border-left: 2px solid var(--acento);
+    color: var(--input-texto);
+    font-size: 0.9rem;
+    overflow-wrap: anywhere;
+}
+
+.mi-cuenta-roles {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    border: 1px solid var(--input-border);
+}
+
+.mi-cuenta-roles li {
+    padding: 10px 14px;
+    color: var(--input-texto);
+    font-size: 0.9rem;
+}
+
+.mi-cuenta-roles li + li {
+    border-top: 1px solid var(--input-border);
+}
+
+@media (max-width: 700px) {
+    .mi-cuenta-cuerpo {
+        grid-template-columns: 1fr;
+    }
+
+    .mi-cuenta-pestanas {
+        flex-direction: row;
+        padding-right: 0;
+        padding-bottom: 12px;
+        border-right: none;
+        border-bottom: 1px solid var(--input-border);
+    }
+
+    .mi-cuenta-cabecera {
+        flex-wrap: wrap;
+    }
+
+    .mi-cuenta-google {
+        margin-left: 0;
+    }
+
+    .mi-cuenta-datos {
+        grid-template-columns: 1fr;
+    }
+}
+
+/* ---------------------------------------------------------------------------
+   CAMPOS AUTOCOMPLETADOS
+
+   Cuando el navegador completa un campo con una sugerencia guardada (un correo,
+   una contraseña), le pone su propio fondo y su color de texto, que no
+   acompañan el tema. La transición, que tarda días en empezar, deja el fondo
+   que el campo ya tenía, y el texto toma el color de los campos del tema.
+   Vale para todos los campos del sistema.
+   --------------------------------------------------------------------------- */
+input:-webkit-autofill,
+input:-webkit-autofill:hover,
+input:-webkit-autofill:focus {
+    -webkit-text-fill-color: var(--input-texto);
+    caret-color: var(--input-texto);
+    transition: background-color 600000s 0s, color 600000s 0s;
+}
+
+/* ---------------------------------------------------------------------------
+   BOTÓN REACTIVAR
+
+   Va en la fila de un cliente o de un usuario inactivo, donde están los
+   botones de acción. Dorado y con el ícono de un rayo, para que se distinga
+   de las acciones sobre los activos.
+   --------------------------------------------------------------------------- */
+.btn-reactivar {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 4px 10px;
+    background: rgba(var(--acento-rgb), 0.12);
+    border: 1px solid var(--acento);
+    color: var(--acento);
+    font-family: inherit;
+    font-size: 0.6rem;
+    letter-spacing: 0.8px;
+    text-transform: uppercase;
+    cursor: pointer;
+    transition: all 0.2s ease;
+    white-space: nowrap;
+}
+
+.btn-reactivar svg {
+    width: 13px;
+    height: 13px;
+    flex-shrink: 0;
+}
+
+.btn-reactivar:hover {
+    background: var(--acento);
+    color: var(--btn-texto);
 }

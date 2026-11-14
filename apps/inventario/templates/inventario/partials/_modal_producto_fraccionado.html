@@ -1,7 +1,8 @@
 {% comment %}
-  MODAL DE EDICION DE PRODUCTO FRACCIONADO - Gestion Gama (CU-05)
+  MODAL DE MODIFICACION DE PRODUCTO FRACCIONADO - Gestion Gama
   ----------------------------------------------------------------------------
-  Solo se editan el nombre y el stock.
+  Solo se modifican el nombre y el stock, precargados con los valores
+  actuales. "Aceptar" valida y pide la confirmacion.
 
   El resto de los atributos -marca, modelo, categoria, tamano y medicion- se
   heredan del paquete de origen y no pueden diferir: un tornillo suelto es el
@@ -9,7 +10,7 @@
   paquete, y el cambio se propaga solo.
 
   Tampoco se edita el precio: se deriva del precio del paquete dividido por su
-  contenido (RF-02).
+  contenido.
 {% endcomment %}
 {% load l10n %}
 <div class="modal-fondo">
@@ -20,7 +21,16 @@
 
             <h2 class="modal-titulo" id="titulo-editar-frac">Editar producto</h2>
 
-            <form hx-post="{% url 'inventario:confirmar_producto' tipo producto.pk %}"
+            {% if aviso %}
+            <div class="modal-error" role="alert">
+                <p>{{ aviso }}</p>
+            </div>
+            <div class="modal-acciones">
+                <button type="button" class="btn btn-secundario"
+                        onclick="cerrarModal()">Cerrar</button>
+            </div>
+            {% else %}
+            <form hx-post="{% url 'inventario:confirmar_edicion_producto' producto.pk %}"
                   hx-target="#modal-contenedor"
                   hx-swap="innerHTML"
                   data-sin-carga>
@@ -40,22 +50,7 @@
                     <label for="id_nombre">Nombre:</label>
                     <input type="text" name="nombre" id="id_nombre"
                            value="{{ form.nombre.value|default:"" }}"
-                           maxlength="150" placeholder="Texto" autocomplete="off">
-                </div>
-
-                <div class="modal-campo modal-campo-ancho">
-                    <label for="id_cantidad_stock">Stock:</label>
-                    {% comment %}
-                      El step depende de la medición: los productos vendidos por
-                      peso pueden quedar en 30,5 kg tras una venta de medio kilo,
-                      pero medio tornillo no existe. La vista resuelve cuál
-                      corresponde en la variable stock_decimal.
-                    {% endcomment %}
-                    <input type="number" name="cantidad_stock" id="id_cantidad_stock"
-                           value="{{ form.cantidad_stock.value|default_if_none:''|unlocalize }}"
-                           min="0"
-                           step="{% if stock_decimal %}0.001{% else %}1{% endif %}"
-                           placeholder="0" autocomplete="off">
+                           maxlength="100" placeholder="Texto" autocomplete="off">
                 </div>
 
                 {% comment %}
@@ -66,7 +61,7 @@
                 <p class="modal-nota">
                     La marca, el modelo, la categoria, el tamano y la medicion se
                     toman del paquete de origen
-                    (<strong>{{ producto.paquete_origen.nombre }}</strong>).
+                    (<strong>{{ producto.producto_origen.nombre }}</strong>).
                     Para cambiarlos, edite ese producto.
                 </p>
 
@@ -76,6 +71,7 @@
                             onclick="cerrarModal()">Cancelar</button>
                 </div>
             </form>
+            {% endif %}
 
         </div>
     </div>

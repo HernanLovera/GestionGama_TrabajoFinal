@@ -1,134 +1,136 @@
 """
-Fixtures compartidas por los tests del módulo de Inventario — Gestión Gama.
+Fixtures de las pruebas del módulo de Inventario — Gestión Gama.
 
-pytest descubre este archivo solo: cualquier test dentro de este paquete puede
-pedir estas fixtures por nombre, sin importarlas.
+Construidas únicamente a partir de la documentación del proyecto (TF, modelo
+relacional y decisiones del autor registradas en
+docs/pruebas/PRUEBAS_inventario_modelos.md). Los productos se crean con la
+operación del dominio definida en los DSD (crear); las clasificaciones, con el
+alta nativa de Django (objects.create), porque no tienen reglas propias de alta
+(D-38).
 """
 
 from decimal import Decimal
 
 import pytest
-from django.contrib.auth import get_user_model
 
 from apps.inventario.models import (
-    CategoriaProducto,
+    Categoria,
     FormulaCalculo,
+    Marca,
+    Modelo,
     ProductoEmpaquetado,
-    ProductoFraccionado,
+    Tamano,
 )
-
-Usuario = get_user_model()
-
-# Contraseña compartida por los usuarios de prueba. Se define como constante
-# para que los tests que verifican la confirmación por contraseña puedan
-# referirse a ella sin repetir el literal.
-CLAVE = "clave-segura-123"
 
 
 @pytest.fixture
 def formula(db):
     """
-    Fórmula de cálculo con los valores por defecto del negocio.
-
-    IVA 21% y ganancia 103% dan un factor de 2,24. Se eligieron esos valores y
-    no unos redondos a propósito: un factor de 2 haría pasar por correcto un
-    cálculo que multiplicara por el IVA en lugar de por el factor completo.
+    Fórmula vigente con sus valores por defecto: IVA 21 % y ganancia 103 %
+    (D-09). Factor = (21 + 103 + 100) / 100 = 2,24 (RF-06).
     """
-    calculo = FormulaCalculo.obtener()
-    calculo.iva = 21
-    calculo.ganancia = 103
-    calculo.save()
-    return calculo
+    return FormulaCalculo.obtener_formula()
 
 
 @pytest.fixture
 def categoria(db):
-    """Categoría de prueba para asignar a los productos."""
-    return CategoriaProducto.objects.create(nombre="Fijaciones")
+    """Categoría raíz (sin padre)."""
+    return Categoria.objects.create(nombre="Fijaciones")
 
 
 @pytest.fixture
-def gerente(db):
-    """Usuario con rol gerente, activo y con acceso a todo el sistema."""
-    return Usuario.objects.create_user(
-        email="gerente@gama.test",
-        password=CLAVE,
-        first_name="Gabriela",
-        last_name="Marino",
-        rol="gerente",
-        is_active=True,
-    )
+def marca(db):
+    return Marca.objects.create(nombre="Bahco")
 
 
 @pytest.fixture
-def empleado(db):
-    """Usuario con rol empleado, sin acceso a las pantallas de administración."""
-    return Usuario.objects.create_user(
-        email="empleado@gama.test",
-        password=CLAVE,
-        first_name="Ernesto",
-        last_name="Paz",
-        rol="empleado",
-        is_active=True,
-    )
+def modelo(db):
+    return Modelo.objects.create(nombre="B640")
 
 
 @pytest.fixture
-def cliente_logueado(client, gerente):
-    """Cliente de pruebas con una sesión de gerente ya iniciada."""
-    client.force_login(gerente)
-    return client
+def tamano(db):
+    return Tamano.objects.create(nombre="6x40 mm")
 
 
 @pytest.fixture
-def paquete(db, formula, categoria):
+def datos_paquete(formula, categoria, marca, modelo, tamano):
     """
-    Producto empaquetado no fraccionable.
-
-    Con precio de compra 1000 y factor 2,24, su precio de venta debe quedar en
-    2240,00. Ese número es la referencia de casi todos los tests de precios.
+    Datos válidos para dar de alta un producto empaquetado (CU-01 paso 2),
+    para que cada prueba cambie solo el dato que le interesa.
     """
-    return ProductoEmpaquetado.objects.create(
-        codigo="FIJ-0001",
-        nombre="Caja de tornillos 6x40 mm",
-        marca="Bahco",
-        modelo="B-640",
-        categoria=categoria,
-        tamano="6x40 mm",
-        precio_compra=Decimal("1000.00"),
-        medicion="unidades",
-        cantidad_por_paquete=Decimal("50"),
-        es_fraccionable=False,
-        cantidad_stock=100,
-        umbral_minimo=30,
-    )
+    return {
+        "nombre": "Caja de tornillos 6x40",
+        "cod_producto": "TOR001",
+        "marca": marca,
+        "modelo": modelo,
+        "categoria": categoria,
+        "tamano": tamano,
+        "tipo_medicion": "Unidades",
+        "precio_compra": Decimal("1000.00"),
+        "es_fraccionable": False,
+        "es_expirable": False,
+        "cant_paquete": Decimal("100"),
+        "cant_reposicion": 20,
+        "cant_stock": Decimal("40"),
+        "umbral_minimo": 10,
+    }
 
 
 @pytest.fixture
-def paquete_fraccionable(db, formula, categoria):
+def paquete(datos_paquete):
     """
-    Producto empaquetado que admite fraccionamiento.
+    Empaquetado no fraccionable. Precio de compra 1000 × 2,24 = 2240,00.
+    Stock 40 sobre umbral 10: "Stock ideal".
+    """
+    return ProductoEmpaquetado.crear(**dict(datos_paquete))
 
-    El contenido es 100 para que la división del precio dé un valor exacto y
-    los tests de propagación no dependan del redondeo.
+
+@pytest.fixture
+def paquete_fraccionable(datos_paquete):
     """
-    return ProductoEmpaquetado.objects.create(
-        codigo="FIJ-0002",
+    Empaquetado fraccionable medido por unidades, con 100 unidades por
+    paquete. Su fraccionado vale 2240,00 / 100 = 22,40 la unidad.
+    """
+    datos = dict(
+        datos_paquete,
         nombre="Caja de clavos 2 pulgadas",
-        marca="Stanley",
-        modelo="S-200",
-        categoria=categoria,
-        tamano='2"',
-        precio_compra=Decimal("1000.00"),
-        medicion="unidades",
-        cantidad_por_paquete=Decimal("100"),
+        cod_producto="CLV001",
         es_fraccionable=True,
-        cantidad_stock=40,
-        umbral_minimo=10,
+        cod_fraccionable="CLV001F",
     )
+    return ProductoEmpaquetado.crear(**datos)
 
 
 @pytest.fixture
-def fraccionado(db, paquete_fraccionable):
-    """Producto fraccionado derivado del paquete fraccionable."""
-    return ProductoFraccionado.crear_desde_paquete(paquete_fraccionable, "FIJ-0002-F")
+def fraccionado(paquete_fraccionable):
+    """Fraccionado (por unidades) creado junto con su paquete (CU-04)."""
+    return paquete_fraccionable.producto_fraccionado
+
+
+@pytest.fixture
+def paquete_por_peso(datos_paquete):
+    """
+    Bolsa de cemento de 25 kg, fraccionable. Precio de compra 5000 × 2,24 =
+    11200,00; su fraccionado vale 11200,00 / 25 = 448,00 el kilo.
+    Su stock se cuenta en bolsas enteras (D-20).
+    """
+    datos = dict(
+        datos_paquete,
+        nombre="Bolsa de cemento 25 kg",
+        cod_producto="CEM001",
+        tipo_medicion="Peso",
+        precio_compra=Decimal("5000.00"),
+        cant_paquete=Decimal("25"),
+        es_fraccionable=True,
+        cod_fraccionable="CEM001F",
+        cant_stock=Decimal("12"),
+        umbral_minimo=5,
+    )
+    return ProductoEmpaquetado.crear(**datos)
+
+
+@pytest.fixture
+def fraccionado_por_peso(paquete_por_peso):
+    """Fraccionado medido por peso: su stock admite hasta 2 decimales (kg)."""
+    return paquete_por_peso.producto_fraccionado

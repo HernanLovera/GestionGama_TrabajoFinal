@@ -1,0 +1,11 @@
+{% comment %}
+  RESPUESTA AL BUSCAR - Gestion Gama
+  ----------------------------------------------------------------------------
+  Lo que devuelve el servidor cuando el gerente busca o pasa de pagina: la
+  tabla y el contador del encabezado, marcado con hx-swap-oob para que HTMX lo
+  reemplace por su id.
+{% endcomment %}
+{% include "roles/partials/_tabla_roles.html" %}
+<span class="contador" id="contador-roles" hx-swap-oob="true">
+    {{ total_resultados }} rol{% if total_resultados != 1 %}es{% endif %}
+</span>

@@ -1,17 +1,32 @@
 {% comment %}
-  MODAL DE CONFIRMACION - Gestion Gama (CU-09, paso 2)
+  MODAL DE CONFIRMACION - Gestion Gama
   ----------------------------------------------------------------------------
-  Advierte del alcance del cambio y exige la contrasena del usuario en sesion.
+  Un solo template atiende todas las confirmaciones del modulo: el umbral
+  minimo, la edicion de productos, las bajas y la modificacion de la formula de
+  calculo.
 
-  La contrasena no es un tramite: modificar la formula desencadena una
-  actualizacion masiva e irreversible de todos los precios. Es la precaucion que
-  el R-07 del analisis de riesgos plantea para que un error de tipeo o un equipo
-  desatendido no alteren el inventario completo.
+  Lo que cambia entre ellas viaja en el contexto:
+
+    mensaje          pregunta principal
+    stock            stock restante, en las bajas de producto      (opcional)
+    detalle          aclaracion adicional                          (opcional)
+    lista            renglones debajo del detalle                  (opcional)
+    datos            pares clave-valor a reenviar como campos ocultos
+    url_aplicar      a donde enviar la confirmacion
+    url_volver       a donde regresar al cancelar                  (opcional)
+    pedir_password   exige la contrasena antes de aplicar          (opcional)
+    mensaje_carga    texto de la pantalla de carga                 (opcional)
+
+  Los datos del formulario se reenvian en lugar de guardarse en la sesion: el
+  flujo es de una sola pantalla, y mantenerlos en el formulario evita dejar
+  estado colgado si el usuario abandona el proceso a mitad de camino. La vista
+  de destino los revalida antes de aplicarlos, porque nada impide que alguien
+  los altere antes de enviarlos.
 {% endcomment %}
 
 <div class="modal-fondo" id="modal-confirmar">
     <div class="modal-caja modal-caja-angosta" role="alertdialog" aria-modal="true"
-         aria-labelledby="texto-advertencia">
+         aria-labelledby="texto-confirmacion">
 
         <div class="modal-contenido">
 
@@ -23,31 +38,52 @@
                 <line x1="12" y1="17.5" x2="12.01" y2="17.5"></line>
             </svg>
 
-            <p class="modal-advertencia" id="texto-advertencia">
-                Al modificar la formula de calculo, se recalcularan
-                automaticamente los precios de venta de todos los productos del
-                sistema. Esta accion puede tardar un poco. Esta seguro de que
-                quiere modificarla?
-            </p>
+            <p class="modal-advertencia" id="texto-confirmacion">{{ mensaje }}</p>
 
             {% comment %}
-              data-mensaje-carga cambia el texto de la pantalla de carga: es una
-              operacion que puede demorar, y un aviso generico no explicaria por
-              que el sistema tarda.
+              Stock restante en los dialogos de baja. Va en linea aparte y en
+              color de acento porque es el dato que puede hacer que el usuario
+              reconsidere: dar de baja un producto con catorce unidades en el
+              almacen no es lo mismo que uno agotado.
             {% endcomment %}
-            <form hx-post="{% url 'inventario:aplicar_formula' %}"
+            {% if stock %}
+            <p class="modal-stock">{{ stock }}</p>
+            {% endif %}
+
+            {% if detalle %}
+            <p class="modal-detalle">{{ detalle }}</p>
+            {% endif %}
+
+            {% comment %}
+              Renglones que acompanan al detalle, uno debajo del otro: por
+              ejemplo, los usuarios que pierden un rol al darlo de baja. Si son
+              muchos, la lista se desplaza y los botones quedan a la vista.
+            {% endcomment %}
+            {% if lista %}
+            <ul class="modal-lista">
+                {% for renglon in lista %}
+                <li>{{ renglon }}</li>
+                {% endfor %}
+            </ul>
+            {% endif %}
+
+            {% comment %}
+              data-mensaje-carga hace aparecer la pantalla de carga con un texto
+              propio mientras el servidor procesa la operacion.
+
+              El recalculo de precios lo aprovecha para explicar por que el
+              sistema tarda: sin eso, un aviso generico dejaria al usuario sin
+              saber si la operacion avanza o se colgo.
+            {% endcomment %}
+            <form hx-post="{{ url_aplicar }}"
                   hx-target="#modal-contenedor"
                   hx-swap="innerHTML"
-                  data-mensaje-carga="Recalculando precios">
+                  data-mensaje-carga="{{ mensaje_carga|default:'Aplicando cambios' }}">
                 {% csrf_token %}
 
-                {% comment %}
-                  Los porcentajes viajan ocultos desde el paso anterior. La vista
-                  los revalida antes de aplicarlos: nada impide que alguien los
-                  altere antes de enviarlos.
-                {% endcomment %}
-                <input type="hidden" name="iva" value="{{ iva }}">
-                <input type="hidden" name="ganancia" value="{{ ganancia }}">
+                {% for nombre, valor in datos %}
+                <input type="hidden" name="{{ nombre }}" value="{{ valor }}">
+                {% endfor %}
 
                 {% if form.errors %}
                 <div class="modal-error">
@@ -59,8 +95,17 @@
                 </div>
                 {% endif %}
 
+                {% comment %}
+                  La contrasena solo se pide en las operaciones irreversibles y
+                  de alcance masivo, como el recalculo de todos los precios.
+
+                  No es un tramite: es la precaucion que el R-07 del analisis de
+                  riesgos plantea para que un error de tipeo o un equipo
+                  desatendido no alteren el inventario completo.
+                {% endcomment %}
+                {% if pedir_password %}
                 <div class="modal-campo-password">
-                    <label for="id_password">Confirmar contrasena:</label>
+                    <label for="id_password">Confirmar contraseña:</label>
                     <div class="password-envoltorio">
                         <input type="password" name="password" id="id_password"
                                autocomplete="current-password" required autofocus>
@@ -68,9 +113,14 @@
                           Mostrar u ocultar la contrasena. Sirve para verificar
                           lo escrito antes de enviar, util en un teclado poco
                           familiar o con una contrasena larga.
+
+                          El comportamiento vive en static/js/password.js, que
+                          escucha los clics sobre el documento: este modal lo
+                          inserta HTMX despues de cargada la pagina, asi que un
+                          script enganchado directamente al boton no lo
+                          encontraria.
                         {% endcomment %}
                         <button type="button" class="btn-ver-password"
-                                onclick="alternarPassword()"
                                 aria-label="Mostrar u ocultar la contrasena">
                             <svg class="icono-ojo" viewBox="0 0 24 24" fill="none"
                                  stroke="currentColor" stroke-width="1.6" aria-hidden="true">
@@ -85,32 +135,36 @@
                         </button>
                     </div>
                 </div>
+                {% endif %}
 
                 <div class="modal-acciones">
                     <button type="submit" class="btn btn-primario">Aceptar</button>
+
+                    {% comment %}
+                      Cancelar tiene dos comportamientos segun el flujo:
+
+                      - Con url_volver, regresa al formulario anterior con los
+                        datos cargados. Se usa en el alta, donde perder doce
+                        campos por corregir uno seria exasperante. Va como
+                        formaction para reenviar los mismos campos ocultos.
+                      - Sin ella, simplemente cierra el modal. Es el caso de las
+                        bajas, del umbral y de la formula, donde no hay nada que
+                        conservar.
+                    {% endcomment %}
+                    {% if url_volver %}
+                    <button type="submit" class="btn btn-secundario"
+                            formaction="{{ url_volver }}"
+                            hx-post="{{ url_volver }}"
+                            hx-target="#modal-contenedor"
+                            hx-swap="innerHTML"
+                            data-sin-carga>Cancelar</button>
+                    {% else %}
                     <button type="button" class="btn btn-secundario"
                             onclick="cerrarModal()">Cancelar</button>
+                    {% endif %}
                 </div>
             </form>
 
         </div>
     </div>
 </div>
-
-<script>
-    /**
-     * Alterna entre mostrar y ocultar la contrasena.
-     *
-     * Cambia el type del campo y la clase del boton; el CSS decide cual de los
-     * dos iconos -ojo abierto o tachado- mostrar segun esa clase.
-     */
-    function alternarPassword() {
-        const campo = document.getElementById("id_password");
-        const boton = document.querySelector(".btn-ver-password");
-        if (!campo || !boton) return;
-
-        const visible = campo.type === "text";
-        campo.type = visible ? "password" : "text";
-        boton.classList.toggle("visible", !visible);
-    }
-</script>
