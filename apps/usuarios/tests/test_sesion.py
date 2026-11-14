@@ -8,7 +8,8 @@ gerente y la tarea de las sesiones vencidas.
 
 Fuentes: CU-49, CU-50, R-10 y las decisiones del autor D-583 a D-593
 (docs/Usuarios/pruebas/PRUEBAS_usuarios_pantallas.md), con D-245 y D-246. Los
-avisos que llegan en la dirección del inicio de sesión, con D-598 y D-676.
+avisos que llegan en la dirección del inicio de sesión, con D-598 y D-676. El
+tiempo del bloqueo, con D-765.
 
 Del código existente se toman solo los nombres de las URL de las pantallas del
 menú (inventario, ventas, clientes y descuentos), la del inicio de sesión y la
@@ -53,7 +54,7 @@ OBLIGATORIA_CONTRASENA = "La contraseña es obligatoria."
 INVALIDAS = "Las credenciales son inválidas."
 PENDIENTE = "Su registro todavía no fue aprobado por el gerente."
 INACTIVA = "Su cuenta ya no está activa."
-BLOQUEO = "Demasiados intentos fallidos. Intente nuevamente en 5 minutos."
+BLOQUEO = "Demasiados intentos fallidos. Intente nuevamente en 20 segundos."
 SIN_ROL = (
     "Ups, parece que no posee ningún rol asignado por el momento. Comuníquese con el "
     "gerente del sistema para que le asigne uno."
@@ -377,7 +378,7 @@ class TestBloqueo:
             assert not con_sesion(client)
 
             anunciados = len(anuncios)
-            reloj.move_to(en_hora(2026, 11, 10, 10, 4))
+            reloj.move_to(en_hora(2026, 11, 10, 10, 0, 15))
             respuesta = entrar(client, "juan@gama.com", CONTRASENA, DISPOSITIVO)
             assert BLOQUEO in texto(respuesta)
             assert not con_sesion(client)
@@ -392,12 +393,12 @@ class TestBloqueo:
         with freeze_time(A_LAS_10) as reloj:
             fallar(client, 5)
 
-            reloj.move_to(en_hora(2026, 11, 10, 10, 4, 59))
+            reloj.move_to(en_hora(2026, 11, 10, 10, 0, 19))
             respuesta = entrar(client, "juan@gama.com", CONTRASENA, DISPOSITIVO)
             assert BLOQUEO in texto(respuesta)
             assert not con_sesion(client)
 
-            reloj.move_to(en_hora(2026, 11, 10, 10, 5))
+            reloj.move_to(en_hora(2026, 11, 10, 10, 0, 20))
             fallar(client, 4)
             assert va_a(entrar(client, "juan@gama.com", CONTRASENA, DISPOSITIVO), URL_INVENTARIO)
 

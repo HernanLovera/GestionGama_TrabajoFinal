@@ -1,0 +1,47 @@
+# El sitio de Nginx: recibe las visitas, entrega los archivos estáticos y pasa
+# el resto a Django (Gunicorn, en 127.0.0.1:8000).
+#
+# Va sin HTTPS: certbot le agrega el certificado en el servidor
+# (sudo certbot --nginx -d gestiongama.northcentralus.cloudapp.azure.com),
+# y desde ahí Nginx redirige http a https.
+#
+# Se instala con:
+#   sudo cp deploy/nginx-gestiongama /etc/nginx/sites-available/gestiongama
+#   sudo ln -s /etc/nginx/sites-available/gestiongama /etc/nginx/sites-enabled/
+#   sudo rm /etc/nginx/sites-enabled/default
+#   sudo nginx -t && sudo systemctl reload nginx
+
+server {
+    listen 80;
+    server_name gestiongama.northcentralus.cloudapp.azure.com;
+
+    # Tamaño máximo de lo que se envía al sistema (por ejemplo, un catálogo).
+    client_max_body_size 10M;
+
+    # Los archivos estáticos (CSS, JavaScript, imágenes) los entrega Nginx
+    # directamente, sin pasar por Django. Se guardan en el navegador una hora,
+    # para que después de una actualización se vean los cambios pronto.
+    location /static/ {
+        alias /srv/gestiongama/app/staticfiles/;
+        expires 1h;
+    }
+
+    location / {
+        proxy_pass http://127.0.0.1:8000;
+
+        # El dominio por el que se entró: Django acepta solo el del sistema.
+        proxy_set_header Host $host;
+
+        # La dirección real de quien se conecta. Nginx la escribe siempre y
+        # reemplaza la que mande el navegador, así nadie puede inventarla:
+        # con ella se cuentan los intentos fallidos de cada dispositivo.
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+
+        # Si el pedido llegó cifrado (https). Sin esto, Django creería que todo
+        # llega por http.
+        proxy_set_header X-Forwarded-Proto $scheme;
+
+        proxy_read_timeout 60s;
+    }
+}

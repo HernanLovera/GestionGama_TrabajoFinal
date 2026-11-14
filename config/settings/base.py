@@ -144,15 +144,6 @@ STATICFILES_DIRS = [BASE_DIR / "static"]
 STATIC_ROOT = BASE_DIR / "staticfiles"
 
 
-# Email
-# https://docs.djangoproject.com/en/6.1/topics/email/#topic-email-configuration
-
-MAILERS = {
-    "default": {
-        "BACKEND": "django.core.mail.backends.console.EmailBackend",
-    },
-}
-
 # URL a la que Django redirige a los usuarios no autenticados cuando intentan
 # acceder a una vista protegida con @login_required.
 LOGIN_URL = "usuarios:login"
@@ -312,3 +303,7 @@ CACHES = {
         "LOCATION": os.environ.get("REDIS_URL_CACHE", "redis://localhost:6379/2"),
     }
 }
+
+# El sistema recibe los pedidos directamente, sin un servidor web delante.
+# La configuración del servidor lo cambia (Nginx está delante de Django).
+DETRAS_DE_PROXY = False

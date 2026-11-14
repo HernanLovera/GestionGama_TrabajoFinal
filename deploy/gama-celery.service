@@ -1,0 +1,29 @@
+# El worker de Celery: ejecuta las tareas en segundo plano (los correos de las
+# promociones, el recálculo de precios y las tareas programadas que dispara
+# beat).
+#
+# Se instala con:
+#   sudo cp deploy/gama-celery.service /etc/systemd/system/
+#   sudo systemctl daemon-reload
+#   sudo systemctl enable --now gama-celery
+# Errores: journalctl -u gama-celery -n 100
+
+[Unit]
+Description=Gestion Gama - worker de Celery
+After=network.target postgresql.service redis-server.service
+
+[Service]
+User=gama
+WorkingDirectory=/srv/gestiongama/app
+EnvironmentFile=/srv/gestiongama/app/.env
+# Una tarea por vez, por la memoria del servidor. Cada proceso se renueva
+# después de 50 tareas, para que no acumule memoria.
+ExecStart=/srv/gestiongama/app/venv/bin/celery -A config worker \
+    --loglevel=INFO \
+    --concurrency=1 \
+    --max-tasks-per-child=50
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

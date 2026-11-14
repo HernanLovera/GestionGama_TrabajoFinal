@@ -6,6 +6,7 @@ ventana que confirma el cierre y el cierre. Los controles de las credenciales
 y del bloqueo del dispositivo están en LoginForm.
 """
 
+from django.conf import settings
 from django.contrib.auth import login, logout
 from django.contrib.auth.decorators import login_required
 from django.shortcuts import redirect, render
@@ -24,11 +25,15 @@ def direccion_del_dispositivo(request):
     La dirección del dispositivo desde el que llega el pedido, con la que se
     cuentan los intentos fallidos del inicio de sesión.
 
-    Es el único lugar donde se lee. Si el sistema se instala detrás de un proxy
-    (por ejemplo, un servidor web delante de Django), todos los pedidos llegan
-    con la dirección del proxy: en ese caso hay que tomarla del encabezado que
-    agrega el proxy, y el cambio se hace solo aquí.
+    Es el único lugar donde se lee. En el servidor, los pedidos pasan por Nginx
+    y todos llegan desde su dirección: la del dispositivo viene en el encabezado
+    X-Real-IP, que Nginx escribe siempre (reemplaza el que mande el navegador).
+    Si faltara, se usa la de la conexión. En la PC no hay Nginx, y ese
+    encabezado lo podría inventar cualquiera para esquivar el bloqueo, así que
+    se ignora.
     """
+    if settings.DETRAS_DE_PROXY:
+        return request.META.get("HTTP_X_REAL_IP") or request.META.get("REMOTE_ADDR", "")
     return request.META.get("REMOTE_ADDR", "")
 
 
