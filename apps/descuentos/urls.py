@@ -87,16 +87,4 @@ urlpatterns = [
         views.aplicar_baja_expiracion,
         name="aplicar_baja_expiracion",
     ),
-    path("expiracion/<int:pk>/lotes/", views.ver_lotes, name="ver_lotes"),
-    path("expiracion/<int:pk>/lotes/modificar/", views.modificar_lotes, name="modificar_lotes"),
-    path("expiracion/<int:pk>/lotes/agregar/", views.agregar_lote, name="agregar_lote"),
-    path("expiracion/<int:pk>/lotes/quitar/", views.quitar_lote, name="quitar_lote"),
-    path("expiracion/<int:pk>/lotes/aplicar/", views.aplicar_lotes, name="aplicar_lotes"),
-    path("expiracion/<int:pk>/lotes/cargar/", views.cargar_lotes, name="cargar_lotes"),
-    path("expiracion/<int:pk>/lotes/propuesta/", views.propuesta_lotes, name="propuesta_lotes"),
-    path(
-        "expiracion/<int:pk>/lotes/propuesta/aceptar/",
-        views.aceptar_propuesta,
-        name="aceptar_propuesta",
-    ),
 ]

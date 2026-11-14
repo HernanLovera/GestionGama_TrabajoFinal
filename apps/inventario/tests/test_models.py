@@ -26,6 +26,7 @@ from apps.descuentos.models import DescPorExpiracion, DescPorPlazo
 from apps.inventario.models import (
     Categoria,
     FormulaCalculo,
+    Lote,
     Marca,
     Modelo,
     Producto,
@@ -53,8 +54,7 @@ CONSULTA_PENDIENTE = "apps.inventario.models.producto_en_consulta_pendiente"  # 
 RESERVA_PENDIENTE = "apps.inventario.models.producto_en_reserva_pendiente"  # DEP-03
 QUITAR_DE_DESCUENTOS = "apps.inventario.models.quitar_de_descuentos"  # DEP-04
 REPOSICION = "apps.inventario.models.iniciar_reposicion_automatica"  # DEP-05
-LOTES_AL_FRACCIONAR = "apps.inventario.models.descontar_lotes_por_fraccionamiento"  # DEP-07c
-DESCUENTO_DE_LOTES = "apps.inventario.models.descontar_unidades_de_lotes"  # DEP-07d
+AVISO_A_DESCUENTOS = "apps.inventario.models.actualizar_descuento_expiracion"  # DEP-11
 
 
 @contextmanager
@@ -99,6 +99,14 @@ def datos_modificacion(paquete, **cambios):
     }
     datos.update(cambios)
     return datos
+
+
+def lotes_del_producto(producto):
+    """Los lotes del producto leídos de la base, como (cantidad, fecha)."""
+    return [
+        (lote.cant_unidades, lote.fecha_expiracion)
+        for lote in Lote.objects.filter(producto_id=producto.pk).order_by("fecha_expiracion")
+    ]
 
 
 def cambiar_stock(producto, cantidad):
@@ -1235,17 +1243,16 @@ class TestFraccionar:
 
     def test_fraccionar(self, paquete_fraccionable, fraccionado):
         """[CP-120]"""
-        with patch(LOTES_AL_FRACCIONAR) as descuentos:
-            resultado = paquete_fraccionable.fraccionar(3)
+        resultado = paquete_fraccionable.fraccionar(3)
 
         assert resultado == (paquete_fraccionable, fraccionado, None)
-        descuentos.assert_not_called()
         paquete_fraccionable.refresh_from_db()
         fraccionado.refresh_from_db()
         assert paquete_fraccionable.cant_stock == Decimal("37")
         assert paquete_fraccionable.estado_stock == STOCK_IDEAL
         assert fraccionado.cant_stock == Decimal("300")
         assert fraccionado.estado_stock == STOCK_IDEAL
+        assert not Lote.objects.exists()
 
     @pytest.mark.parametrize("cantidad", [0, 41])
     def test_fraccionar_cantidad_invalida(self, paquete_fraccionable, fraccionado, cantidad):
@@ -1280,32 +1287,36 @@ class TestFraccionar:
         assert paquete_fraccionable.cant_stock == Decimal("40")
         assert fraccionado.cant_stock == Decimal("0")
 
-    @pytest.mark.parametrize(
-        "propuesta",
-        [
-            [{"fecha_expiracion": date(2026, 11, 30), "cant_unidades": Decimal("200")}],
-            [],  # el fraccionado tiene descuento, pero no hay propuesta: carga manual
-            None,  # el fraccionado no tiene descuento por expiración
-        ],
-    )
-    def test_fraccionar_un_expirable_avisa_a_descuentos(self, paquete_expirable, propuesta):
+    @pytest.mark.parametrize("con_lote", [True, False], ids=["con_lote", "sin_lotes"])
+    def test_fraccionar_un_expirable_descuenta_sus_lotes_y_propone(
+        self, paquete_expirable, con_lote
+    ):
         """[CP-122]"""
-        with patch(LOTES_AL_FRACCIONAR, return_value=propuesta) as descuentos:
-            _, fraccionado, devuelta = paquete_expirable.fraccionar(2)
+        vence = date(2026, 11, 30)
+        if con_lote:
+            paquete_expirable.cargar_lotes([(Decimal("40"), vence)], fecha=date(2026, 10, 18))
 
-        descuentos.assert_called_once_with(paquete_expirable, 2)
-        assert devuelta == propuesta
-        assert (devuelta is None) == (propuesta is None)
+        _, fraccionado, propuesta = paquete_expirable.fraccionar(2)
+
+        if con_lote:
+            assert propuesta == [(vence, Decimal("200"))]
+            assert lotes_del_producto(paquete_expirable) == [(Decimal("38"), vence)]
+        else:
+            assert propuesta == []
+            assert propuesta is not None
+        assert lotes_del_producto(fraccionado) == []
         paquete_expirable.refresh_from_db()
         fraccionado.refresh_from_db()
         assert paquete_expirable.cant_stock == Decimal("38")
         assert fraccionado.cant_stock == Decimal("200")
 
-    def test_falla_de_descuentos_al_fraccionar(self, paquete_expirable):
+    def test_falla_del_aviso_a_descuentos_al_fraccionar(self, paquete_expirable):
         """[CP-123]"""
         fraccionado = paquete_expirable.producto_fraccionado
+        vence = timezone.localdate() + timedelta(days=60)
+        paquete_expirable.cargar_lotes([(Decimal("40"), vence)])
 
-        with patch(LOTES_AL_FRACCIONAR, side_effect=RuntimeError("Falla del módulo")):
+        with patch(AVISO_A_DESCUENTOS, side_effect=RuntimeError("Falla del módulo")):
             with pytest.raises(RuntimeError):
                 paquete_expirable.fraccionar(2)
 
@@ -1313,6 +1324,7 @@ class TestFraccionar:
             assert producto.cant_stock == Decimal(stock)
             producto.refresh_from_db()
             assert producto.cant_stock == Decimal(stock)
+        assert lotes_del_producto(paquete_expirable) == [(Decimal("40"), vence)]
 
 
 # ############################################################################
@@ -1704,9 +1716,10 @@ class TestReposicionAutomatica:
         self, paquete_expirable, django_capture_on_commit_callbacks
     ):
         """[CP-125]"""
+        paquete_expirable.cargar_lotes([(Decimal("40"), timezone.localdate() + timedelta(days=60))])
         with (
             patch(REPOSICION) as reposicion,
-            patch(LOTES_AL_FRACCIONAR, side_effect=RuntimeError("Falla del módulo")),
+            patch(AVISO_A_DESCUENTOS, side_effect=RuntimeError("Falla del módulo")),
         ):
             with django_capture_on_commit_callbacks(execute=True):
                 with pytest.raises(RuntimeError):
@@ -1716,7 +1729,7 @@ class TestReposicionAutomatica:
 
 
 # ############################################################################
-# 18. LOTES AL CAMBIAR EL STOCK — CU-91, RNF-07; DEP-07d; D-48, D-180, D-234
+# 18. LOTES AL CAMBIAR EL STOCK — CU-91, RNF-07; DEP-11; D-48, D-180, D-234, D-716
 # ############################################################################
 
 
@@ -1737,109 +1750,93 @@ def paquete_expirable(datos_expirable):
 
 class TestCargaDeLotes:
     """
-    D-77: una disminución de stock de un expirable descuenta de sus lotes. Un
-    aumento ya no avisa a descuentos desde el modelo: la carga de lotes la pide
-    la pantalla que provocó el aumento (D-234).
+    D-77: una disminución de stock de un expirable descuenta de sus lotes; un
+    aumento deja las unidades nuevas por cargar. Los lotes son del producto,
+    tenga o no descuento (D-710, D-716).
     """
 
-    @pytest.mark.parametrize("producto", ["paquete", "fraccionado"])
-    def test_aumento_de_stock_deja_unidades_por_cargar(self, paquete_expirable, producto):
-        """[CP-103]"""
-        objetivo = paquete_expirable
-        if producto == "fraccionado":
-            objetivo = paquete_expirable.producto_fraccionado
-            escribir_sin_validar(objetivo, cant_stock=Decimal("10"))
-            objetivo.refresh_from_db()
-        anterior = objetivo.cant_stock
-        descuento = DescPorExpiracion.crear("Vencimiento", 20, 10, objetivo)
-        descuento.asociar_lotes([(anterior, timezone.localdate() + timedelta(days=60))])
+    @pytest.fixture
+    def con_lotes(self, paquete_expirable):
+        """TOR001 (stock 40) con un lote de 40 y TOR001F (stock 10) con un lote de 10."""
+        vence = timezone.localdate() + timedelta(days=60)
+        paquete_expirable.cargar_lotes([(Decimal("40"), vence)])
+        fraccionado = paquete_expirable.producto_fraccionado
+        escribir_sin_validar(fraccionado, cant_stock=Decimal("10"))
+        fraccionado.refresh_from_db()
+        fraccionado.cargar_lotes([(Decimal("10"), vence)])
+        return paquete_expirable, fraccionado, vence
 
-        with patch(DESCUENTO_DE_LOTES) as descontar:
-            cambiar_stock(objetivo, anterior + 20)  # un proceso suma 20 unidades
+    @pytest.mark.parametrize("producto", ["paquete", "fraccionado"])
+    def test_aumento_de_stock_deja_unidades_por_cargar(self, con_lotes, producto):
+        """[CP-103]"""
+        paquete, fraccionado, vence = con_lotes
+        objetivo = paquete if producto == "paquete" else fraccionado
+        anterior = objetivo.cant_stock
+
+        cambiar_stock(objetivo, anterior + 20)  # un proceso suma 20 unidades
 
         objetivo.refresh_from_db()
         assert objetivo.cant_stock == anterior + 20  # el aumento se completa
-        assert [lote.cant_unidades for lote in descuento.lotes.all()] == [anterior]
-        assert descuento.unidades_por_cargar() == Decimal("20")  # quedan por cargar
-        descontar.assert_not_called()
+        assert lotes_del_producto(objetivo) == [(anterior, vence)]
+        assert objetivo.unidades_por_cargar() == Decimal("20")  # quedan por cargar
 
-    @pytest.mark.parametrize("producto", ["paquete", "fraccionado"])
-    def test_disminucion_de_stock_descuenta_de_los_lotes(self, paquete_expirable, producto):
+    def test_disminucion_de_stock_descuenta_de_los_lotes(self, con_lotes):
         """[CP-104]"""
-        with patch(DESCUENTO_DE_LOTES) as descontar:
-            if producto == "paquete":
-                objetivo = paquete_expirable
-                cambiar_stock(objetivo, Decimal("25"))
-                esperado = Decimal("15")  # 40 → 25
-            else:
-                objetivo = paquete_expirable.producto_fraccionado
-                cambiar_stock(objetivo, Decimal("10"))  # 0 → 10 (quedan por cargar)
-                cambiar_stock(objetivo, Decimal("4"))  # 10 → 4
-                esperado = Decimal("6")
+        paquete, fraccionado, vence = con_lotes
 
-        descontar.assert_called_once_with(objetivo, esperado)
+        cambiar_stock(paquete, Decimal("25"))  # 40 → 25: se descuenta la diferencia
+        cambiar_stock(fraccionado, Decimal("4"))  # 10 → 4
+
+        assert lotes_del_producto(paquete) == [(Decimal("25"), vence)]
+        assert lotes_del_producto(fraccionado) == [(Decimal("4"), vence)]
 
     @pytest.mark.parametrize(
         "situacion", ["sin_cambio_de_stock", "no_expirable", "alta", "fraccionar"]
     )
-    def test_operaciones_que_no_ajustan_lotes(self, paquete_expirable, datos_expirable, situacion):
+    def test_operaciones_que_no_ajustan_lotes(self, con_lotes, datos_expirable, situacion):
         """[CP-105]"""
-        with patch(DESCUENTO_DE_LOTES) as descontar, patch(LOTES_AL_FRACCIONAR):
-            if situacion == "sin_cambio_de_stock":
-                paquete_expirable.modificar(
-                    **datos_modificacion(paquete_expirable, nombre="Caja de tornillos x100")
+        paquete, _, vence = con_lotes
+        if situacion == "sin_cambio_de_stock":
+            paquete.modificar(**datos_modificacion(paquete, nombre="Caja de tornillos x100"))
+            assert lotes_del_producto(paquete) == [(Decimal("40"), vence)]
+        elif situacion == "no_expirable":
+            no_expirable = ProductoEmpaquetado.crear(
+                **dict(
+                    datos_expirable,
+                    cod_producto="CLV001",
+                    es_expirable=False,
+                    es_fraccionable=False,
+                    cod_fraccionable=None,
                 )
-            elif situacion == "no_expirable":
-                no_expirable = ProductoEmpaquetado.crear(
-                    **dict(
-                        datos_expirable,
-                        cod_producto="CLV001",
-                        es_expirable=False,
-                        es_fraccionable=False,
-                        cod_fraccionable=None,
-                    )
-                )
-                cambiar_stock(no_expirable, Decimal("60"))
-            elif situacion == "alta":
-                ProductoEmpaquetado.crear(
-                    **dict(datos_expirable, cod_producto="TOR002", cod_fraccionable="TOR002F")
-                )
-            else:
-                paquete_expirable.fraccionar(2)  # sus lotes los resuelve DEP-07c
+            )
+            cambiar_stock(no_expirable, Decimal("60"))
+            assert lotes_del_producto(no_expirable) == []
+        elif situacion == "alta":
+            nuevo = ProductoEmpaquetado.crear(
+                **dict(datos_expirable, cod_producto="TOR002", cod_fraccionable="TOR002F")
+            )
+            assert lotes_del_producto(nuevo) == []
+            assert nuevo.unidades_por_cargar() == Decimal("40")
+        else:
+            paquete.fraccionar(2)  # los descuenta una sola vez
+            assert lotes_del_producto(paquete) == [(Decimal("38"), vence)]
 
-        descontar.assert_not_called()
-
-    @pytest.mark.parametrize(
-        "nuevo_stock, falla",
-        [(Decimal("20"), DESCUENTO_DE_LOTES)],
-    )
-    def test_falla_del_aviso_deshace_el_cambio_de_stock(
-        self, paquete_expirable, nuevo_stock, falla
-    ):
+    @pytest.mark.parametrize("producto", ["paquete", "fraccionado"])
+    def test_falla_del_aviso_deshace_el_cambio_de_stock(self, con_lotes, producto):
         """[CP-126]"""
-        with patch(falla, side_effect=RuntimeError("Falla del módulo")):
+        paquete, fraccionado, vence = con_lotes
+        objetivo, anterior, nuevo = (
+            (paquete, Decimal("40"), Decimal("20"))
+            if producto == "paquete"
+            else (fraccionado, Decimal("10"), Decimal("4"))
+        )
+
+        with patch(AVISO_A_DESCUENTOS, side_effect=RuntimeError("Falla del módulo")):
             with pytest.raises(RuntimeError):
-                cambiar_stock(paquete_expirable, nuevo_stock)
+                cambiar_stock(objetivo, nuevo)
 
-        assert ProductoEmpaquetado.objects.get(pk=paquete_expirable.pk).cant_stock == Decimal("40")
-
-    @pytest.mark.parametrize(
-        "anterior, nuevo, falla",
-        [(Decimal("10"), Decimal("4"), DESCUENTO_DE_LOTES)],
-    )
-    def test_falla_del_aviso_deshace_el_cambio_de_stock_del_fraccionado(
-        self, paquete_expirable, anterior, nuevo, falla
-    ):
-        """[CP-126]"""
-        fraccionado = paquete_expirable.producto_fraccionado
-        escribir_sin_validar(fraccionado, cant_stock=anterior)  # stock inicial del caso
-        fraccionado.refresh_from_db()
-
-        with patch(falla, side_effect=RuntimeError("Falla del módulo")):
-            with pytest.raises(RuntimeError):
-                cambiar_stock(fraccionado, nuevo)
-
-        assert ProductoFraccionado.objects.get(pk=fraccionado.pk).cant_stock == anterior
+        assert Producto.objects.get(pk=objetivo.pk).cant_stock == anterior
+        assert lotes_del_producto(objetivo) == [(anterior, vence)]
 
 
 # ############################################################################
@@ -1940,7 +1937,7 @@ class TestIntegracionConOtrosModulos:
     @pytest.mark.skip(reason="Pendiente: módulo de pedidos no implementado (CU-103, DEP-07b).")
     def test_llegada_de_un_pedido_abre_la_carga_de_lotes(self, paquete_expirable):
         """[CP-112]"""
-        # Preparación: el paquete tiene su descuento por expiración con sus lotes, y
+        # Preparación: el paquete tiene sus lotes, y
         # hay un pedido pendiente que lo incluye (CU-101).
         # Verificación: al confirmar la llegada del pedido (CU-103), su stock aumenta y
         # la respuesta lleva a la carga de lotes del paquete, sin poder cerrarla; al
@@ -1950,53 +1947,39 @@ class TestIntegracionConOtrosModulos:
         "desc_paquete, desc_fraccionado",
         [(True, True), (True, False), (False, True), (False, False)],
     )
-    def test_fraccionar_descuenta_lotes_y_propone_los_del_fraccionado(
+    def test_fraccionar_con_los_descuentos_reales(
         self, paquete_expirable, desc_paquete, desc_fraccionado
     ):
         """[CP-124]"""
         hoy = timezone.localdate()
+        paquete_expirable.cargar_lotes(
+            [(Decimal("1"), hoy + timedelta(days=20)), (Decimal("39"), hoy + timedelta(days=60))]
+        )
         if desc_paquete:
-            descuento = DescPorExpiracion.crear("Vto paquete", 25, 10, paquete_expirable)
-            descuento.asociar_lotes(
-                [
-                    (Decimal("1"), hoy + timedelta(days=20)),
-                    (Decimal("39"), hoy + timedelta(days=60)),
-                ]
-            )
+            DescPorExpiracion.crear("Vto paquete", 25, 10, paquete_expirable)
         if desc_fraccionado:
             DescPorExpiracion.crear("Vto suelto", 30, 5, paquete_expirable.producto_fraccionado)
 
         _, _, propuesta = paquete_expirable.fraccionar(2)
 
-        if desc_paquete:
-            # Se descontaron 2 paquetes desde el lote que vence primero (D-71).
-            assert [
-                (lote.cant_unidades, lote.fecha_expiracion) for lote in descuento.lotes.all()
-            ] == [(Decimal("38"), hoy + timedelta(days=60))]
-        if desc_paquete and desc_fraccionado:
-            assert propuesta == [
-                (hoy + timedelta(days=20), Decimal("100")),
-                (hoy + timedelta(days=60), Decimal("100")),
-            ]
-        elif desc_fraccionado:
-            assert propuesta == []  # carga manual
-        else:
-            assert propuesta is None
+        # Se descontaron 2 paquetes desde el lote que vence primero (D-71).
+        assert lotes_del_producto(paquete_expirable) == [(Decimal("38"), hoy + timedelta(days=60))]
+        assert propuesta == [
+            (hoy + timedelta(days=20), Decimal("100")),
+            (hoy + timedelta(days=60), Decimal("100")),
+        ]
 
     def test_disminucion_de_stock_descuenta_de_los_lotes(self, paquete_expirable):
         """[CP-127]"""
         hoy = timezone.localdate()
-        descuento = DescPorExpiracion.crear("Vto paquete", 25, 10, paquete_expirable)
-        descuento.asociar_lotes(
+        paquete_expirable.cargar_lotes(
             [(Decimal("10"), hoy + timedelta(days=20)), (Decimal("30"), hoy + timedelta(days=60))]
         )
 
         cambiar_stock(paquete_expirable, Decimal("20"))  # por ejemplo, una venta de 20
 
         # Se descontaron 20 unidades de los lotes, desde el que vence primero (D-77).
-        assert [(lote.cant_unidades, lote.fecha_expiracion) for lote in descuento.lotes.all()] == [
-            (Decimal("20"), hoy + timedelta(days=60))
-        ]
+        assert lotes_del_producto(paquete_expirable) == [(Decimal("20"), hoy + timedelta(days=60))]
 
 
 # ############################################################################
@@ -2063,7 +2046,7 @@ class TestFraccionamientosConVentas:
         """[CP-632]"""
         hoy = timezone.localdate()
         descuento = DescPorExpiracion.crear("Vencimiento cemento", 20, 10, bolsa)
-        descuento.asociar_lotes(
+        descuento.producto.cargar_lotes(
             [(Decimal("4"), hoy + timedelta(days=60)), (Decimal("6"), hoy + timedelta(days=90))]
         )
         registrar = vender(cajero, [("CEM001", Decimal("1"))])
@@ -2078,7 +2061,9 @@ class TestFraccionamientosConVentas:
         assert esperaba
         assert "error" not in fraccionamiento
         assert stock_en_la_base(bolsa) == Decimal("7")
-        assert [(lote.cant_unidades, lote.fecha_expiracion) for lote in descuento.lotes.all()] == [
+        assert [
+            (lote.cant_unidades, lote.fecha_expiracion) for lote in descuento.producto.lotes.all()
+        ] == [
             (Decimal("1"), hoy + timedelta(days=60)),
             (Decimal("6"), hoy + timedelta(days=90)),
         ]
@@ -2310,7 +2295,7 @@ def lotes_de(descuento):
     hoy = timezone.localdate()
     return [
         (lote.cant_unidades, (lote.fecha_expiracion - hoy).days)
-        for lote in descuento.lotes.order_by("fecha_expiracion")
+        for lote in descuento.producto.lotes.order_by("fecha_expiracion")
     ]
 
 
@@ -2364,7 +2349,7 @@ class ModificacionesSimultaneas:
         paquete.fraccionar(2)
         hoy = timezone.localdate()
         descuento = DescPorExpiracion.crear("Vencimiento cemento", 20, 10, leido(paquete))
-        descuento.asociar_lotes(
+        descuento.producto.cargar_lotes(
             [(Decimal("4"), hoy + timedelta(days=60)), (Decimal("6"), hoy + timedelta(days=90))]
         )
         bolsa = leido(paquete)
@@ -2637,3 +2622,59 @@ class TestModificacionesQueSeEsperan(ModificacionesSimultaneas):
             Decimal("448.00"),
             50,
         )
+
+
+# ############################################################################
+# LOS NÚMEROS FUERA DE RANGO — D-700
+# ############################################################################
+
+PRECIO_FUERA = "El precio de compra no puede superar 99.999.999,99."
+CONTENIDO_FUERA = "El contenido por paquete no puede superar 99.999.999,99."
+STOCK_FUERA = "El stock no puede superar 99.999.999."
+UMBRAL_FUERA = "El umbral mínimo no puede superar 2.147.483.647."
+REPOSICION_FUERA = "La cantidad de reposición no puede superar 2.147.483.647."
+GANANCIA_FUERA = "La ganancia no puede superar 2.147.483.647."
+GIGANTE = Decimal("9" * 31)
+
+
+def rechazo(operacion):
+    """Los errores, por dato, de una operación que debe rechazarse."""
+    with pytest.raises(ValidationError) as error:
+        operacion()
+    return error.value.message_dict
+
+
+@pytest.mark.django_db
+class TestNumerosFueraDeRangoModelo:
+    def test_las_operaciones_con_numeros_fuera_de_rango(self, formula, paquete, datos_paquete):
+        """[CP-1308]"""
+        for valor in (Decimal("100000000.00"), GIGANTE):
+            assert rechazo(
+                lambda valor=valor: paquete.modificar(
+                    **datos_modificacion(paquete, precio_compra=valor)
+                )
+            ) == {"precio_compra": [PRECIO_FUERA]}
+
+        alta = dict(datos_paquete, cod_producto="NUE001")
+        for cambios, esperado in (
+            ({"precio_compra": GIGANTE}, {"precio_compra": [PRECIO_FUERA]}),
+            ({"cant_paquete": Decimal("100000000")}, {"cant_paquete": [CONTENIDO_FUERA]}),
+            ({"cant_stock": Decimal("100000000")}, {"cant_stock": [STOCK_FUERA]}),
+            ({"umbral_minimo": 2147483648}, {"umbral_minimo": [UMBRAL_FUERA]}),
+            ({"cant_reposicion": 2147483648}, {"cant_reposicion": [REPOSICION_FUERA]}),
+        ):
+            assert (
+                rechazo(lambda cambios=cambios: ProductoEmpaquetado.crear(**dict(alta, **cambios)))
+                == esperado
+            ), cambios
+
+        assert rechazo(lambda: paquete.modificar_umbral(2147483648)) == {
+            "umbral_minimo": [UMBRAL_FUERA]
+        }
+        assert rechazo(lambda: formula.modificar(21, 2147483648)) == {"ganancia": [GANANCIA_FUERA]}
+
+        paquete.refresh_from_db()
+        formula.refresh_from_db()
+        assert (paquete.precio_compra, paquete.umbral_minimo) == (Decimal("1000.00"), 10)
+        assert (formula.iva, formula.ganancia) == (21, 103)
+        assert ProductoEmpaquetado.objects.count() == 1

@@ -370,7 +370,7 @@ class TestConfirmarUnaReserva:
         assert "el cobro fue efectuado" not in texto(respuesta)
 
         with sin_avisos_de_promocion():
-            datos.vencimiento.asociar_lotes(
+            datos.vencimiento.producto.cargar_lotes(
                 [
                     (Decimal("10"), date(2026, 11, 12)),
                     (Decimal("1"), date(2026, 11, 15)),

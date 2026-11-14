@@ -262,7 +262,7 @@ def datos(datos_paquete):
     with sin_avisos():
         d.verano = DescPorPlazo.crear([d.tornillos], "Verano", 20, 1, 11, 11, 11)
         d.vencimiento = DescPorExpiracion.crear("Vencimiento latex", 25, 10, d.latex)
-        d.vencimiento.asociar_lotes(
+        d.vencimiento.producto.cargar_lotes(
             [
                 (Decimal("10"), date(2026, 11, 12)),
                 (Decimal("20"), date(2026, 11, 15)),
@@ -306,7 +306,7 @@ class TestCancelacionAutomatica:
         assert estados() == PENDIENTES
 
         with django_capture_on_commit_callbacks(execute=True), sin_avisos():
-            datos.vencimiento.asociar_lotes(
+            datos.vencimiento.producto.cargar_lotes(
                 [
                     (Decimal("8"), date(2026, 11, 12)),
                     (Decimal("20"), date(2026, 11, 15)),
@@ -386,7 +386,7 @@ class TestCancelacionAutomatica:
     ):
         """[CP-952]"""
         with django_capture_on_commit_callbacks(execute=True), sin_avisos():
-            datos.vencimiento.asociar_lotes(
+            datos.vencimiento.producto.cargar_lotes(
                 [(Decimal("20"), date(2026, 11, 15)), (Decimal("40"), date(2026, 12, 30))],
                 fecha=date(2026, 11, 10),
             )
@@ -407,7 +407,7 @@ class TestCancelacionAutomatica:
         )
         with sin_avisos():
             vto_cemento = DescPorExpiracion.crear("Vto cemento", 10, 10, bolsa)
-            vto_cemento.asociar_lotes(
+            vto_cemento.producto.cargar_lotes(
                 [(Decimal("2"), date(2026, 11, 13))], fecha=date(2026, 11, 10)
             )
         guardar_reserva(4, datos.carlos, [(bolsa, vto_cemento, "1", date(2026, 11, 13))])
@@ -490,7 +490,7 @@ class TestCancelacionAutomatica:
         suelto.refresh_from_db()
         with sin_avisos():
             vto_suelto = DescPorExpiracion.crear("Vto cemento suelto", 40, 5, suelto)
-            vto_suelto.asociar_lotes(
+            vto_suelto.producto.cargar_lotes(
                 [(Decimal("37.5"), date(2026, 11, 12)), (Decimal("62.5"), date(2026, 12, 30))],
                 fecha=date(2026, 11, 10),
             )

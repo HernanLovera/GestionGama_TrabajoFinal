@@ -47,7 +47,7 @@ from apps.roles.models import Rol
 
 URL_INVENTARIO = "inventario:inventario"
 URL_DESCUENTOS = "descuentos:descuentos"
-URL_MODIFICAR_LOTES = "descuentos:modificar_lotes"  # una ventana que se carga con HTMX
+URL_MODIFICAR_LOTES = "inventario:modificar_lotes"  # una ventana que se carga con HTMX
 URL_CANCELAR = "descuentos:cancelar_alta_automatica_expiracion"  # la cruz del alta automática
 
 
@@ -126,7 +126,7 @@ class TestTokenCsrf:
 
         # Las ventanas se cargan dentro de la página y tampoco lo declaran.
         ventana = cliente.get(
-            reverse(URL_MODIFICAR_LOTES, args=[descuento.pk]), HTTP_HX_REQUEST="true"
+            reverse(URL_MODIFICAR_LOTES, args=[descuento.producto_id]), HTTP_HX_REQUEST="true"
         )
         assert ventana.status_code == 200
         assert "hx-headers=" not in ventana.content.decode()

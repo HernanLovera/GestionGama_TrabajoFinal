@@ -6,9 +6,9 @@ Uso:
     python manage.py poblar_descuentos --limpiar
 
 Carga descuentos por plazo y descuentos por expiración, dados de alta con las
-mismas operaciones que las pantallas (crear, asociar_lotes). Los de expiración
-se cargan sobre algunos de los productos expirables, no todos, con sus lotes
-fechados a partir de hoy.
+mismas operaciones que las pantallas. Los de expiración se cargan sobre algunos
+de los productos expirables que tienen lotes, no todos: los lotes son del
+producto y los carga poblar_inventario.
 
 Depende de que el inventario ya tenga productos cargados (ver el comando
 poblar_inventario).
@@ -18,15 +18,13 @@ entorno del negocio.
 """
 
 import random
-from datetime import timedelta
-from decimal import Decimal
 
 from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
 from django.utils import timezone
 
 from apps.descuentos.models import DescPorExpiracion, DescPorPlazo, Descuento
-from apps.inventario.models import Producto, ProductoEmpaquetado
+from apps.inventario.models import ProductoEmpaquetado
 
 # ----------------------------------------------------------------------------
 # Catálogo de descuentos por plazo de ejemplo
@@ -34,8 +32,9 @@ from apps.inventario.models import Producto, ProductoEmpaquetado
 # Cada entrada define: (nombre, porcentaje, día de inicio, mes de inicio,
 # día de fin, mes de fin, si queda activo)
 #
-# Uno de ellos cruza el fin de año (la liquidación de verano) y otro queda
-# desactivado, para poder probar esos dos casos sin tener que crearlos a mano.
+# Algunos cruzan el fin de año (la liquidación de verano, las fiestas) y otros
+# quedan desactivados, para poder probar esos casos sin tener que crearlos a
+# mano. Con los 15 por expiración suman 30 descuentos.
 # ----------------------------------------------------------------------------
 CATALOGO = [
     ("Liquidación de verano", 30, 15, 12, 5, 3, True),
@@ -44,7 +43,19 @@ CATALOGO = [
     ("Semana de la construcción", 15, 1, 9, 15, 9, True),
     ("Aniversario Gama Gestión", 40, 10, 10, 20, 10, True),
     ("Black Friday ferretero", 35, 20, 11, 30, 11, False),
+    ("Vuelta a clases", 10, 15, 2, 10, 3, True),
+    ("Mes de la pintura", 20, 1, 5, 31, 5, True),
+    ("Hot Sale ferretero", 30, 10, 5, 15, 5, False),
+    ("Día del padre", 15, 10, 6, 21, 6, True),
+    ("Semana de la electricidad", 12, 5, 8, 12, 8, True),
+    ("Liquidación de stock", 45, 1, 8, 31, 8, True),
+    ("Primavera en el jardín", 25, 21, 9, 21, 10, True),
+    ("Cyber Monday ferretero", 25, 1, 11, 3, 11, True),
+    ("Fiestas de fin de año", 20, 20, 12, 6, 1, True),
 ]
+
+# Cuántos descuentos por expiración se crean, sobre los primeros expirables con lotes.
+CANTIDAD_POR_EXPIRACION = 15
 
 MIN_PRODUCTOS_POR_DESCUENTO = 3
 MAX_PRODUCTOS_POR_DESCUENTO = 10
@@ -57,7 +68,7 @@ class Command(BaseCommand):
         parser.add_argument(
             "--limpiar",
             action="store_true",
-            help="Elimina todos los descuentos (y sus lotes) antes de cargar.",
+            help="Elimina todos los descuentos antes de cargar (los lotes son del producto).",
         )
 
     # La transacción atómica garantiza que la carga se complete entera o no se
@@ -92,14 +103,11 @@ class Command(BaseCommand):
     def _crear_plazos(self, activos):
         """
         Crea los descuentos por plazo del catálogo, cada uno sobre algunos
-        productos activos. Al primero se le agrega además un producto dado de
-        baja, como si se hubiera dado de baja después: la consulta lo muestra
-        tachado. Se omite un descuento si ya existe uno con el mismo nombre,
-        para no duplicarlo si el comando se ejecuta de nuevo.
+        productos activos. Se omite un descuento si ya existe uno con el mismo
+        nombre, para no duplicarlo si el comando se ejecuta de nuevo.
         """
-        dados_de_baja = list(Producto.objects.filter(baja=True).order_by("pk"))
         creados = 0
-        for indice, (nombre, porcentaje, d_ini, m_ini, d_fin, m_fin, activo) in enumerate(CATALOGO):
+        for nombre, porcentaje, d_ini, m_ini, d_fin, m_fin, activo in CATALOGO:
             cantidad = random.randint(  # nosec B311
                 min(len(activos), MIN_PRODUCTOS_POR_DESCUENTO),
                 min(len(activos), MAX_PRODUCTOS_POR_DESCUENTO),
@@ -110,50 +118,32 @@ class Command(BaseCommand):
             descuento = DescPorPlazo.crear(elegidos, nombre, porcentaje, d_ini, m_ini, d_fin, m_fin)
             if not activo:
                 descuento.desactivar()
-            if indice == 0 and dados_de_baja:
-                descuento.productos.add(dados_de_baja[0])
             creados += 1
         return creados
 
     def _crear_expiracion(self):
         """
-        Crea un descuento por expiración para la mitad de los productos
-        expirables (siempre los mismos), con sus lotes fechados a partir de hoy.
-        Se omiten los que ya tienen uno, para no duplicarlo si el comando se
-        ejecuta de nuevo. Se reparten tres situaciones para revisar las
-        pantallas: con un lote dentro de la anticipación (activo), con todos los
-        lotes lejos (inactivo) y con unidades que todavía no se cargaron en lotes.
+        Crea un descuento por expiración para los primeros productos
+        expirables con lotes (siempre los mismos, no todos). Se omiten los que
+        ya tienen uno, para no duplicarlo si el comando se ejecuta de nuevo. La anticipación
+        se elige con el lote que vence primero: en uno sí y en otro no lo
+        alcanza, para revisar en las pantallas un descuento activo y uno
+        inactivo.
         """
         hoy = timezone.localdate()
         expirables = ProductoEmpaquetado.objects.filter(es_expirable=True, baja=False).order_by(
             "pk"
         )
+        con_lotes = [producto for producto in expirables if producto.lotes.exists()]
         creados = 0
-        for indice, producto in enumerate(list(expirables)[::2]):
-            dias = random.choice([5, 7, 10])  # nosec B311
+        for indice, producto in enumerate(con_lotes[:CANTIDAD_POR_EXPIRACION]):
             porcentaje = random.choice([10, 15, 20, 25])  # nosec B311
             if DescPorExpiracion.objects.filter(producto=producto, baja=False).exists():
                 continue
-            descuento = DescPorExpiracion.crear(
+            faltan = (producto.lotes.first().fecha_expiracion - hoy).days
+            dias = max(2, faltan) if indice % 2 == 0 else max(2, faltan - 5)
+            DescPorExpiracion.crear(
                 f"Vencimiento {producto.nombre}"[:50], porcentaje, dias, producto
             )
             creados += 1
-            stock = int(producto.cant_stock)
-            if not stock:
-                continue
-            # Hasta tres lotes que suman el stock: el primero vence dentro de la
-            # anticipación solo en la primera situación.
-            partes = [
-                parte for parte in (stock // 3, stock // 3, stock - 2 * (stock // 3)) if parte
-            ]
-            primero = dias - 1 if indice % 3 == 0 else dias + 20
-            lotes = [
-                (Decimal(parte), hoy + timedelta(days=primero + 30 * numero))
-                for numero, parte in enumerate(partes)
-            ]
-            descuento.asociar_lotes(lotes)
-            if indice % 3 == 2:
-                # Se quita el último lote, como si esas unidades hubieran entrado
-                # después: quedan por cargar, sin tocar el inventario.
-                descuento.lotes.order_by("-fecha_expiracion").first().delete()
         return creados

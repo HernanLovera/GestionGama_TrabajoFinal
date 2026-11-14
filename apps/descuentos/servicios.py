@@ -11,7 +11,6 @@ de descuentos.
 
 from decimal import Decimal
 
-from django.db import transaction
 from django.urls import reverse
 
 from apps.usuarios.servicios import tiene_permiso
@@ -31,8 +30,8 @@ def quitar_de_descuentos(producto):
     """
     Deja de aplicar los descuentos de un producto que se está dando de baja.
 
-    Su descuento por expiración se da de baja de forma lógica, conservando sus
-    lotes para el historial. Los descuentos por plazo no se modifican: siguen
+    Su descuento por expiración se da de baja de forma lógica (los lotes son
+    del producto y se conservan con él). Los descuentos por plazo no se modifican: siguen
     asociados al producto, por trazabilidad, pero ya no se le aplican porque
     está dado de baja; darlos de baja lo decide el usuario.
 
@@ -65,123 +64,34 @@ def solicitar_descuento_expiracion(usuario, producto):
     return reverse("descuentos:alta_automatica_expiracion", args=[producto.pk])
 
 
-def solicitar_carga_de_lotes(request, producto, propuesta=None):
+def actualizar_descuento_expiracion(producto, antes, fecha):
     """
-    Solicita que se carguen en lotes las unidades nuevas de un producto
-    expirable cuyo stock aumentó.
+    Actualiza el descuento por expiración de un producto cuyos lotes cambiaron.
 
-    La usa la pantalla que provocó el aumento (por ejemplo, la de confirmar la
-    llegada de un pedido), y también descuentos después de crear el descuento
-    de un producto con stock o de fraccionar. El modelo de inventario no la
-    llama: las unidades nuevas quedan por cargar hasta que se carguen.
+    La llaman las operaciones de lotes de inventario, al final y dentro de su
+    misma transacción: si falla, la operación de lotes se deshace. Si el
+    producto tiene un descuento por expiración no dado de baja, recalcula su
+    estado con los lotes y la fecha y, si recibe los lotes de antes del cambio,
+    pide la notificación de la promoción cuando hay dentro de la anticipación un
+    lote que antes no estaba o más unidades de uno que estaba. Sin un descuento
+    vigente, no hace nada.
 
-    Recibe: el pedido de la pantalla (lo que necesita la ventana se guarda en
-    su sesión), el producto expirable cuyo stock aumentó y, al fraccionar, la
-    propuesta de lotes del fraccionado, como pares (fecha de vencimiento,
-    cantidad).
-    Devuelve: la dirección de la ventana de la propuesta, si la propuesta tiene
-    lotes; si no, la de la carga automática de los lotes del producto. None si
-    no corresponde (no tiene un descuento por expiración sin dar de baja, el
-    usuario no tiene el permiso o no hay unidades por cargar).
-    """
-    from apps.descuentos.models import DescPorExpiracion
-    from apps.descuentos.views.lotes import guardar_propuesta
-
-    descuento = DescPorExpiracion.objects.filter(producto=producto, baja=False).first()
-    if descuento is None or not tiene_permiso(request.user, "descuentos.cargar_lotes"):
-        return None
-    if descuento.unidades_por_cargar() <= 0:
-        return None
-    if propuesta:
-        guardar_propuesta(request, descuento, propuesta)
-        return reverse("descuentos:propuesta_lotes", args=[descuento.pk])
-    return reverse("descuentos:cargar_lotes", args=[descuento.pk])
-
-
-def descontar_lotes_por_fraccionamiento(paquete, cantidad_a_fraccionar):
-    """
-    Ajusta los lotes al fraccionar un empaquetado expirable.
-
-    Si el empaquetado tiene descuento por expiración, descuenta los paquetes
-    fraccionados de sus lotes, desde el que vence primero. Si su fraccionado
-    tiene descuento por expiración, arma con esos lotes descontados la propuesta
-    de lotes del fraccionado, que no se guarda: la confirma el usuario.
-
-    Recibe: el empaquetado y la cantidad de paquetes fraccionados.
-    Devuelve:
-        None  -> el fraccionado no tiene descuento por expiración;
-        []    -> lo tiene, pero no se descontó ningún lote del empaquetado:
-                 el usuario carga los lotes a mano;
-        lista -> la propuesta de lotes, como pares (fecha de vencimiento, cantidad).
-    """
-    from apps.descuentos.models import DescPorExpiracion
-    from apps.ventas.servicios import cancelar_reservas_obsoletas
-
-    descontados = descontar_unidades_de_lotes(paquete, cantidad_a_fraccionar)
-    # Un lote reservado del empaquetado puede haber dejado de existir.
-    cancelar_reservas_obsoletas()
-    fraccionado = getattr(paquete, "producto_fraccionado", None)
-    descuento = DescPorExpiracion.objects.filter(producto=fraccionado, baja=False).first()
-    if descuento is None:
-        return None
-    return descuento.calcular_propuesta_lotes(descontados, paquete.cant_paquete)
-
-
-def descontar_unidades_de_lotes(producto, cantidad):
-    """
-    Descuenta unidades de los lotes del descuento por expiración de un producto
-    cuyo stock disminuyó, desde el lote que vence primero.
-
-    Lo usa inventario cuando disminuye el stock de un producto expirable, salvo
-    por un fraccionamiento. Si el producto no tiene descuento por expiración, no
-    hace nada. Si en los lotes hay menos unidades cargadas que las que se
-    descuentan (no debería ocurrir), descuenta lo cargado y sigue: el stock ya
-    cambió y no hay nada que rechazar.
-
-    Recibe: el producto y la cantidad en que disminuyó su stock.
-    Devuelve: los lotes descontados, como pares (fecha de vencimiento,
-    cantidad); vacía si no se descontó nada.
-    """
-    from apps.descuentos.models import DescPorExpiracion
-
-    descuento = DescPorExpiracion.objects.filter(producto=producto, baja=False).first()
-    if descuento is None:
-        return []
-    cargadas = sum((lote.cant_unidades for lote in descuento.lotes.all()), Decimal("0"))
-    return descuento.descontar_lotes(min(Decimal(cantidad), cargadas))
-
-
-def devolver_unidades_a_lotes(producto, lotes):
-    """
-    Devuelve a los lotes las unidades que se les descontaron, cuando vuelven al
-    stock (por ejemplo, una orden de Mercado Pago que no se aprobó).
-
-    Se devuelven al descuento por expiración vigente del producto: suma la
-    cantidad al lote de esa fecha o, si ya no existe, lo vuelve a crear, aunque
-    la fecha haya pasado (lo elimina después la venta siguiente o la tarea
-    diaria, como cualquier lote vencido). Recalcula el estado del descuento. Si
-    el producto no tiene un descuento vigente, no hace nada: los lotes de un
-    descuento dado de baja se conservan solo como registro. No cambia el stock.
-
-    Recibe: el producto y los lotes, como pares (fecha de vencimiento, cantidad).
+    Recibe: el producto; sus lotes antes del cambio, como {fecha de vencimiento:
+    unidades}, o None si solo hay que recalcular el estado (las operaciones que
+    no pueden sumar unidades por vencer, y la devolución de unidades, que no
+    vuelve a mandar la promoción); y la fecha.
     Devuelve: nada.
     """
-    from apps.descuentos.models import DescPorExpiracion, Lote
+    from apps.descuentos.models import DescPorExpiracion
 
     descuento = DescPorExpiracion.objects.filter(producto=producto, baja=False).first()
-    if descuento is None or not lotes:
+    if descuento is None:
         return
-    with transaction.atomic():
-        for vence, cantidad in lotes:
-            lote = descuento.lotes.filter(fecha_expiracion=vence).first()
-            if lote is None:
-                Lote.objects.create(
-                    descuento=descuento, cant_unidades=cantidad, fecha_expiracion=vence
-                )
-            else:
-                lote.cant_unidades += cantidad
-                lote.save()
-        descuento.actualizar_estado()
+    descuento.actualizar_estado(fecha)
+    if antes is not None:
+        # Un lote que antes estaba fuera de la anticipación sigue fuera (su fecha
+        # no cambia): compararlos todos da lo mismo que compararlos filtrados.
+        descuento.pedir_notificacion_si_suma(antes, fecha)
 
 
 def descuentos_del_producto(producto):
@@ -244,7 +154,7 @@ def repartir_en_descuentos(producto, cantidad, fecha):
         por_vencer = sum(
             (
                 lote.cant_unidades
-                for lote in expiracion.lotes.all()
+                for lote in expiracion.producto.lotes.all()
                 if 0 <= (lote.fecha_expiracion - fecha).days <= expiracion.dias_anticipacion
             ),
             Decimal("0"),

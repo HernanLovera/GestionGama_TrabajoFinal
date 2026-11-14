@@ -18,6 +18,18 @@
 {% block clase_layout %}layout-contenido{% endblock %}
 
 {% block content %}
+{% comment %}
+  Mensajes de las operaciones que terminan recargando la pantalla (por
+  ejemplo, la modificacion de los datos desde Mi cuenta). Van arriba del
+  aviso: verde si la operacion se realizo; con el estilo de error si fallo.
+{% endcomment %}
+{% for mensaje in messages %}
+<div class="{% if mensaje.level_tag == 'success' %}modal-exito{% else %}modal-error{% endif %}"
+     role="{% if mensaje.level_tag == 'success' %}status{% else %}alert{% endif %}">
+    <p>{{ mensaje }}</p>
+</div>
+{% endfor %}
+
 <div class="panel">
     <div class="panel-cuerpo">
         {% if user.roles.exists %}

@@ -30,6 +30,7 @@ from django.utils import timezone
 
 from apps.comun.operaciones import operacion_realizada
 from apps.descuentos.models import DescPorExpiracion, DescPorPlazo
+from apps.inventario.models import ProductoEmpaquetado
 from apps.usuarios.tests.ayudantes import crear_usuario, rol_sin_permiso
 from apps.roles.models import Rol
 
@@ -129,7 +130,7 @@ def descuentos(desc_plazo, paquete, otro_paquete, desc_expiracion, fraccionado_p
     hoy = timezone.localdate()
     DescPorPlazo.crear([paquete, otro_paquete], "Invierno", 10, 1, 6, 31, 8).desactivar()
     DescPorPlazo.crear([paquete], "Liquidación", 30, 1, 1, 31, 12).dar_baja()
-    desc_expiracion.asociar_lotes(
+    desc_expiracion.producto.cargar_lotes(
         [(Decimal("10"), hoy + timedelta(days=5)), (Decimal("20"), hoy + timedelta(days=60))]
     )
     DescPorExpiracion.crear("Vto cemento suelto", 40, 5, fraccionado_por_peso)
@@ -284,11 +285,11 @@ class TestListaDescuentos:
     def test_la_lista_no_modifica_los_lotes(self, cliente, desc_expiracion):
         """[CP-363]"""
         vencido = timezone.localdate() - timedelta(days=1)
-        desc_expiracion.lotes.create(cant_unidades=Decimal("30"), fecha_expiracion=vencido)
+        desc_expiracion.producto.lotes.create(cant_unidades=Decimal("30"), fecha_expiracion=vencido)
 
         pedir(cliente, pestana="expiracion")
 
-        assert desc_expiracion.lotes.count() == 1  # lo quita la tarea diaria, no la lista
+        assert desc_expiracion.producto.lotes.count() == 1  # lo quita la tarea diaria, no la lista
         desc_expiracion.producto.refresh_from_db()
         assert desc_expiracion.producto.cant_stock == Decimal("30")
 
@@ -296,6 +297,38 @@ class TestListaDescuentos:
 # ############################################################################
 # 3. FILTRO POR ESTADO Y BÚSQUEDA POR NOMBRE — CU-94, CU-95, D-185, D-186
 # ############################################################################
+
+
+class TestVerLotesDeDescuentos:
+    """ "Ver (N)" de la pestaña por expiración (D-236, D-736)."""
+
+    @pytest.fixture
+    def latex(self, desc_expiracion):
+        return ProductoEmpaquetado.objects.get(pk=desc_expiracion.producto_id)
+
+    def test_ver_cuenta_los_lotes_y_avisa_lo_que_falta_cargar(self, cliente, latex):
+        """[CP-454] caso 1"""
+        latex.cargar_lotes([(Decimal("30"), timezone.localdate() + timedelta(days=60))])
+        ProductoEmpaquetado.objects.filter(pk=latex.pk).update(cant_stock=Decimal("50"))
+
+        contenido = pagina(pedir(cliente, pestana="expiracion"))
+
+        # El botón apunta exactamente a la ventana de los lotes del producto, en inventario.
+        assert f'hx-get="{reverse("inventario:ver_lotes", args=[latex.pk])}"' in contenido
+        assert "ver (1)" in contenido
+        assert "faltan cargar 20 unidades" in contenido  # el aviso, a la izquierda de "Ver"
+
+    def test_sin_unidades_por_cargar_no_hay_aviso(self, cliente, latex):
+        """[CP-454] caso 2"""
+        hoy = timezone.localdate()
+        latex.cargar_lotes(
+            [(Decimal("20"), hoy + timedelta(days=60)), (Decimal("10"), hoy + timedelta(days=5))]
+        )
+
+        contenido = pagina(pedir(cliente, pestana="expiracion"))
+
+        assert "ver (2)" in contenido
+        assert "faltan cargar" not in contenido
 
 
 class TestFiltrosDescuentos:

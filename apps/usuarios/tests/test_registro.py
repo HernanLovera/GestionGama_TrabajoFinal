@@ -9,7 +9,9 @@ registrada, la notificación y el correo al gerente.
 
 Fuentes: CU-47, RF-18, RF-19, CO-59, CO-60, el DSS de CU-47 y las decisiones
 del autor D-594 a D-602 (docs/Usuarios/pruebas/PRUEBAS_usuarios_pantallas.md),
-con D-562 a D-566, D-571, D-585 y D-586.
+con D-562 a D-566, D-571, D-585 y D-586. La contraseña, que no vuelve en la
+confirmación, con D-677. La confirmación del correo, con D-685 a D-689 (y
+D-680 a D-684 del modelo).
 
 Del código existente se toman solo el nombre de la URL del inicio de sesión y
 de la pantalla del inventario, la señal de los anuncios y el ayudante de los
@@ -20,21 +22,26 @@ los campos de RegistroForm.
 
 import html
 import re
+from datetime import datetime, timedelta
 from smtplib import SMTPException
+from urllib.parse import urlsplit
 
 import pytest
 from django.core.mail.backends.locmem import EmailBackend
 from django.urls import reverse
+from django.utils import timezone
+from freezegun import freeze_time
 
 from apps.comun.operaciones import operacion_realizada
 from apps.roles.models import Rol
-from apps.usuarios.models import Usuario
+from apps.usuarios.models import Registro, Usuario
 
 from .ayudantes import crear_usuario
 
 URL_REGISTRO = "usuarios:registro"
 URL_CONFIRMAR = "usuarios:confirmar_registro"  # Registrar: controla y abre la ventana
-URL_APLICAR = "usuarios:aplicar_registro"  # Aceptar: registra
+URL_APLICAR = "usuarios:aplicar_registro"  # Aceptar: guarda el registro y envía el correo
+URL_CONFIRMAR_CORREO = "usuarios:confirmar_correo"  # el enlace del correo
 URL_LOGIN = "usuarios:login"
 URL_INVENTARIO = "inventario:inventario"
 
@@ -44,6 +51,29 @@ REGISTRADO = (
     "gerente lo apruebe."
 )
 REPETIR = "Debe repetir la contraseña."
+ENVIADO = (
+    "Le enviamos un correo a juan@gama.com. Diríjase a su correo y siga las instrucciones "
+    "para completar el registro."
+)
+NO_ENVIO = "No se pudo enviar el correo de confirmación. Intente nuevamente."
+ASUNTO_CONFIRMACION = "Confirmá tu correo en Gama"
+CUERPO_CONFIRMACION = (
+    "Hola Juan:\n\n"
+    "Para completar tu registro en Gama, confirmá tu correo con este enlace:\n"
+    "{enlace}\n\n"
+    "El enlace vence en 1 hora. Si no te registraste, ignorá este correo.\n\n"
+    "-Gama"
+)
+CONFIRMADO = "Su correo fue confirmado."
+DESPUES = (
+    "Su cuenta quedó pendiente de confirmación del gerente. Le avisaremos por correo cuando "
+    "la apruebe."
+)
+ENLACE_INVALIDO = "El enlace de confirmación no es válido o venció. Regístrese nuevamente."
+PENDIENTE_DNI = "Ya existe una cuenta pendiente de confirmación con ese DNI."
+PENDIENTE_CORREO = "Ya existe una cuenta pendiente de confirmación con ese correo."
+# El 12/11/2026 a las 10:00, en la hora del sistema.
+A_LAS_10 = timezone.make_aware(datetime(2026, 11, 12, 10, 0))
 NO_COINCIDEN = "Las contraseñas no coinciden."
 SOLICITUD = "Solicitud de registro"
 ASUNTO = "Nueva solicitud de registro: Juan Pérez"
@@ -83,9 +113,16 @@ def registrar(client, valores):
     return client.post(reverse(URL_CONFIRMAR), valores, HTTP_HX_REQUEST="true")
 
 
-def aceptar(client, valores):
-    """Presiona Aceptar en la ventana, que envía esos valores."""
-    return client.post(reverse(URL_APLICAR), valores, HTTP_HX_REQUEST="true")
+def aceptar(client, valores, contrasena=CONTRASENA, confirmacion=CONTRASENA):
+    """
+    Presiona Aceptar en la ventana, que envía esos valores y, como el navegador,
+    las dos contraseñas escritas en la pantalla del registro (D-677).
+    """
+    return client.post(
+        reverse(URL_APLICAR),
+        {**valores, "contrasena_usuario": contrasena, "confirmacion_contrasena": confirmacion},
+        HTTP_HX_REQUEST="true",
+    )
 
 
 def texto(respuesta):
@@ -114,6 +151,17 @@ def abre_la_ventana(respuesta):
 
 def registrado(correo="juan@gama.com"):
     return Usuario.objects.filter(correo_usuario=correo).exists()
+
+
+def enlace_del_correo(correo):
+    """La dirección del enlace de confirmación del correo, como la abre el solicitante."""
+    url = re.search(r"https?://\S+", correo.body).group(0)
+    return urlsplit(url).path
+
+
+def registrarse(client):
+    """Juan Pérez se registra: Registrar y Aceptar, como en la pantalla."""
+    return aceptar(client, copia(registrar(client, DATOS)))
 
 
 def avisos(anuncios, operacion):
@@ -312,8 +360,8 @@ class TestRegistrarControlaLosDatos:
 
 @pytest.mark.django_db
 class TestAceptarRegistraLaCuenta:
-    def test_aceptar_registra_la_cuenta_y_avisa_al_gerente(
-        self, client, gerente, anuncios, mailoutbox, django_capture_on_commit_callbacks
+    def test_aceptar_guarda_el_registro_y_envia_el_correo(
+        self, client, gerente, anuncios, mailoutbox, settings, django_capture_on_commit_callbacks
     ):
         """[CP-1169]"""
         ventana = registrar(client, DATOS)
@@ -321,30 +369,25 @@ class TestAceptarRegistraLaCuenta:
         with django_capture_on_commit_callbacks(execute=True):
             respuesta = aceptar(client, copia(ventana))
 
-        cuenta = Usuario.objects.get(correo_usuario="juan@gama.com")
-        assert cuenta.estado == "Pendiente"
-        assert list(cuenta.roles.all()) == [Rol.objects.get(pk=2)]
-        assert (
-            cuenta.nombre_usuario,
-            cuenta.apellido_usuario,
-            cuenta.dni_usuario,
-            cuenta.telefono_usuario,
-            cuenta.direccion_usuario,
-        ) == ("Juan", "Pérez", "30123456", "3874123456", "Av. Belgrano 1250, Salta")
-        assert cuenta.check_password(CONTRASENA)
-
-        assert avisos(anuncios, SOLICITUD) == [
-            ("Juan Pérez (juan@gama.com) solicitó registrarse.", True, True)
-        ]
+        registro = Registro.objects.get()
+        assert (registro.dni_registro, registro.correo_registro, registro.estado) == (
+            "30123456",
+            "juan@gama.com",
+            "Sin confirmar",
+        )
+        assert not registrado()
         assert len(mailoutbox) == 1
         correo = mailoutbox[0]
-        assert correo.to == ["ricardo@gama.com"]
-        assert correo.subject == ASUNTO
-        assert correo.body == CUERPO
+        assert correo.to == ["juan@gama.com"]
+        assert correo.subject == ASUNTO_CONFIRMACION
+        enlace = settings.URL_DEL_SISTEMA + reverse(URL_CONFIRMAR_CORREO, args=[registro.codigo()])
+        assert correo.body == CUERPO_CONFIRMACION.format(enlace=enlace)
+        assert CONTRASENA not in correo.body
+        assert anuncios == []
 
         destino = respuesta.headers.get("HX-Redirect")
         assert destino is not None and destino.startswith(reverse(URL_LOGIN))
-        assert REGISTRADO in texto(client.get(destino))
+        assert ENVIADO in texto(client.get(destino))
 
     def test_aceptar_vuelve_a_controlar_los_datos(
         self, client, gerente, anuncios, mailoutbox, django_capture_on_commit_callbacks
@@ -353,61 +396,99 @@ class TestAceptarRegistraLaCuenta:
         enviada = copia(registrar(client, DATOS))
         crear_usuario(dni_usuario="30123456", correo_usuario="otra@gama.com")
 
+        # La confirmación de la contraseña es la de la pantalla (D-677).
         casos = [
-            (enviada, "Ya existe una cuenta con ese DNI."),
+            (enviada, CONTRASENA, "Ya existe una cuenta con ese DNI."),
             (
                 {**enviada, "dni_usuario": "30999888", "telefono_usuario": "123"},
+                CONTRASENA,
                 "El teléfono debe tener entre 10 y 15 dígitos, sin espacios ni guiones.",
             ),
-            (
-                {**enviada, "dni_usuario": "30999888", "confirmacion_contrasena": "Ferre#2027"},
-                NO_COINCIDEN,
-            ),
+            ({**enviada, "dni_usuario": "30999888"}, "Ferre#2027", NO_COINCIDEN),
         ]
-        for valores, mensaje in casos:
+        for valores, confirmacion, mensaje in casos:
             with django_capture_on_commit_callbacks(execute=True):
-                respuesta = aceptar(client, valores)
+                respuesta = aceptar(client, valores, confirmacion=confirmacion)
             assert mensaje in texto(respuesta), mensaje
             assert "HX-Redirect" not in respuesta.headers
 
         assert not registrado()
+        assert not Registro.objects.exists()
+        assert anuncios == []
+        assert mailoutbox == []
+
+    def test_la_contrasena_no_vuelve_en_la_confirmacion(
+        self, client, gerente, anuncios, mailoutbox, django_capture_on_commit_callbacks
+    ):
+        """[CP-1278]"""
+        pantalla = texto(client.get(reverse(URL_REGISTRO)))
+        ventana = registrar(client, DATOS)
+
+        assert abre_la_ventana(ventana)
+        assert CONTRASENA not in texto(ventana)
+        # La copia oculta, sin el campo de seguridad que Django agrega a todo formulario.
+        assert set(copia(ventana)) - {"csrfmiddlewaretoken"} == {
+            "nombre_usuario",
+            "apellido_usuario",
+            "dni_usuario",
+            "telefono_usuario",
+            "direccion_usuario",
+            "correo_usuario",
+        }
+        formulario = re.search(r"<form\b[^>]*>", texto(ventana)).group(0)
+        assert reverse(URL_APLICAR) in formulario
+        incluidos = re.search(r'hx-include="([^"]*)"', formulario).group(1)
+        assert {campo.strip() for campo in incluidos.split(",")} == {
+            "#id_contrasena_usuario",
+            "#id_confirmacion_contrasena",
+        }
+        assert 'id="id_contrasena_usuario"' in pantalla
+        assert 'id="id_confirmacion_contrasena"' in pantalla
+
+        with django_capture_on_commit_callbacks(execute=True):
+            respuesta = aceptar(client, copia(ventana), contrasena="", confirmacion="")
+
+        assert "La contraseña es obligatoria." in texto(respuesta)
+        assert REPETIR in texto(respuesta)
+        assert "HX-Redirect" not in respuesta.headers
+        assert not registrado()
+        assert not Registro.objects.exists()
         assert anuncios == []
         assert mailoutbox == []
 
     def test_el_correo_al_gerente_no_se_puede_enviar(
-        self, client, gerente, anuncios, settings, django_capture_on_commit_callbacks
+        self, client, gerente, anuncios, settings, mailoutbox, django_capture_on_commit_callbacks
     ):
         """[CP-1171]"""
+        registrarse(client)
+        enlace = enlace_del_correo(mailoutbox[0])
         settings.EMAIL_BACKEND = f"{__name__}.EnvioQueFalla"
-        ventana = registrar(client, DATOS)
 
         with django_capture_on_commit_callbacks(execute=True):
-            respuesta = aceptar(client, copia(ventana))
+            respuesta = client.get(enlace)
 
         assert Usuario.objects.get(correo_usuario="juan@gama.com").estado == "Pendiente"
-        destino = respuesta.headers.get("HX-Redirect")
-        assert destino is not None and destino.startswith(reverse(URL_LOGIN))
-        assert REGISTRADO in texto(client.get(destino))
+        assert CONFIRMADO in texto(respuesta)
         assert avisos(anuncios, SOLICITUD) == [
             ("Juan Pérez (juan@gama.com) solicitó registrarse.", True, True)
         ]
 
-    def test_el_correo_sale_despues_de_registrar(
+    def test_el_correo_sale_despues_de_confirmar(
         self, client, gerente, mailoutbox, django_capture_on_commit_callbacks
     ):
         """[CP-1172]"""
-        ventana = registrar(client, DATOS)
+        registrarse(client)
 
         with django_capture_on_commit_callbacks(execute=False) as despues:
-            respuesta = aceptar(client, copia(ventana))
+            respuesta = client.get(enlace_del_correo(mailoutbox[0]))
 
         assert registrado()
-        assert respuesta.headers.get("HX-Redirect", "").startswith(reverse(URL_LOGIN))
-        assert mailoutbox == []
+        assert CONFIRMADO in texto(respuesta)
+        assert [correo.subject for correo in mailoutbox] == [ASUNTO_CONFIRMACION]
 
         for paso in despues:
             paso()
-        assert [correo.subject for correo in mailoutbox] == [ASUNTO]
+        assert [correo.subject for correo in mailoutbox] == [ASUNTO_CONFIRMACION, ASUNTO]
 
 
 @pytest.mark.django_db
@@ -440,17 +521,156 @@ class TestCancelarYSesion:
         assert not registrado()
         assert anuncios == []
 
-    def test_la_cuenta_registrada_espera_la_aprobacion(
-        self, client, gerente, django_capture_on_commit_callbacks
+    def test_la_cuenta_espera_la_confirmacion_y_la_aprobacion(
+        self, client, gerente, mailoutbox, django_capture_on_commit_callbacks
     ):
         """[CP-1175]"""
+
+        def iniciar_sesion():
+            return client.post(
+                reverse(URL_LOGIN), {"correo": "juan@gama.com", "contrasena": CONTRASENA}
+            )
+
+        registrarse(client)
+        assert "Las credenciales son inválidas." in texto(iniciar_sesion())
+
         with django_capture_on_commit_callbacks(execute=True):
-            aceptar(client, copia(registrar(client, DATOS)))
-        assert registrado()
+            client.get(enlace_del_correo(mailoutbox[0]))
 
-        respuesta = client.post(
-            reverse(URL_LOGIN), {"correo": "juan@gama.com", "contrasena": CONTRASENA}
-        )
-
-        assert "Su registro todavía no fue aprobado por el gerente." in texto(respuesta)
+        assert "Su registro todavía no fue aprobado por el gerente." in texto(iniciar_sesion())
         assert "_auth_user_id" not in client.session
+
+
+@pytest.mark.django_db
+class TestConfirmacionDelCorreo:
+    def test_el_correo_de_confirmacion_no_se_puede_enviar(
+        self, client, gerente, anuncios, settings
+    ):
+        """[CP-1286]"""
+        settings.EMAIL_BACKEND = f"{__name__}.EnvioQueFalla"
+
+        respuesta = registrarse(client)
+
+        assert NO_ENVIO in texto(respuesta)
+        assert "HX-Redirect" not in respuesta.headers
+        assert 'value="30123456"' in texto(respuesta)
+        assert f'value="{CONTRASENA}"' not in texto(respuesta)
+        assert not Registro.objects.exists()
+        assert not registrado()
+        assert anuncios == []
+
+    def test_un_registro_sin_confirmar_bloquea_el_dni_y_el_correo(
+        self, client, gerente, mailoutbox
+    ):
+        """[CP-1287]"""
+        with freeze_time(A_LAS_10):
+            registrarse(client)
+
+        with freeze_time(A_LAS_10 + timedelta(minutes=30)):
+            mismo_dni = registrar(
+                client, datos(nombre_usuario="Ana", correo_usuario="otro@gama.com")
+            )
+            mismo_correo = registrar(client, datos(nombre_usuario="Ana", dni_usuario="31000111"))
+
+        assert not abre_la_ventana(mismo_dni)
+        assert mismo_dni.context["form"].errors["dni_usuario"] == [PENDIENTE_DNI]
+        assert not abre_la_ventana(mismo_correo)
+        assert mismo_correo.context["form"].errors["correo_usuario"] == [PENDIENTE_CORREO]
+
+        with freeze_time(A_LAS_10 + timedelta(minutes=61)):
+            assert abre_la_ventana(registrar(client, DATOS))
+
+    def test_abrir_el_enlace_confirma_el_registro_y_avisa_al_gerente(
+        self, client, gerente, anuncios, mailoutbox, django_capture_on_commit_callbacks
+    ):
+        """[CP-1288]"""
+        registrarse(client)
+
+        with django_capture_on_commit_callbacks(execute=True):
+            respuesta = client.get(enlace_del_correo(mailoutbox[0]))
+
+        cuenta = Usuario.objects.get(correo_usuario="juan@gama.com")
+        assert cuenta.estado == "Pendiente"
+        assert list(cuenta.roles.all()) == [Rol.objects.get(pk=2)]
+        assert (
+            cuenta.nombre_usuario,
+            cuenta.apellido_usuario,
+            cuenta.dni_usuario,
+            cuenta.telefono_usuario,
+            cuenta.direccion_usuario,
+        ) == ("Juan", "Pérez", "30123456", "3874123456", "Av. Belgrano 1250, Salta")
+        assert cuenta.check_password(CONTRASENA)
+        assert Registro.objects.get().estado == "Confirmado"
+
+        assert avisos(anuncios, SOLICITUD) == [
+            ("Juan Pérez (juan@gama.com) solicitó registrarse.", True, True)
+        ]
+        assert len(mailoutbox) == 2
+        correo = mailoutbox[1]
+        assert correo.to == ["ricardo@gama.com"]
+        assert correo.subject == ASUNTO
+        assert correo.body == CUERPO
+
+        assert respuesta.status_code == 200
+        contenido = texto(respuesta)
+        assert CONFIRMADO in contenido
+        assert DESPUES in contenido
+        assert "<aside" not in contenido
+        assert "<button" not in contenido
+
+    def test_los_enlaces_que_no_valen(
+        self, client, gerente, anuncios, mailoutbox, django_capture_on_commit_callbacks
+    ):
+        """[CP-1289]"""
+        with freeze_time(A_LAS_10):
+            registrarse(client)
+        enlace = enlace_del_correo(mailoutbox[0])
+        codigo = enlace.rstrip("/").rsplit("/", 1)[1]
+        alterado = enlace.replace(codigo, ("B" if codigo[0] == "A" else "A") + codigo[1:])
+
+        respuestas = []
+        with freeze_time(A_LAS_10 + timedelta(minutes=30)):
+            respuestas.append(client.get(alterado))
+        with freeze_time(A_LAS_10 + timedelta(minutes=61)):
+            respuestas.append(client.get(enlace))
+
+        datos_maria = datos(
+            nombre_usuario="María",
+            apellido_usuario="López",
+            dni_usuario="35987654",
+            correo_usuario="maria@gama.com",
+        )
+        aceptar(client, copia(registrar(client, datos_maria)))
+        enlace_maria = enlace_del_correo(mailoutbox[-1])
+        with django_capture_on_commit_callbacks(execute=True):
+            primera = client.get(enlace_maria)
+            respuestas.append(client.get(enlace_maria))
+
+        assert CONFIRMADO in texto(primera)
+        for respuesta in respuestas:
+            assert respuesta.status_code == 200
+            assert ENLACE_INVALIDO in texto(respuesta)
+            assert CONFIRMADO not in texto(respuesta)
+            assert DESPUES not in texto(respuesta)
+            assert "<button" not in texto(respuesta)
+        assert not registrado()
+        assert Usuario.objects.filter(correo_usuario="maria@gama.com").count() == 1
+        assert [detalle for detalle, *_ in avisos(anuncios, SOLICITUD)] == [
+            "María López (maria@gama.com) solicitó registrarse."
+        ]
+        assert [correo.to for correo in mailoutbox].count(["ricardo@gama.com"]) == 1
+
+    def test_el_enlace_con_una_sesion_iniciada(
+        self, client, gerente, mailoutbox, django_capture_on_commit_callbacks
+    ):
+        """[CP-1290]"""
+        registrarse(client)
+        client.force_login(gerente)
+
+        with django_capture_on_commit_callbacks(execute=True):
+            respuesta = client.get(enlace_del_correo(mailoutbox[0]))
+
+        assert Usuario.objects.get(correo_usuario="juan@gama.com").estado == "Pendiente"
+        assert CONFIRMADO in texto(respuesta)
+        assert DESPUES in texto(respuesta)
+        assert int(client.session["_auth_user_id"]) == gerente.pk

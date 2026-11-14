@@ -126,7 +126,7 @@
       hx-target="#tabla-reservas"
       hx-swap="outerHTML"
       hx-push-url="true"
-      hx-trigger="change, submit, keyup changed delay:400ms from:#f-buscar-reserva"
+      hx-trigger="change[target.id != 'f-buscar-reserva'], submit, input changed delay:400ms from:#f-buscar-reserva"
       data-sin-carga>
 <input type="hidden" name="pestana" value="reservas">
 
@@ -230,7 +230,7 @@
       hx-target="#tabla-ventas"
       hx-swap="outerHTML"
       hx-push-url="true"
-      hx-trigger="change, submit, keyup changed delay:400ms from:#f-buscar"
+      hx-trigger="change[target.id != 'f-buscar'], submit, input changed delay:400ms from:#f-buscar"
       data-sin-carga>
 
 <div class="panel">

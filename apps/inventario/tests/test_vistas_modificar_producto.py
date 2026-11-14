@@ -663,3 +663,48 @@ class TestProductoDadoDeBajaAlConfirmar:
             "Caja de clavos 2 pulgadas - a granel",
         )
         assert anuncios == []
+
+
+# ############################################################################
+# LOS NÚMEROS FUERA DE RANGO — D-699
+# ############################################################################
+
+
+@pytest.mark.django_db
+class TestNumerosFueraDeRangoModificacion:
+    @pytest.mark.parametrize(
+        "campo, en_el_tope, fuera, mensaje",
+        [
+            (
+                "precio_compra",
+                "99999999.99",
+                "100000000.00",
+                "El precio de compra no puede superar 99.999.999,99.",
+            ),
+            (
+                "cant_reposicion",
+                "2147483647",
+                "2147483648",
+                "La cantidad de reposición no puede superar 2.147.483.647.",
+            ),
+        ],
+        ids=["precio", "reposicion"],
+    )
+    def test_la_modificacion_con_numeros_fuera_de_rango(
+        self, cliente, paquete, anuncios, campo, en_el_tope, fuera, mensaje
+    ):
+        """[CP-1305]"""
+        en_tope = enviar(
+            cliente, URL_GUARDAR, paquete, datos_empaquetado(paquete, **{campo: en_el_tope})
+        )
+        assert "está seguro" in pagina(en_tope)
+
+        for valor in (fuera, "9" * 31):
+            respuesta = enviar(
+                cliente, URL_GUARDAR, paquete, datos_empaquetado(paquete, **{campo: valor})
+            )
+            assert errores(respuesta)[campo] == [mensaje], valor
+            assert "está seguro" not in pagina(respuesta)
+        paquete.refresh_from_db()
+        assert (paquete.precio_compra, paquete.cant_reposicion) == (Decimal("1000.00"), 20)
+        assert anuncios == []

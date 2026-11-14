@@ -57,7 +57,7 @@ def stock(codigo):
 
 
 def lotes(descuento):
-    return dict(descuento.lotes.values_list("fecha_expiracion", "cant_unidades"))
+    return dict(descuento.producto.lotes.values_list("fecha_expiracion", "cant_unidades"))
 
 
 def crear_orden(reserva, usuario):

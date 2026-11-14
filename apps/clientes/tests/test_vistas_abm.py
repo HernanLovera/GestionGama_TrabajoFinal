@@ -8,7 +8,8 @@ el usuario, lo que queda en la base, los correos enviados y lo que se anuncia.
 
 Fuentes: CU-109, CU-110, CU-111, CO-122 a CO-127, los DSS y DSD de CO-123 a
 CO-127, RF-20, RF-21, RNF-10, las imágenes de la lista y de la ventana del alta
-aportadas por el autor y las decisiones del autor D-441 a D-453.
+aportadas por el autor y las decisiones del autor D-441 a D-453. El DNI y el
+teléfono demasiado largos en el alta, con D-678.
 
 Del código existente no se toma nada: los nombres de las direcciones, de los
 datos enviados y del formulario que la ventana entrega a la plantilla son los
@@ -54,6 +55,8 @@ URL_VOLVER_EDICION = "clientes:volver_editar_cliente"
 URL_APLICAR_EDICION = "clientes:aplicar_editar_cliente"
 URL_BAJA = "clientes:baja_cliente"  # pide la confirmación
 URL_APLICAR_BAJA = "clientes:aplicar_baja_cliente"  # "Confirmar": da de baja
+URL_REACTIVAR = "clientes:reactivar_cliente"  # el botón Reactivar: la confirmación
+URL_APLICAR_REACTIVAR = "clientes:aplicar_reactivar_cliente"  # "Aceptar": reactiva
 
 DATOS_VALIDOS = {
     "nombre_cliente": "Carlos",
@@ -83,6 +86,18 @@ CUERPO_BAJA = (
     "Te informamos que ya no estás registrado como cliente de Gama, así que no recibirás más "
     "avisos de nuevas promociones.\n"
     "Muchas gracias por elegirnos.\n\n"
+    "-Gama"
+)
+CONFIRMA_REACTIVACION = (
+    "¿está seguro de que quiere reactivar al cliente carlos benítez (28.456.789)?"
+)
+AVISO_REACTIVACION = (
+    "el cliente volverá a recibir las notificaciones de promociones y a poder reservar productos."
+)
+CUERPO_REACTIVACION = (
+    "Hola Carlos:\n"
+    "Te informamos que volviste a estar registrado como cliente de Gama, así que vas a recibir "
+    "de nuevo los avisos de nuevas promociones.\n\n"
     "-Gama"
 )
 
@@ -858,3 +873,210 @@ class TestDatosAlteradosAlConfirmar:
         assert set(errores(telefono_invalido)) == {"telefono_cliente"}
         assert sin_cambios(benitez)[4] == "3758421100"
         assert len(mail.outbox) == 1
+
+
+@pytest.mark.django_db
+class TestDniYTelefonoDemasiadoLargos:
+    @pytest.mark.parametrize(
+        "cambios, esperados",
+        [
+            (
+                {"dni_cliente": "1234567890123456"},
+                {"dni_cliente": ["El DNI debe tener 7 u 8 dígitos, sin puntos ni espacios."]},
+            ),
+            (
+                {"telefono_cliente": "387412345678901234567"},
+                {
+                    "telefono_cliente": [
+                        "El teléfono debe tener entre 10 y 15 dígitos, sin espacios ni guiones."
+                    ]
+                },
+            ),
+            (
+                {"dni_cliente": "1234567890123456", "telefono_cliente": "387412345678901234567"},
+                {
+                    "dni_cliente": ["El DNI debe tener 7 u 8 dígitos, sin puntos ni espacios."],
+                    "telefono_cliente": [
+                        "El teléfono debe tener entre 10 y 15 dígitos, sin espacios ni guiones."
+                    ],
+                },
+            ),
+        ],
+        ids=["dni-de-16", "telefono-de-21", "los-dos"],
+    )
+    def test_el_alta_informa_solo_el_formato(self, cliente, anuncios, cambios, esperados):
+        """[CP-1280]"""
+        respuesta = enviar(cliente, URL_CONFIRMAR_ALTA, dict(DATOS_VALIDOS, **cambios))
+
+        assert errores(respuesta) == esperados
+        assert "como máximo" not in texto(respuesta)
+        assert "está seguro" not in texto(respuesta)
+        assert not Cliente.objects.exists()
+        assert mail.outbox == []
+        assert anuncios == []
+
+
+# ############################################################################
+# 18. REACTIVACIÓN DE CLIENTE — CU-127, CO-136, CO-137, D-746, D-747
+# ############################################################################
+
+
+@pytest.fixture
+def benitez_de_baja(benitez):
+    """El cliente Benítez, Carlos (DNI 28456789), dado de baja."""
+    return benitez.dar_baja()
+
+
+@pytest.fixture
+def juan_perez(db):
+    """El cliente activo Pérez, Juan (DNI 30123456)."""
+    return Cliente.crear("Juan", "Pérez", "30123456", "juan.perez@gmail.com", "3874123456")
+
+
+def boton_reactivar(contenido, cliente):
+    """El botón que pide la reactivación del cliente, o None si no está."""
+    direccion = re.escape(reverse(URL_REACTIVAR, args=[cliente.pk]))
+    return re.search(rf'<button\b[^>]*hx-get="{direccion}"[^>]*>(.*?)</button>', contenido, re.S)
+
+
+class TestReactivacionDeCliente:
+    def test_el_boton_reactivar(self, cliente, usuario, benitez_de_baja, juan_perez):
+        """[CP-1341]"""
+        contenido = cliente.get(reverse(URL_CLIENTES)).content.decode()
+
+        boton = boton_reactivar(contenido, benitez_de_baja)
+        assert boton
+        assert 'class="btn-reactivar"' in boton.group(0)
+        assert "Reactivar" in re.sub(r"<[^>]+>", " ", boton.group(1))
+        assert boton_reactivar(contenido, juan_perez) is None
+
+        with sin_permiso(usuario, "clientes.reactivar_cliente"):
+            contenido = cliente.get(reverse(URL_CLIENTES)).content.decode()
+        assert boton_reactivar(contenido, benitez_de_baja) is None
+        assert "btn-reactivar" not in contenido
+
+    def test_pedir_la_reactivacion_muestra_la_confirmacion(
+        self, cliente, benitez_de_baja, anuncios
+    ):
+        """[CP-1342]"""
+        respuesta = pedir(cliente, URL_REACTIVAR, benitez_de_baja.pk)
+
+        contenido = texto(respuesta)
+        assert CONFIRMA_REACTIVACION in contenido
+        assert AVISO_REACTIVACION in contenido
+        assert "aceptar" in contenido and "cancelar" in contenido
+        assert reverse(URL_APLICAR_REACTIVAR, args=[benitez_de_baja.pk]) in pagina(respuesta)
+        assert sin_cambios(benitez_de_baja)[5] is True
+        assert mail.outbox == []
+        assert anuncios == []
+
+    def test_aceptar_reactiva_envia_el_correo_y_anuncia(
+        self, cliente, usuario, benitez_de_baja, anuncios
+    ):
+        """[CP-1343]"""
+        respuesta = enviar(cliente, URL_APLICAR_REACTIVAR, {}, benitez_de_baja.pk)
+
+        assert recarga(respuesta)
+        assert sin_cambios(benitez_de_baja) == (
+            "Carlos",
+            "Benítez",
+            "28456789",
+            "carlos.benitez@correo.com",
+            "3758421100",
+            False,
+        )
+        assert len(mail.outbox) == 1
+        correo = mail.outbox[0]
+        assert correo.to == ["carlos.benitez@correo.com"]
+        assert correo.subject == "Reactivación de tu registro en Gama"
+        assert correo.body.strip() == CUERPO_REACTIVACION
+        assert anuncios == [
+            {
+                "usuario": usuario,
+                "operacion": "Reactivación de cliente",
+                "detalle": "Carlos Benítez",
+                "exito": True,
+                "error": None,
+            }
+        ]
+        recargada = cliente.get(reverse(URL_CLIENTES))
+        assert 'cliente "carlos benítez" reactivado con éxito.' in texto(recargada)
+        assert "carlos benítez 28.456.789 carlos.benitez@correo.com 3758421100 activo" in (
+            texto(recargada)
+        )
+        assert reverse(URL_EDITAR, args=[benitez_de_baja.pk]) in pagina(recargada)
+        assert reverse(URL_BAJA, args=[benitez_de_baja.pk]) in pagina(recargada)
+        assert boton_reactivar(recargada.content.decode(), benitez_de_baja) is None
+
+    def test_los_clientes_que_no_se_reactivan(self, cliente, benitez_de_baja, juan_perez, anuncios):
+        """[CP-1344]"""
+        for cliente_pk, mensaje in (
+            (juan_perez.pk, "el cliente no está dado de baja."),
+            (999999, "el cliente no existe."),
+        ):
+            assert mensaje in texto(pedir(cliente, URL_REACTIVAR, cliente_pk)), cliente_pk
+            respuesta = enviar(cliente, URL_APLICAR_REACTIVAR, {}, cliente_pk)
+            assert mensaje in texto(respuesta), cliente_pk
+            assert not recarga(respuesta)
+
+        assert CONFIRMA_REACTIVACION in texto(pedir(cliente, URL_REACTIVAR, benitez_de_baja.pk))
+        Cliente.objects.get(pk=benitez_de_baja.pk).reactivar()  # otro usuario, mientras tanto
+        respuesta = enviar(cliente, URL_APLICAR_REACTIVAR, {}, benitez_de_baja.pk)
+
+        assert "el cliente no está dado de baja." in texto(respuesta)
+        assert not recarga(respuesta)
+        assert sin_cambios(juan_perez)[5] is False
+        assert mail.outbox == []
+        assert anuncios == []
+
+    def test_sin_el_permiso_de_reactivar(self, cliente, usuario, benitez_de_baja, anuncios):
+        """[CP-1345]"""
+        with sin_permiso(usuario, "clientes.reactivar_cliente"):
+            respuestas = [
+                pedir(cliente, URL_REACTIVAR, benitez_de_baja.pk),
+                enviar(cliente, URL_APLICAR_REACTIVAR, {}, benitez_de_baja.pk),
+            ]
+
+        for respuesta in respuestas:
+            assert "no tiene acceso para reactivar clientes." in texto(respuesta)
+            assert not recarga(respuesta)
+        assert sin_cambios(benitez_de_baja)[5] is True
+        assert mail.outbox == []
+        assert anuncios == []
+
+    def test_falla_del_correo_de_la_reactivacion(
+        self, cliente, benitez_de_baja, anuncios, envio_que_falla
+    ):
+        """[CP-1346]"""
+        respuesta = enviar(cliente, URL_APLICAR_REACTIVAR, {}, benitez_de_baja.pk)
+
+        assert recarga(respuesta)
+        assert sin_cambios(benitez_de_baja)[5] is False
+        assert [(a["operacion"], a["exito"]) for a in anuncios] == [
+            ("Reactivación de cliente", True)
+        ]
+        contenido = lista(cliente)
+        assert 'cliente "carlos benítez" reactivado con éxito.' in contenido
+        assert (
+            "no se pudo enviar el correo al cliente: debe ser notificado por otro medio."
+            in contenido
+        )
+
+    def test_falla_inesperada_al_reactivar(self, cliente, usuario, benitez_de_baja, anuncios):
+        """[CP-1347]"""
+        with patch.object(Cliente, "save", side_effect=DatabaseError("conexión perdida")):
+            respuesta = enviar(cliente, URL_APLICAR_REACTIVAR, {}, benitez_de_baja.pk)
+
+        assert recarga(respuesta)
+        assert sin_cambios(benitez_de_baja)[5] is True
+        assert mail.outbox == []
+        assert anuncios == [
+            {
+                "usuario": usuario,
+                "operacion": "Reactivación de cliente",
+                "detalle": "Carlos Benítez",
+                "exito": False,
+                "error": "conexión perdida",
+            }
+        ]
+        assert "no se pudo reactivar el cliente." in lista(cliente)

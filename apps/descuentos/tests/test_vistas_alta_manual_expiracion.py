@@ -50,9 +50,9 @@ from apps.roles.models import Rol
 URL_VENTANA = "descuentos:agregar_expiracion"  # botón "Agregar desc." de la pestaña
 URL_CONFIRMAR = "descuentos:aplicar_expiracion"  # "Confirmar": registra
 URL_DESCUENTOS = "descuentos:descuentos"
-URL_CARGAR_LOTES = "descuentos:cargar_lotes"  # la carga automática de los lotes
-URL_AGREGAR_LOTE = "descuentos:agregar_lote"  # "+" de esa ventana
-URL_CONFIRMAR_LOTES = "descuentos:aplicar_lotes"  # "Confirmar" de esa ventana
+URL_CARGAR_LOTES = "inventario:cargar_lotes"  # la carga automática de los lotes
+URL_AGREGAR_LOTE = "inventario:agregar_lote"  # "+" de esa ventana
+URL_CONFIRMAR_LOTES = "inventario:aplicar_lotes"  # "Confirmar" de esa ventana
 
 CAMPOS = {"producto", "nombre_desc", "porcentaje_desc", "dias_anticipacion"}
 
@@ -106,10 +106,9 @@ def recarga(respuesta):
 
 
 def lleva_a_los_lotes(respuesta, producto):
-    """La respuesta lleva a la carga automática de los lotes del descuento del producto."""
-    descuento = DescPorExpiracion.objects.get(producto=producto, baja=False)
+    """La respuesta lleva a la carga automática de los lotes del producto."""
     return respuesta.status_code == 302 and respuesta.url == reverse(
-        URL_CARGAR_LOTES, args=[descuento.pk]
+        URL_CARGAR_LOTES, args=[producto.pk]
     )
 
 
@@ -119,15 +118,14 @@ def cargar_lotes(cliente, producto):
     vence en 30 días y confirma, como lo haría el usuario. Devuelve la respuesta
     de "Confirmar".
     """
-    descuento = DescPorExpiracion.objects.get(producto=producto, baja=False)
-    cliente.get(reverse(URL_CARGAR_LOTES, args=[descuento.pk]), HTTP_HX_REQUEST="true")
+    cliente.get(reverse(URL_CARGAR_LOTES, args=[producto.pk]), HTTP_HX_REQUEST="true")
     vence = (timezone.localdate() + timedelta(days=30)).isoformat()
     cliente.post(
-        reverse(URL_AGREGAR_LOTE, args=[descuento.pk]),
+        reverse(URL_AGREGAR_LOTE, args=[producto.pk]),
         {"cantidad": str(producto.cant_stock.normalize()), "fecha": vence},
         HTTP_HX_REQUEST="true",
     )
-    return cliente.post(reverse(URL_CONFIRMAR_LOTES, args=[descuento.pk]), HTTP_HX_REQUEST="true")
+    return cliente.post(reverse(URL_CONFIRMAR_LOTES, args=[producto.pk]), HTTP_HX_REQUEST="true")
 
 
 def pestana_expiracion(cliente):
@@ -160,7 +158,7 @@ def sin_permiso_de_alta(usuario):
 @pytest.fixture
 def sin_permiso_de_lotes(usuario):
     """El empleado pierde el permiso de cargar lotes."""
-    usuario.roles.set([rol_sin_permiso("descuentos.cargar_lotes")])
+    usuario.roles.set([rol_sin_permiso("inventario.cargar_lotes")])
 
 
 @pytest.fixture
@@ -275,7 +273,7 @@ class TestAltaManualExpiracion:
         assert descuento.porcentaje_desc == 25
         assert descuento.dias_anticipacion == 10
         assert descuento.estado_desc == "Inactivo"  # sin lotes (D-155)
-        assert not descuento.lotes.exists()
+        assert not descuento.producto.lotes.exists()
         assert anuncios == [
             {
                 "usuario": usuario,
@@ -423,3 +421,21 @@ class TestAltaManualExpiracion:
         # Sin el permiso no se abre la carga: las unidades quedan por cargar (D-253).
         assert DescPorExpiracion.objects.filter(producto=paquete_expirable).exists()
         assert recarga(respuesta)
+
+
+# ############################################################################
+# LOS DÍAS DE ANTICIPACIÓN FUERA DE RANGO — D-702
+# ############################################################################
+
+
+@pytest.mark.django_db
+class TestDiasFueraDeRangoAltaManual:
+    def test_los_dias_fuera_de_rango(self, cliente, paquete_expirable, anuncios):
+        """[CP-1310] Paso 1."""
+        for valor in ("4381", "9" * 31):
+            respuesta = confirmar(cliente, formulario(paquete_expirable, dias_anticipacion=valor))
+            assert errores(respuesta)["dias_anticipacion"] == [
+                "Los días de anticipación no pueden superar 4.380."
+            ], valor
+        assert not DescPorExpiracion.objects.exists()
+        assert anuncios == []

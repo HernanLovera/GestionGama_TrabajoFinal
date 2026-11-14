@@ -5,8 +5,8 @@
   Todos los clientes, los activos y los dados de baja: el estado lo indica.
   El telefono se muestra tal como se guardo, y el DNI con puntos.
 
-  Un cliente inactivo no tiene los botones de modificar ni de dar de baja: ya
-  no se puede operar sobre el. Cada boton aparece solo con su permiso.
+  Un cliente inactivo no tiene los botones de modificar ni de dar de baja:
+  solo el de reactivarlo. Cada boton aparece solo con su permiso.
 
   El id "tabla-clientes" es el destino de los intercambios de HTMX y debe
   venir en la respuesta, porque el reemplazo se hace con hx-swap="outerHTML".
@@ -71,6 +71,19 @@
                             </button>
                             {% endif %}
                         </div>
+                        {% elif user|tiene_permiso:"clientes.reactivar_cliente" %}
+                        <button type="button" class="btn-reactivar"
+                                hx-get="{% url 'clientes:reactivar_cliente' cliente.pk %}"
+                                hx-target="#modal-contenedor"
+                                hx-swap="innerHTML"
+                                data-sin-carga
+                                aria-label="Reactivar a {{ cliente.nombre_cliente }} {{ cliente.apellido_cliente }}">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                                 stroke-width="1.6" stroke-linejoin="round" aria-hidden="true">
+                                <path d="M13 2 4 14h7l-1 8 9-12h-7l1-8z"></path>
+                            </svg>
+                            Reactivar
+                        </button>
                         {% endif %}
                     </td>
                 </tr>

@@ -153,7 +153,7 @@ def productos(productos_de_pantalla, datos_paquete):
             cant_stock=Decimal("16"),
         )
     )
-    DescPorExpiracion.crear("Liquidación látex", 30, 5, latex).asociar_lotes(
+    DescPorExpiracion.crear("Liquidación látex", 30, 5, latex).producto.cargar_lotes(
         [(Decimal("6"), date(2026, 10, 30)), (Decimal("10"), date(2026, 12, 6))],
         fecha=date(2026, 10, 27),
     )
@@ -550,7 +550,7 @@ class TestRegistrarUnaVenta:
     def test_cargar_y_confirmar_no_modifican_nada(self, navegador, productos, anuncios):
         """[CP-708]"""
         lotes_antes = list(
-            DescPorExpiracion.objects.get(producto__cod_producto="LAT001").lotes.values()
+            DescPorExpiracion.objects.get(producto__cod_producto="LAT001").producto.lotes.values()
         )
 
         cargada = cargar(navegador, ("TOR001", "2"), ("LAT001", "10"))
@@ -568,7 +568,9 @@ class TestRegistrarUnaVenta:
 
         assert not Venta.objects.exists()
         assert (stock("TOR001"), stock("LAT001")) == (40, 16)
-        lotes = DescPorExpiracion.objects.get(producto__cod_producto="LAT001").lotes.values()
+        lotes = DescPorExpiracion.objects.get(
+            producto__cod_producto="LAT001"
+        ).producto.lotes.values()
         assert list(lotes) == lotes_antes
         assert anuncios == []
 
@@ -748,3 +750,65 @@ class TestRegistrarUnaVenta:
                 respuesta, "form_confirmar_venta", "cargas", "no hay stock suficiente: hay 1."
             )
         assert Venta.objects.count() == 1
+
+
+# ############################################################################
+# LOS NÚMEROS FUERA DE RANGO — D-703
+# ############################################################################
+
+GIGANTE = "9" * 31
+
+
+@pytest.mark.django_db
+class TestNumerosFueraDeRangoVenta:
+    def test_agregar_con_numeros_fuera_de_rango(self, navegador, productos):
+        """[CP-1311]"""
+        Producto.objects.filter(cod_producto="TOR001").update(
+            precio_venta=Decimal("2240.00"), cant_stock=Decimal("50000000")
+        )
+        inicio = pedir(navegador, "registrar_venta")
+
+        for cantidad in ("1000000", GIGANTE):
+            respuesta = pedir(
+                navegador,
+                "agregar_producto",
+                cargas=inicio.context["cargas"],
+                codigo="TOR001",
+                cantidad=cantidad,
+            )
+            assert en_el_campo(
+                respuesta,
+                "form_agregar_producto",
+                "cantidad",
+                "la cantidad no puede superar 999.999,99.",
+            ), cantidad
+            assert cargadas(respuesta) == []
+
+        respuesta = pedir(
+            navegador,
+            "agregar_producto",
+            cargas=inicio.context["cargas"],
+            codigo="TOR001",
+            cantidad="50000",
+        )
+        assert en_el_campo(
+            respuesta,
+            "form_agregar_producto",
+            "codigo",
+            "el total de la venta supera el máximo permitido.",
+        )
+        assert cargadas(respuesta) == []
+
+    @pytest.mark.parametrize("cantidad", ["1000000", GIGANTE], ids=["un_millon", "gigante"])
+    def test_lo_cargado_alterado_fuera_de_rango(self, navegador, productos, cantidad):
+        """[CP-1312]"""
+        respuesta = pedir(
+            navegador,
+            "agregar_producto",
+            cargas=json.dumps([["TOR001", cantidad]]),
+            codigo="TOR001",
+            cantidad="2",
+        )
+
+        assert "no se pudo leer la venta en curso. cárguela de nuevo." in texto(respuesta)
+        assert cargadas(respuesta) == []

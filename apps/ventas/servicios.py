@@ -126,7 +126,7 @@ def descuento_obsoleto(reserva, fecha, apartados):
         en_anticipacion = (
             vence is not None and 0 <= (vence - fecha).days <= expiracion.dias_anticipacion
         )
-        existe = (item.cod_producto, vence) in apartados or expiracion.lotes.filter(
+        existe = (item.cod_producto, vence) in apartados or expiracion.producto.lotes.filter(
             fecha_expiracion=vence
         ).exists()
         if expiracion.baja or not en_anticipacion or not existe:

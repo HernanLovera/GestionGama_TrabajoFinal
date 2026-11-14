@@ -183,7 +183,7 @@ def productos(productos_de_pantalla, datos_paquete):
             cant_stock=Decimal("16"),
         )
     )
-    DescPorExpiracion.crear("Liquidación látex", 30, 5, latex).asociar_lotes(
+    DescPorExpiracion.crear("Liquidación látex", 30, 5, latex).producto.cargar_lotes(
         [(Decimal("6"), date(2026, 10, 30)), (Decimal("10"), date(2026, 12, 6))],
         fecha=date(2026, 10, 27),
     )

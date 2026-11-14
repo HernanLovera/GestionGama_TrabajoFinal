@@ -175,7 +175,7 @@ def lat001(datos_paquete):
         )
     )
     descuento = DescPorExpiracion.crear("Liquidación látex", 30, 5, producto)
-    descuento.asociar_lotes(
+    descuento.producto.cargar_lotes(
         [(d("6"), date(2026, 11, 30)), (d("10"), date(2026, 12, 6))], fecha=date(2026, 11, 3)
     )
     return producto
@@ -184,7 +184,7 @@ def lat001(datos_paquete):
 def lotes(producto):
     """Los lotes del producto, leídos de la base, como (unidades, vencimiento)."""
     descuento = DescPorExpiracion.objects.get(producto=producto)
-    return [(lote.cant_unidades, lote.fecha_expiracion) for lote in descuento.lotes.all()]
+    return [(lote.cant_unidades, lote.fecha_expiracion) for lote in descuento.producto.lotes.all()]
 
 
 def pendiente(cliente, tor001, verano, numero=1, estado="Pendiente"):

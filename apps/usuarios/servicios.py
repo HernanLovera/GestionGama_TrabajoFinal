@@ -6,6 +6,8 @@ operación o si es el gerente, sin saber cómo se manejan los roles y los permis
 por dentro.
 """
 
+from django.contrib.sessions.models import Session
+
 
 def tiene_permiso(usuario, permiso):
     """
@@ -36,6 +38,16 @@ def revocar_rol(rol):
     otros roles. Lo usa la baja del rol, dentro de su transacción.
     """
     rol.usuarios.clear()
+
+
+def cerrar_sesiones(usuario):
+    """
+    Cierra todas las sesiones abiertas del usuario, en cualquier navegador: la
+    próxima pantalla que pida lo lleva al inicio de sesión.
+    """
+    for sesion in Session.objects.all():
+        if sesion.get_decoded().get("_auth_user_id") == str(usuario.pk):
+            sesion.delete()
 
 
 def primera_pantalla(usuario):

@@ -32,8 +32,9 @@ from django.core.exceptions import ValidationError
 from django.db import connection, transaction
 from freezegun import freeze_time
 
-from apps.descuentos.models import DescPorExpiracion, DescPorPlazo, Lote
-from apps.inventario.models import Producto
+from apps.descuentos.models import DescPorExpiracion, DescPorPlazo
+from apps.inventario.models import Lote
+from apps.inventario.models import Producto, ProductoEmpaquetado
 from apps.ventas.models import HistorialDescuento, Reserva, Venta
 
 from .conftest import en_noviembre, guardar_reserva_de_promocion, sin_avisos_de_promocion
@@ -53,7 +54,7 @@ def stock(codigo):
 
 
 def lotes(descuento):
-    return dict(descuento.lotes.values_list("fecha_expiracion", "cant_unidades"))
+    return dict(descuento.producto.lotes.values_list("fecha_expiracion", "cant_unidades"))
 
 
 def confirmar(reserva, usuario):
@@ -211,7 +212,7 @@ class TestConfirmarLaReserva:
         assert error.value.messages == [f"{SIN_STOCK} TOR001: hay 1."]
 
         with sin_avisos_de_promocion():
-            datos.vencimiento.asociar_lotes(
+            datos.vencimiento.producto.cargar_lotes(
                 [
                     (Decimal("10"), date(2026, 11, 12)),
                     (Decimal("1"), date(2026, 11, 15)),
@@ -227,6 +228,40 @@ class TestConfirmarLaReserva:
         assert not Venta.objects.exists()
         assert (stock("TOR001"), stock("LAT004")) == (Decimal("1"), Decimal("60"))
         assert set(estados().values()) == {"Pendiente"}
+
+    def test_el_lote_de_otro_producto_que_vence_el_mismo_dia_no_cuenta(
+        self, reservas_de_promociones, ana
+    ):
+        """[CP-1325]"""
+        datos = reservas_de_promociones
+        with sin_avisos_de_promocion():
+            # LAT005 tiene 1 unidad que vence el 15/11; LAT004 tiene 20 ese mismo día.
+            esmalte = ProductoEmpaquetado.crear(
+                **dict(
+                    datos.paquete,
+                    nombre="Esmalte sintetico 1 L",
+                    cod_producto="LAT005",
+                    es_expirable=True,
+                    cant_stock=Decimal("10"),
+                )
+            )
+            esmalte.cargar_lotes(
+                [(Decimal("1"), date(2026, 11, 15)), (Decimal("9"), date(2026, 12, 30))],
+                fecha=date(2026, 11, 10),
+            )
+            vto_esmalte = DescPorExpiracion.crear("Vencimiento esmalte", 20, 10, esmalte)
+        cuarta = guardar_reserva_de_promocion(
+            4, datos.carlos, [(esmalte, vto_esmalte, "2", date(2026, 11, 15))]
+        )
+
+        with freeze_time(en_noviembre(10, 10)):
+            with pytest.raises(ValidationError) as error:
+                confirmar(cuarta, ana)
+
+        assert error.value.messages == [f"{SIN_STOCK} LAT005: el lote del 15/11/2026 tiene 1."]
+        assert not Venta.objects.exists()
+        assert estados()["RVA-00000004"] == "Pendiente"
+        assert lotes(datos.vencimiento)[date(2026, 11, 15)] == Decimal("20")
 
     def test_una_reserva_obsoleta_no_se_confirma_se_cancela(
         self, reservas_de_promociones, ana, anuncios, django_capture_on_commit_callbacks
@@ -304,7 +339,7 @@ class TestConfirmarLaReserva:
 
         def otros_lotes():
             with sin_avisos_de_promocion():
-                datos.vencimiento.asociar_lotes(
+                datos.vencimiento.producto.cargar_lotes(
                     [(Decimal("10"), date(2026, 11, 12)), (Decimal("50"), date(2026, 12, 30))],
                     fecha=date(2026, 11, 10),
                 )
@@ -480,7 +515,7 @@ class TestConfirmacionesSimultaneas:
         datos = reservas_de_promociones
         with transaction.atomic():
             Lote.objects.filter(
-                descuento=datos.vencimiento, fecha_expiracion=date(2026, 11, 15)
+                producto=datos.vencimiento.producto, fecha_expiracion=date(2026, 11, 15)
             ).update(cant_unidades=Decimal("15"))
             hilo, salida = en_otra_conexion(lambda: confirmar(datos.tercera, ana))
             hilo.join(timeout=2)

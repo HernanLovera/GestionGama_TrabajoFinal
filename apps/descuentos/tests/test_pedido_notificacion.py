@@ -112,7 +112,7 @@ class TestPedidoDeNotificacionDeLaTareaDiaria:
 
     def test_la_tarea_diaria_y_los_lotes(self, latex, pedidos):
         """[CP-895]"""
-        latex.asociar_lotes(
+        latex.producto.cargar_lotes(
             [(d("20"), date(2026, 11, 15)), (d("40"), date(2026, 11, 21))],
             fecha=date(2026, 11, 10),
         )
@@ -133,7 +133,7 @@ class TestPedidoDeNotificacionDeLaExpiracion:
 
     def test_carga_de_lotes(self, latex, pedidos):
         """[CP-893]"""
-        latex.asociar_lotes([(d("60"), date(2026, 12, 30))], fecha=self.HOY)
+        latex.producto.cargar_lotes([(d("60"), date(2026, 12, 30))], fecha=self.HOY)
         pedidos.reset_mock()
         cargas = [
             # El lote del 15/11 entra en la anticipación.
@@ -156,12 +156,12 @@ class TestPedidoDeNotificacionDeLaExpiracion:
         ]
 
         for lotes, esperados in cargas:
-            latex.asociar_lotes(lotes, fecha=self.HOY)
+            latex.producto.cargar_lotes(lotes, fecha=self.HOY)
             assert pedidos_de(pedidos) == [latex.pk] * esperados, lotes
 
     def test_modificar_los_dias_de_anticipacion(self, latex, pedidos):
         """[CP-894]"""
-        latex.asociar_lotes([(d("60"), date(2026, 11, 25))], fecha=self.HOY)
+        latex.producto.cargar_lotes([(d("60"), date(2026, 11, 25))], fecha=self.HOY)
         pedidos.reset_mock()
 
         latex.modificar("Vencimiento latex", 25, 12, fecha=self.HOY)

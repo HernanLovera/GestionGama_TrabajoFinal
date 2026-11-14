@@ -502,6 +502,88 @@ def aplicar_baja_cliente(request, pk):
     return recargar()
 
 
+# ---------------------------------------------------------------------------- reactivación
+
+
+def cliente_a_reactivar(request, pk):
+    """
+    Controla lo que comparten los pasos de la reactivación: que el usuario
+    tenga el permiso, y que el cliente exista y esté dado de baja.
+
+    Devuelve el cliente y None, o None y la ventana que informa por qué no se
+    puede seguir.
+    """
+    if not tiene_permiso(request.user, "clientes.reactivar_cliente"):
+        return None, aviso(request, "No tiene acceso para reactivar clientes.")
+    cliente = Cliente.objects.filter(pk=pk).first()
+    if cliente is None:
+        return None, aviso(request, "El cliente no existe.")
+    if not cliente.baja:
+        return None, aviso(request, "El cliente no está dado de baja.")
+    return cliente, None
+
+
+@login_required
+def reactivar_cliente(request, pk):
+    """
+    Botón "Reactivar": pregunta si está seguro de reactivar al cliente,
+    avisando lo que vuelve a recibir. Todavía no reactiva nada.
+    """
+    cliente, no_se_puede = cliente_a_reactivar(request, pk)
+    if no_se_puede:
+        return no_se_puede
+
+    return render(
+        request,
+        PLANTILLA_CONFIRMAR,
+        {
+            "mensaje": f"¿Está seguro de que quiere reactivar al cliente {nombre_y_dni(cliente)}?",
+            "detalle": (
+                "El cliente volverá a recibir las notificaciones de promociones y a poder "
+                "reservar productos."
+            ),
+            "url_aplicar": reverse("clientes:aplicar_reactivar_cliente", args=[pk]),
+            "datos": [],
+        },
+    )
+
+
+@login_required
+@require_POST
+def aplicar_reactivar_cliente(request, pk):
+    """
+    Botón "Aceptar": reactiva al cliente, anuncia la operación y le envía el
+    correo de la reactivación. Después recarga la pantalla, que muestra el
+    mensaje arriba de la lista.
+
+    Si mientras tanto otro usuario ya lo reactivó, el modelo lo rechaza y la
+    ventana lo informa.
+    """
+    cliente, no_se_puede = cliente_a_reactivar(request, pk)
+    if no_se_puede:
+        return no_se_puede
+
+    nombre = f"{cliente.nombre_cliente} {cliente.apellido_cliente}"
+    try:
+        ejecutar_operacion(request.user, "Reactivación de cliente", nombre, cliente.reactivar)
+    except ValidationError as error:
+        return aviso(request, error.messages[0])
+    except Exception:
+        messages.error(request, "No se pudo reactivar el cliente.")
+    else:
+        messages.success(request, f'Cliente "{nombre}" reactivado con éxito.')
+        enviar_correo(
+            request,
+            cliente,
+            "Reactivación de tu registro en Gama",
+            f"Hola {cliente.nombre_cliente}:\n"
+            "Te informamos que volviste a estar registrado como cliente de Gama, así que vas "
+            "a recibir de nuevo los avisos de nuevas promociones.\n\n-Gama",
+            "No se pudo enviar el correo al cliente: debe ser notificado por otro medio.",
+        )
+    return recargar()
+
+
 # ---------------------------------------------------------------------------- reserva del cliente
 #
 # La página que abre el enlace del correo de la promoción. No pide sesión: al

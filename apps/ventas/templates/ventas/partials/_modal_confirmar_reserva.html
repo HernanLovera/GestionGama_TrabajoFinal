@@ -45,49 +45,51 @@
 
         {% if orden %}
         {# ---- El cobro con Mercado Pago ---- #}
-        <p class="modal-detalle">Método de pago: Mercado Pago</p>
+        <div class="reserva-confirmar">
+            <p class="modal-detalle">Método de pago: Mercado Pago</p>
 
-        {# La consulta del estado: cada 3 segundos, con la clave de la orden, sin la pantalla de carga. #}
-        <div class="cobro-qr" data-sin-carga
-             hx-post="{% url 'ventas:estado_cobro_reserva' reserva.pk %}"
-             hx-trigger="every 3s"
-             hx-vals='{"orden": "{{ orden.clave_cobro }}"}'
-             hx-target="#modal-contenedor" hx-swap="innerHTML">
-            <div class="qr-simulado">
-                <span class="qr-simulado-titulo">QR simulado</span>
-                <span class="qr-simulado-total">$ {{ orden.precio_total|floatformat:"2g" }}</span>
+            {# La consulta del estado: cada 3 segundos, con la clave de la orden, sin la pantalla de carga. #}
+            <div class="cobro-qr" data-sin-carga
+                 hx-post="{% url 'ventas:estado_cobro_reserva' reserva.pk %}"
+                 hx-trigger="every 3s"
+                 hx-vals='{"orden": "{{ orden.clave_cobro }}"}'
+                 hx-target="#modal-contenedor" hx-swap="innerHTML">
+                <div class="qr-simulado">
+                    <span class="qr-simulado-titulo">QR simulado</span>
+                    <span class="qr-simulado-total">$ {{ orden.precio_total|floatformat:"2g" }}</span>
+                </div>
+                <p class="cobro-vence">Vence a las {{ orden.fecha_hora_vencimiento|time:"H:i" }}</p>
+                <p class="cobro-esperando">Esperando el pago…</p>
             </div>
-            <p class="cobro-vence">Vence a las {{ orden.fecha_hora_vencimiento|time:"H:i" }}</p>
-            <p class="cobro-esperando">Esperando el pago…</p>
-        </div>
 
-        <div class="modal-acciones">
-            {% if simulada %}
-            <button type="button" class="btn btn-primario"
-                    hx-post="{% url 'ventas:simular_pago_reserva' reserva.pk %}"
-                    hx-vals='{"orden": "{{ orden.clave_cobro }}", "resultado": "aprobado"}'
-                    hx-target="#modal-contenedor" hx-swap="innerHTML"
-                    hx-disabled-elt="this"
-                    data-sin-carga>
-                Simular pago aprobado
-            </button>
-            <button type="button" class="btn btn-secundario"
-                    hx-post="{% url 'ventas:simular_pago_reserva' reserva.pk %}"
-                    hx-vals='{"orden": "{{ orden.clave_cobro }}", "resultado": "rechazado"}'
-                    hx-target="#modal-contenedor" hx-swap="innerHTML"
-                    hx-disabled-elt="this"
-                    data-sin-carga>
-                Simular pago rechazado
-            </button>
-            {% endif %}
-            <button type="button" class="btn btn-secundario"
-                    hx-post="{% url 'ventas:cancelar_cobro_reserva' reserva.pk %}"
-                    hx-vals='{"orden": "{{ orden.clave_cobro }}"}'
-                    hx-target="#modal-contenedor" hx-swap="innerHTML"
-                    hx-disabled-elt="this"
-                    data-sin-carga>
-                Cancelar el cobro
-            </button>
+            <div class="modal-acciones">
+                {% if simulada %}
+                <button type="button" class="btn btn-primario"
+                        hx-post="{% url 'ventas:simular_pago_reserva' reserva.pk %}"
+                        hx-vals='{"orden": "{{ orden.clave_cobro }}", "resultado": "aprobado"}'
+                        hx-target="#modal-contenedor" hx-swap="innerHTML"
+                        hx-disabled-elt="this"
+                        data-sin-carga>
+                    Simular pago aprobado
+                </button>
+                <button type="button" class="btn btn-secundario"
+                        hx-post="{% url 'ventas:simular_pago_reserva' reserva.pk %}"
+                        hx-vals='{"orden": "{{ orden.clave_cobro }}", "resultado": "rechazado"}'
+                        hx-target="#modal-contenedor" hx-swap="innerHTML"
+                        hx-disabled-elt="this"
+                        data-sin-carga>
+                    Simular pago rechazado
+                </button>
+                {% endif %}
+                <button type="button" class="btn btn-secundario"
+                        hx-post="{% url 'ventas:cancelar_cobro_reserva' reserva.pk %}"
+                        hx-vals='{"orden": "{{ orden.clave_cobro }}"}'
+                        hx-target="#modal-contenedor" hx-swap="innerHTML"
+                        hx-disabled-elt="this"
+                        data-sin-carga>
+                    Cancelar el cobro
+                </button>
+            </div>
         </div>
 
         {% else %}
@@ -135,7 +137,7 @@
             <div class="modal-error" role="alert"><p>{{ aviso }}</p></div>
             {% endif %}
 
-            <div class="modal-campo">
+            <div class="venta-campo-bloque">
                 <label for="metodo-de-pago-reserva">Método de pago</label>
                 <select name="metodo_de_pago" id="metodo-de-pago-reserva">
                     <option value="Efectivo" selected>Efectivo</option>

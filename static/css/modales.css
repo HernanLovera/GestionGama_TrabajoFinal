@@ -2275,6 +2275,36 @@
     cursor: not-allowed;
 }
 
+/* Aviso de unidades por cargar, a la izquierda del botón de los lotes ("Ver
+   (N)" en descuentos, "Ver lotes" en inventario). Va fuera del ancho del botón para que "Ver (N)" quede centrado y
+   alineado en todas las filas, tengan aviso o no. */
+.celda-lotes {
+    position: relative;
+    display: inline-block;
+}
+
+.aviso-lotes {
+    position: absolute;
+    right: 100%;
+    top: 50%;
+    transform: translateY(-50%);
+    display: flex;
+    margin-right: 6px;
+    color: var(--accion-eliminar);
+    cursor: help;
+}
+
+.aviso-lotes svg {
+    width: 16px;
+    height: 16px;
+}
+
+/* En la parte desplegable de un producto de inventario, el botón de los lotes
+   va a la derecha del todo. */
+.detalle-cuerpo .celda-lotes {
+    margin-left: auto;
+}
+
 /* El calendario de la fecha del lote necesita más ancho que los demás campos
    de la ventana para mostrar la fecha completa y su ícono. */
 .lote-nuevo input[type="date"] {
@@ -2317,4 +2347,258 @@
     font-size: 0.7rem;
     color: var(--texto-secundario);
     padding: 0 8px;
+}
+
+/* ---------------------------------------------------------------------------
+   MI CUENTA
+
+   La ventana de la cuenta propia (se abre desde el menú, en cualquier
+   pantalla: por eso sus reglas están acá). A la izquierda, las pestañas; a la derecha,
+   el panel de la pestaña abierta. En el de "Mi cuenta", la cabecera (el
+   círculo con el ícono, el nombre y el botón de Google, con la línea dorada
+   debajo), los datos en dos columnas, cada uno en un recuadro con el borde
+   izquierdo dorado, y los roles, uno por fila.
+   --------------------------------------------------------------------------- */
+.mi-cuenta-cuerpo {
+    display: grid;
+    grid-template-columns: 170px 1fr;
+    gap: 24px;
+}
+
+.mi-cuenta-pestanas {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding-right: 18px;
+    border-right: 1px solid var(--input-border);
+}
+
+.mi-cuenta-pestana {
+    padding: 10px 14px;
+    background: transparent;
+    border: 1px solid var(--input-border);
+    color: var(--texto-secundario);
+    font-family: inherit;
+    font-size: 0.7rem;
+    letter-spacing: 1.5px;
+    text-transform: uppercase;
+    text-align: left;
+    cursor: pointer;
+    transition: all 0.2s ease;
+}
+
+.mi-cuenta-pestana:hover,
+.mi-cuenta-pestana.activa {
+    border-color: var(--acento);
+    color: var(--acento);
+}
+
+.mi-cuenta-panel {
+    min-width: 0;
+}
+
+.mi-cuenta-cabecera {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    padding-bottom: 18px;
+    margin-bottom: 20px;
+    border-bottom: 2px solid transparent;
+    border-image: linear-gradient(90deg, var(--acento), transparent) 1;
+}
+
+.mi-cuenta-avatar {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 56px;
+    height: 56px;
+    flex-shrink: 0;
+    border: 2px solid var(--acento);
+    border-radius: 50%;
+    color: var(--acento);
+}
+
+.mi-cuenta-avatar svg {
+    width: 26px;
+    height: 26px;
+}
+
+.mi-cuenta-nombre {
+    margin: 0;
+    color: var(--input-texto);
+    font-size: 1.1rem;
+    font-weight: 500;
+}
+
+.mi-cuenta-google {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-left: auto;
+    padding: 10px 16px;
+    background: var(--input-bg);
+    border: 1px solid var(--input-border);
+    color: var(--texto-secundario);
+    font-family: inherit;
+    font-size: 0.65rem;
+    letter-spacing: 1.5px;
+    text-transform: uppercase;
+    cursor: pointer;
+    transition: all 0.2s ease;
+}
+
+.mi-cuenta-google:hover {
+    border-color: var(--acento);
+    color: var(--acento);
+}
+
+/* Es un enlace: sin el subrayado. */
+a.mi-cuenta-google {
+    text-decoration: none;
+}
+
+/* La cuenta ya vinculada: el mismo recuadro, en dorado, sin acción. */
+.mi-cuenta-google.vinculada {
+    border-color: var(--acento);
+    color: var(--acento);
+    cursor: default;
+}
+
+.mi-cuenta-google svg {
+    width: 16px;
+    height: 16px;
+    fill: currentColor;
+    flex-shrink: 0;
+}
+
+.mi-cuenta-datos {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 16px 20px;
+    margin-bottom: 16px;
+}
+
+.mi-cuenta-dato {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin-bottom: 16px;
+}
+
+.mi-cuenta-datos .mi-cuenta-dato {
+    margin-bottom: 0;
+}
+
+.mi-cuenta-dato > span {
+    color: var(--texto-secundario);
+    font-size: 0.65rem;
+    letter-spacing: 1.5px;
+    text-transform: uppercase;
+}
+
+.mi-cuenta-valor {
+    margin: 0;
+    padding: 10px 14px;
+    background: var(--input-bg);
+    border: 1px solid var(--input-border);
+    border-left: 2px solid var(--acento);
+    color: var(--input-texto);
+    font-size: 0.9rem;
+    overflow-wrap: anywhere;
+}
+
+.mi-cuenta-roles {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    border: 1px solid var(--input-border);
+}
+
+.mi-cuenta-roles li {
+    padding: 10px 14px;
+    color: var(--input-texto);
+    font-size: 0.9rem;
+}
+
+.mi-cuenta-roles li + li {
+    border-top: 1px solid var(--input-border);
+}
+
+@media (max-width: 700px) {
+    .mi-cuenta-cuerpo {
+        grid-template-columns: 1fr;
+    }
+
+    .mi-cuenta-pestanas {
+        flex-direction: row;
+        padding-right: 0;
+        padding-bottom: 12px;
+        border-right: none;
+        border-bottom: 1px solid var(--input-border);
+    }
+
+    .mi-cuenta-cabecera {
+        flex-wrap: wrap;
+    }
+
+    .mi-cuenta-google {
+        margin-left: 0;
+    }
+
+    .mi-cuenta-datos {
+        grid-template-columns: 1fr;
+    }
+}
+
+/* ---------------------------------------------------------------------------
+   CAMPOS AUTOCOMPLETADOS
+
+   Cuando el navegador completa un campo con una sugerencia guardada (un correo,
+   una contraseña), le pone su propio fondo y su color de texto, que no
+   acompañan el tema. La transición, que tarda días en empezar, deja el fondo
+   que el campo ya tenía, y el texto toma el color de los campos del tema.
+   Vale para todos los campos del sistema.
+   --------------------------------------------------------------------------- */
+input:-webkit-autofill,
+input:-webkit-autofill:hover,
+input:-webkit-autofill:focus {
+    -webkit-text-fill-color: var(--input-texto);
+    caret-color: var(--input-texto);
+    transition: background-color 600000s 0s, color 600000s 0s;
+}
+
+/* ---------------------------------------------------------------------------
+   BOTÓN REACTIVAR
+
+   Va en la fila de un cliente o de un usuario inactivo, donde están los
+   botones de acción. Dorado y con el ícono de un rayo, para que se distinga
+   de las acciones sobre los activos.
+   --------------------------------------------------------------------------- */
+.btn-reactivar {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 4px 10px;
+    background: rgba(var(--acento-rgb), 0.12);
+    border: 1px solid var(--acento);
+    color: var(--acento);
+    font-family: inherit;
+    font-size: 0.6rem;
+    letter-spacing: 0.8px;
+    text-transform: uppercase;
+    cursor: pointer;
+    transition: all 0.2s ease;
+    white-space: nowrap;
+}
+
+.btn-reactivar svg {
+    width: 13px;
+    height: 13px;
+    flex-shrink: 0;
+}
+
+.btn-reactivar:hover {
+    background: var(--acento);
+    color: var(--btn-texto);
 }

@@ -139,6 +139,40 @@
 }
 
 /* ---------------------------------------------------------------------------
+   BOTÓN DE LISTA DE PRODUCTOS
+
+   Va en su propia columna y no entre las acciones porque no modifica nada:
+   solo muestra información. Lleva texto además del icono para que esa
+   diferencia quede clara sin necesidad de pasar el mouse.
+   --------------------------------------------------------------------------- */
+.btn-lista-productos {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 5px 11px;
+    background: var(--input-bg);
+    border: 1px solid var(--input-border);
+    color: var(--texto-secundario);
+    font-family: inherit;
+    font-size: 0.6rem;
+    letter-spacing: 0.8px;
+    text-transform: uppercase;
+    cursor: pointer;
+    transition: all 0.2s ease;
+}
+
+.btn-lista-productos:hover {
+    border-color: var(--acento);
+    color: var(--acento);
+}
+
+.btn-lista-productos svg {
+    width: 13px;
+    height: 13px;
+    flex-shrink: 0;
+}
+
+/* ---------------------------------------------------------------------------
    PANEL
 
    Contenedor de sección. Reutiliza la tarjeta del login: mismo fondo, mismo

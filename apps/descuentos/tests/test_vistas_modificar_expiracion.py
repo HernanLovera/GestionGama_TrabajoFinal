@@ -260,7 +260,7 @@ class TestModificarExpiracion:
     ):
         """[CP-502]"""
         producto = desc_expiracion.producto_id
-        desc_expiracion.asociar_lotes([(Decimal("30"), en(60))])
+        desc_expiracion.producto.cargar_lotes([(Decimal("30"), en(60))])
         enviados = datos(producto=paquete.pk)  # el producto no se modifica: se ignora
 
         respuesta = enviar(cliente, URL_CONFIRMAR, desc_expiracion.pk, enviados)
@@ -278,7 +278,8 @@ class TestModificarExpiracion:
         # días, fuera de la anticipación).
         assert desc_expiracion.producto_id == producto
         lotes = [
-            (lote.cant_unidades, lote.fecha_expiracion) for lote in desc_expiracion.lotes.all()
+            (lote.cant_unidades, lote.fecha_expiracion)
+            for lote in desc_expiracion.producto.lotes.all()
         ]
         assert lotes == [(Decimal("30"), en(60))]
         assert desc_expiracion.estado_desc == Descuento.EstadoDescuento.INACTIVO
@@ -314,7 +315,7 @@ class TestModificarExpiracion:
         """[CP-503]"""
         # Con 10 días de anticipación, un lote que vence en 15 días no aplica el
         # descuento y uno que vence en 5, sí.
-        desc_expiracion.asociar_lotes([(Decimal("30"), en(vence))])
+        desc_expiracion.producto.cargar_lotes([(Decimal("30"), en(vence))])
 
         enviar(cliente, URL_CONFIRMAR, desc_expiracion.pk, datos(dias_anticipacion=dias))
 
@@ -462,5 +463,25 @@ class TestDatosControladosModificarExpiracion:
             "porcentaje_desc": ["30"],
             "dias_anticipacion": ["12"],
         }
+        assert sin_cambios(desc_expiracion)
+        assert anuncios == []
+
+
+# ############################################################################
+# LOS DÍAS DE ANTICIPACIÓN FUERA DE RANGO — D-702
+# ############################################################################
+
+
+@pytest.mark.django_db
+class TestDiasFueraDeRangoModificacion:
+    def test_los_dias_fuera_de_rango(self, cliente, desc_expiracion, anuncios):
+        """[CP-1310] Paso 2."""
+        for valor in ("4381", "9" * 31):
+            respuesta = enviar(
+                cliente, URL_GUARDAR, desc_expiracion.pk, datos(dias_anticipacion=valor)
+            )
+            assert errores(respuesta)["dias_anticipacion"] == [
+                "Los días de anticipación no pueden superar 4.380."
+            ], valor
         assert sin_cambios(desc_expiracion)
         assert anuncios == []

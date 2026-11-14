@@ -1,8 +1,10 @@
 {% comment %}
-  LOTES DE UN DESCUENTO POR EXPIRACION - Gestion Gama
+  LOTES DE UN PRODUCTO EXPIRABLE - Gestion Gama
   ----------------------------------------------------------------------------
-  El producto del descuento, su precio antes y despues del porcentaje, sus
-  unidades totales y los lotes, desde el que vence primero.
+  El producto, su precio de venta, el precio con su descuento por expiracion
+  (solo si tiene uno vigente), sus unidades totales y los lotes, desde el que
+  vence primero. Se abre desde inventario ("Ver lotes") y desde descuentos
+  ("Ver (N)").
 
   Es de SOLO LECTURA: para cambiar los lotes esta "Modificar lotes", que
   aparece solo con el permiso de cargar lotes.
@@ -15,7 +17,7 @@
         <div class="modal-contenido">
 
             <div class="modal-encabezado">
-                <h2 class="modal-titulo" id="titulo-ver-lotes">Lotes de {{ descuento.nombre_desc }}</h2>
+                <h2 class="modal-titulo" id="titulo-ver-lotes">Lotes de {{ producto.nombre }}</h2>
                 <button type="button" class="modal-cerrar" onclick="cerrarModal()" aria-label="Cerrar">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
                          stroke-width="2" aria-hidden="true">
@@ -27,8 +29,10 @@
 
             <div class="modal-nota">
                 <strong>{{ producto.nombre }}</strong> ({{ producto.cod_producto }})<br>
-                P. venta: $ {{ producto.precio_venta|floatformat:"2g" }} ·
-                P. con descuento: $ {{ precio_rebajado|floatformat:"2g" }}<br>
+                P. venta: $ {{ producto.precio_venta|floatformat:"2g" }}
+                {% if precio_rebajado is not None %}
+                · P. con descuento: $ {{ precio_rebajado|floatformat:"2g" }}
+                {% endif %}<br>
                 Unidades totales: {{ producto.cant_stock|floatformat:"-2" }}
             </div>
 
@@ -50,13 +54,13 @@
                 </tbody>
             </table>
             {% else %}
-            <p class="modal-nota">El descuento no tiene lotes cargados.</p>
+            <p class="modal-nota">El producto no tiene lotes cargados.</p>
             {% endif %}
 
             <div class="modal-acciones">
                 {% if puede_modificar %}
                 <button type="button" class="btn btn-primario"
-                        hx-get="{% url 'descuentos:modificar_lotes' descuento.pk %}"
+                        hx-get="{% url 'inventario:modificar_lotes' producto.pk %}"
                         hx-target="#modal-contenedor"
                         hx-swap="innerHTML"
                         data-sin-carga>Modificar lotes</button>

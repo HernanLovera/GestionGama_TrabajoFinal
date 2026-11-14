@@ -8,11 +8,10 @@ pruebas de Django, como lo haría el navegador, y verifica lo que recibe el usua
 
 Fuentes: CU-90, CU-119, el contrato CO-102 y su DSD, RNF-05, RNF-10, RF-20, RF-21,
 los puntos de contacto DEP-07a y DEP-07b y las decisiones del autor D-149,
-D-153 a D-155, D-216, D-217, D-219 a D-226 y D-250 a D-253.
+D-153 a D-155, D-216, D-217, D-219 a D-226, D-250 a D-253 y D-743.
 
-Creado el descuento de un producto con stock, se abre la carga automática de sus
-lotes (D-252). Para seguir el pedido hasta el final, las pruebas cargan los lotes
-en esa ventana, como lo haría el usuario.
+Los lotes del producto se cargan en el alta del producto, antes de esta ventana:
+creado el descuento, ya no se pide su carga (D-743).
 
 La ventana la abre la pantalla del alta de inventario, después de registrar un
 producto expirable (D-216), con la dirección que le da descuentos. Del código
@@ -28,7 +27,6 @@ Los mensajes se reconocen por una frase clave, no por su texto completo (D-83):
   "no existe"             el producto no existe o está dado de baja
   "no es expirable"       el producto no es expirable
   "ya tiene un descuento" el producto ya tiene un descuento por expiración
-  "cargados con éxito"    se cargaron los lotes del producto (CU-91 paso 6)
 El nombre del descuento o del producto aparece entre comillas en esos mensajes (en
 el HTML, &quot;).
 
@@ -39,13 +37,11 @@ Puntos de contacto simulados (D-43: solo en las fronteras):
   - base de datos: para simular una falla inesperada, el guardado lanza DatabaseError.
 """
 
-from datetime import timedelta
 from unittest.mock import patch
 
 import pytest
 from django.db import DatabaseError
 from django.urls import reverse
-from django.utils import timezone
 
 from apps.comun.operaciones import operacion_realizada
 from apps.descuentos.models import DescPorExpiracion
@@ -57,9 +53,6 @@ URL_VENTANA = "descuentos:alta_automatica_expiracion"  # la ventana del producto
 URL_CONFIRMAR = "descuentos:aplicar_alta_automatica_expiracion"  # "Confirmar": registra
 URL_CANCELAR = "descuentos:cancelar_alta_automatica_expiracion"  # "Cancelar" y la cruz
 URL_INVENTARIO = "inventario:inventario"
-URL_CARGAR_LOTES = "descuentos:cargar_lotes"  # la carga automática de los lotes
-URL_AGREGAR_LOTE = "descuentos:agregar_lote"  # "+" de esa ventana
-URL_CONFIRMAR_LOTES = "descuentos:aplicar_lotes"  # "Confirmar" de esa ventana
 
 CAMPOS = {"nombre_desc", "porcentaje_desc", "dias_anticipacion"}
 
@@ -107,31 +100,6 @@ def lleva_a(respuesta, producto):
     )
 
 
-def lleva_a_los_lotes(respuesta, producto):
-    """La respuesta lleva a la carga automática de los lotes del descuento del producto."""
-    descuento = DescPorExpiracion.objects.get(producto=producto, baja=False)
-    return respuesta.status_code == 302 and respuesta.url == reverse(
-        URL_CARGAR_LOTES, args=[descuento.pk]
-    )
-
-
-def cargar_lotes(cliente, producto):
-    """
-    En la carga automática del producto, carga todas sus unidades en un lote que
-    vence en 30 días y confirma, como lo haría el usuario. Devuelve la respuesta
-    de "Confirmar".
-    """
-    descuento = DescPorExpiracion.objects.get(producto=producto, baja=False)
-    cliente.get(reverse(URL_CARGAR_LOTES, args=[descuento.pk]), HTTP_HX_REQUEST="true")
-    vence = (timezone.localdate() + timedelta(days=30)).isoformat()
-    cliente.post(
-        reverse(URL_AGREGAR_LOTE, args=[descuento.pk]),
-        {"cantidad": str(producto.cant_stock.normalize()), "fecha": vence},
-        HTTP_HX_REQUEST="true",
-    )
-    return cliente.post(reverse(URL_CONFIRMAR_LOTES, args=[descuento.pk]), HTTP_HX_REQUEST="true")
-
-
 def inventario(cliente):
     """La pantalla del inventario, donde aparecen los mensajes al recargarse."""
     return pagina(cliente.get(reverse(URL_INVENTARIO)))
@@ -157,12 +125,6 @@ def cliente(client, usuario):
 def sin_permiso_de_alta(usuario):
     """El empleado pierde el permiso de alta del descuento por expiración."""
     usuario.roles.set([rol_sin_permiso("descuentos.alta_descuento_expiracion")])
-
-
-@pytest.fixture
-def sin_permiso_de_lotes(usuario):
-    """El empleado pierde el permiso de cargar lotes."""
-    usuario.roles.set([rol_sin_permiso("descuentos.cargar_lotes")])
 
 
 @pytest.fixture
@@ -236,7 +198,7 @@ class TestAltaExpiracion:
         assert descuento.porcentaje_desc == 25
         assert descuento.dias_anticipacion == 10
         assert descuento.estado_desc == "Inactivo"  # sin lotes (D-155)
-        assert not descuento.lotes.exists()  # los lotes son otro paso (D-224)
+        assert not descuento.producto.lotes.exists()  # los lotes se cargan en el alta (D-743)
         assert anuncios == [
             {
                 "usuario": usuario,
@@ -246,8 +208,9 @@ class TestAltaExpiracion:
                 "error": None,
             }
         ]
-        # LAT004 tiene stock: sigue la carga de sus lotes (D-252).
-        assert lleva_a_los_lotes(respuesta, paquete_expirable)
+        # LAT004 tiene stock sin cargar, pero los lotes no se piden después del
+        # descuento (D-743): no tiene fraccionado, se recarga.
+        assert recarga(respuesta)
         contenido = inventario(cliente)
         mensaje = "descuento por expiración &quot;vencimiento latex&quot; creado con éxito"
         assert mensaje in contenido
@@ -294,7 +257,7 @@ class TestAltaExpiracion:
         respuesta = enviar(cliente, URL_CONFIRMAR, paquete_expirable, formulario(**cambios))
 
         assert DescPorExpiracion.objects.filter(producto=paquete_expirable).exists()
-        assert lleva_a_los_lotes(respuesta, paquete_expirable)  # tiene stock
+        assert recarga(respuesta)
 
     def test_cancelar_no_crea_el_descuento(self, cliente, paquete_expirable, anuncios):
         """[CP-430]"""
@@ -318,10 +281,6 @@ class TestAltaExpiracion:
         url = URL_CONFIRMAR if decision == "confirmar" else URL_CANCELAR
 
         respuesta_paquete = enviar(cliente, url, paquete, formulario(nombre_desc="Vto cemento"))
-        if decision == "confirmar":
-            # CEM001 tiene 12 bolsas: primero se cargan sus lotes (D-224, D-252).
-            assert lleva_a_los_lotes(respuesta_paquete, paquete)
-            respuesta_paquete = cargar_lotes(cliente, paquete)
         respuesta_fraccionado = enviar(
             cliente, url, fraccionado, formulario(nombre_desc="Vto cemento suelto")
         )
@@ -335,7 +294,7 @@ class TestAltaExpiracion:
             assert creados == {"CEM001", "CEM001F"}
             assert "&quot;vto cemento&quot; creado con éxito" in contenido
             assert "&quot;vto cemento suelto&quot; creado con éxito" in contenido
-            assert "cargados con éxito" in contenido
+            assert "cargados con éxito" not in contenido  # sin carga de lotes (D-743)
         else:
             assert creados == set()
             assert "de &quot;bolsa de cemento 25 kg&quot;" in contenido
@@ -354,9 +313,8 @@ class TestAltaExpiracion:
         )
 
         assert DescPorExpiracion.objects.filter(producto=paquete_expirable_por_peso).exists()
-        assert lleva_a_los_lotes(respuesta, paquete_expirable_por_peso)
-        # Cargados sus lotes, no hay ventana del fraccionado: ya tiene descuento.
-        assert recarga(cargar_lotes(cliente, paquete_expirable_por_peso))
+        # No hay ventana del fraccionado (ya tiene descuento) ni carga de lotes (D-743).
+        assert recarga(respuesta)
 
     @pytest.mark.parametrize(
         "caso, aviso",
@@ -429,41 +387,27 @@ class TestAltaExpiracion:
             in inventario(cliente)
         )
 
-    def test_con_stock_se_abre_la_carga_de_lotes(self, cliente, paquete_expirable):
-        """[CP-435]"""
-        respuesta = enviar(cliente, URL_CONFIRMAR, paquete_expirable, formulario())
-
-        # LAT004 tiene 30 unidades en stock: creado su descuento, la respuesta lleva a
-        # la carga automática de sus lotes, con las 30 unidades por cargar.
-        assert lleva_a_los_lotes(respuesta, paquete_expirable)
-        descuento = DescPorExpiracion.objects.get(producto=paquete_expirable)
-        ventana_lotes = cliente.get(respuesta.url, HTTP_HX_REQUEST="true")
-        assert "cargue las 30 unidades restantes para continuar" in pagina(ventana_lotes)
-
-        # Cargados los lotes, no tiene fraccionado: recarga el inventario.
-        assert recarga(cargar_lotes(cliente, paquete_expirable))
-        assert descuento.lotes.count() == 1
-        contenido = inventario(cliente)
-        assert "&quot;vencimiento latex&quot; creado con éxito" in contenido
-        assert "cargados con éxito" in contenido
-
-    @pytest.mark.parametrize("fraccionable", [False, True], ids=["empaquetado", "fraccionable"])
-    def test_sin_el_permiso_de_cargar_lotes_sigue_como_antes(
-        self,
-        cliente,
-        paquete_expirable,
-        paquete_expirable_por_peso,
-        sin_permiso_de_lotes,
-        fraccionable,
+    @pytest.mark.parametrize("con_permiso", [True, False], ids=["con_permiso", "sin_permiso"])
+    def test_creado_el_descuento_no_se_piden_los_lotes(
+        self, cliente, usuario, paquete_expirable, paquete_expirable_por_peso, con_permiso
     ):
-        """[CP-481]"""
-        producto = paquete_expirable_por_peso if fraccionable else paquete_expirable
+        """[CP-435]"""
+        if not con_permiso:
+            # Antes CP-481: sin el permiso de cargar lotes, lo mismo.
+            usuario.roles.set([rol_sin_permiso("inventario.cargar_lotes")])
 
-        respuesta = enviar(cliente, URL_CONFIRMAR, producto, formulario())
+        latex = enviar(cliente, URL_CONFIRMAR, paquete_expirable, formulario())
+        cemento = enviar(
+            cliente,
+            URL_CONFIRMAR,
+            paquete_expirable_por_peso,
+            formulario(nombre_desc="Vto cemento"),
+        )
 
-        # Sin el permiso no se abre la carga: las unidades quedan por cargar (D-253).
-        assert DescPorExpiracion.objects.filter(producto=producto).exists()
-        if fraccionable:
-            assert lleva_a(respuesta, producto.producto_fraccionado)
-        else:
-            assert recarga(respuesta)
+        # Los dos tienen su descuento y siguen sin lotes: se cargan en el alta del
+        # producto, antes del descuento (D-743).
+        for producto in (paquete_expirable, paquete_expirable_por_peso):
+            assert DescPorExpiracion.objects.filter(producto=producto, baja=False).exists()
+            assert not producto.lotes.exists()
+        assert recarga(latex)
+        assert lleva_a(cemento, paquete_expirable_por_peso.producto_fraccionado)

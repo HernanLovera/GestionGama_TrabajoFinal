@@ -1,17 +1,15 @@
 from decimal import ROUND_HALF_UP, Decimal
 
-from django.core.exceptions import ValidationError
+from django.core.exceptions import NON_FIELD_ERRORS, ValidationError
 from django.core.validators import MaxValueValidator, MinValueValidator, RegexValidator
 from django.db import models, transaction
 from django.db.models import Q
 from django.db.models.functions import Lower
 from django.utils import timezone
 
-# Puntos de contacto con otros módulos. Se importan acá para que las
-# pruebas puedan reemplazarlos donde inventario los usa.
+# Puntos de contacto con otros módulos.
 from apps.descuentos.servicios import (
-    descontar_lotes_por_fraccionamiento,
-    descontar_unidades_de_lotes,
+    actualizar_descuento_expiracion,
     quitar_de_descuentos,
 )
 from apps.pedidos.servicios import producto_en_pedido_pendiente
@@ -92,6 +90,7 @@ class FormulaCalculo(models.Model):
         "ganancia (%)",
         default=103,
         validators=[MinValueValidator(1)],
+        error_messages={"max_value": "La ganancia no puede superar 2.147.483.647."},
         help_text="Porcentaje de ganancia que el negocio desea obtener (mayor a 0).",
     )
 
@@ -186,7 +185,7 @@ class FormulaCalculo(models.Model):
         precio de compra; omite los de precio 0 y los dados de baja. Al guardar
         cada paquete se actualiza también su fraccionado. Si con la fórmula
         vigente algún precio superara el máximo, se informa con un error general
-        que nombra el producto.
+        que nombra el producto que sufrió el error.
 
         Los paquetes quedan bloqueados hasta el final y se leen de la base, en el
         orden de su clave, como en la venta: una venta en curso termina primero y
@@ -212,10 +211,6 @@ class FormulaCalculo(models.Model):
 class Categoria(models.Model):
     """
     Categoría a la que pertenece un producto.
-
-    Es una tabla propia y no un texto libre en cada producto: con texto libre,
-    "Pinturas", "pinturas" y "Pintura" se consideran categorías distintas, y el
-    filtro del inventario termina ofreciendo tres opciones para lo mismo.
 
     Puede tener una categoría padre, formando hasta tres niveles:
     raíz → subcategoría → sub-subcategoría.
@@ -583,11 +578,9 @@ class Producto(models.Model):
     """
     Producto del inventario, en su forma común a ambos tipos.
 
-    Es una tabla real y no una clase abstracta: eso es lo que permite que las
-    ventas y los descuentos apunten a un producto sin importar de qué tipo sea,
-    con una sola clave foránea.
-
-    Cada producto concreto tiene una fila acá y otra en la tabla de su tipo.
+    Permite que las ventas y los descuentos
+    apunten a un producto sin importar de qué
+    tipo sea, con una sola clave foránea.
     """
 
     # Los valores guardados son los mismos textos que se muestran en pantalla.
@@ -668,6 +661,10 @@ class Producto(models.Model):
         decimal_places=2,
         default=Decimal("0"),
         validators=[MinValueValidator(Decimal("0"))],
+        error_messages={
+            "max_digits": "El stock no puede superar 99.999.999.",
+            "max_whole_digits": "El stock no puede superar 99.999.999.",
+        },
     )
 
     estado_stock = models.CharField(
@@ -700,9 +697,6 @@ class Producto(models.Model):
                 name="producto_stock_no_negativo",
                 violation_error_message="La cantidad en stock no puede ser negativa.",
             ),
-            # Las opciones también se controlan en la base: Django guarda estos
-            # atributos como texto común. Dentro de Meta no se ven las clases de
-            # opciones del modelo, por eso van escritas.
             models.CheckConstraint(
                 condition=Q(tipo_medicion__in=["Unidades", "Peso"]),
                 name="producto_tipo_medicion_valido",
@@ -735,9 +729,8 @@ class Producto(models.Model):
         """
         Devuelve la instancia de la subclase correspondiente.
 
-        Una consulta sobre Producto devuelve instancias del padre, que no tienen
-        los campos ni los métodos de su tipo. Esta propiedad recupera la
-        instancia completa cuando hace falta operar sobre ella.
+        Esta propiedad recupera la instancia completa
+        cuando hace falta operar sobre ella.
         """
         if self.es_fraccionado:
             return self.productofraccionado
@@ -819,6 +812,191 @@ class Producto(models.Model):
         else:
             raise ValueError("Ocurrio un error al guardar el producto")
 
+    # ------------------------------------------------------------------------
+    # Lotes: las unidades de un producto expirable, agrupadas por la fecha en
+    # que vencen. Son del producto, tenga o no descuento por expiración; el
+    # descuento solo los consulta. Cada operación que cambia los lotes le avisa
+    # a descuentos, para que el descuento del producto recalcule su estado.
+    # ------------------------------------------------------------------------
+
+    def unidades_por_cargar(self):
+        """Las unidades del stock que todavía no están cargadas en lotes."""
+        cargadas = sum((lote.cant_unidades for lote in self.lotes.all()), Decimal("0"))
+        return self.cant_stock - cargadas
+
+    def cargar_lotes(self, lotes, fecha=None):
+        """
+        Confirma la carga de lotes: recibe la lista completa que quedó en la
+        pantalla, como pares (cantidad, fecha de vencimiento), y deja al producto
+        con esos lotes. Solo aplica en un producto expirable. Cada lote
+        debe ser válido (también los que no cambian), no puede haber dos con la
+        misma fecha y entre todos deben sumar exactamente el stock; si no, quedan
+        los lotes anteriores, sin ningún cambio.
+
+        Los lotes se comparan por su fecha, que identifica al lote dentro del
+        producto: un lote guardado con la misma fecha y la misma cantidad no se
+        toca; con otra cantidad, se actualiza; una fecha guardada que ya no está
+        en la lista se elimina, y una fecha nueva crea un lote. Así, un lote que
+        no cambia sigue siendo el mismo. Devuelve los lotes como quedaron.
+
+        El producto queda bloqueado hasta el final y su stock se lee de la base:
+        si se está registrando una venta del producto, la carga la espera y se
+        compara con el stock que dejó; si se está cargando, la venta espera y
+        descuenta de los lotes nuevos.
+        """
+        fecha = fecha or timezone.localdate()
+        # Las unidades apartadas por órdenes de Mercado Pago vencidas vuelven antes.
+        vencer_cobros_pendientes()
+        with transaction.atomic():
+            producto = Producto.objects.select_for_update().get(pk=self.pk).obtener_inst_hija
+            if not producto.es_expirable:
+                raise ValidationError({NON_FIELD_ERRORS: "El producto no es expirable."})
+            if producto.baja:
+                raise ValidationError({NON_FIELD_ERRORS: "El producto está dado de baja."})
+
+            guardados = {lote.fecha_expiracion: lote for lote in producto.lotes.all()}
+            antes = {vence: lote.cant_unidades for vence, lote in guardados.items()}
+            nuevos = []
+            for cant_unidades, fecha_expiracion in lotes:
+                lote = Lote(
+                    producto=producto,
+                    cant_unidades=cant_unidades,
+                    fecha_expiracion=fecha_expiracion,
+                )
+                lote.validar(producto, fecha)
+                nuevos.append(lote)
+
+            fechas = [lote.fecha_expiracion for lote in nuevos]
+            if len(set(fechas)) != len(fechas):
+                raise ValidationError(
+                    {NON_FIELD_ERRORS: "Hay dos lotes con la misma fecha de vencimiento."}
+                )
+
+            total = sum((lote.cant_unidades for lote in nuevos), Decimal("0"))
+            if total != producto.cant_stock:
+                diferencia = "faltan" if total < producto.cant_stock else "sobran"
+                raise ValidationError(
+                    {
+                        NON_FIELD_ERRORS: (
+                            f"Los lotes deben sumar las {producto.cant_stock_texto} unidades del "
+                            f"producto ({diferencia} unidades por cargar)."
+                        )
+                    }
+                )
+
+            for lote in nuevos:
+                guardado = guardados.pop(lote.fecha_expiracion, None)
+                if guardado is None:
+                    lote.save()
+                elif guardado.cant_unidades != lote.cant_unidades:
+                    guardado.cant_unidades = lote.cant_unidades
+                    guardado.save()
+            # Las fechas que quedaron son las que ya no están en la lista.
+            for lote in guardados.values():
+                lote.delete()
+            actualizar_descuento_expiracion(producto, antes, fecha)
+            # Un lote reservado puede haber dejado de existir.
+            cancelar_reservas_obsoletas(fecha)
+        return list(producto.lotes.all())
+
+    def descontar_lotes(self, cantidad, fecha=None):
+        """
+        Descuenta unidades de los lotes, desde el que vence primero; si un lote
+        no alcanza, sigue con el siguiente, y el que queda sin unidades se
+        elimina. Si se pide más de lo cargado (hay unidades sin cargar), descuenta
+        todos los lotes y sigue, sin error: el stock ya cambió. Devuelve los
+        lotes descontados, como pares (fecha de vencimiento, cantidad).
+
+        Los lotes de un producto dado de baja quedan congelados, no se descuenta
+        nada.
+        """
+        if self.baja:
+            return []
+        pendiente = Decimal(cantidad)
+        descontados = []
+        with transaction.atomic():
+            for lote in self.lotes.select_for_update().order_by("fecha_expiracion", "pk"):
+                if pendiente <= 0:
+                    break
+                tomado = min(lote.cant_unidades, pendiente)
+                descontados.append((lote.fecha_expiracion, tomado))
+                if tomado == lote.cant_unidades:
+                    lote.delete()
+                else:
+                    lote.cant_unidades -= tomado
+                    lote.save()
+                pendiente -= tomado
+            if descontados:
+                actualizar_descuento_expiracion(self, None, fecha or timezone.localdate())
+        return descontados
+
+    def descontar_del_lote(self, fecha_expiracion, cantidad):
+        """
+        Descuenta unidades de un lote en particular, el de esa fecha de
+        vencimiento (por ejemplo, el de un item de una reserva que se confirma).
+        Si el lote queda sin unidades, se elimina. En un producto dado de baja no
+        hace nada.
+        """
+        if self.baja:
+            return
+        with transaction.atomic():
+            lote = self.lotes.select_for_update().get(fecha_expiracion=fecha_expiracion)
+            if Decimal(cantidad) >= lote.cant_unidades:
+                lote.delete()
+            else:
+                lote.cant_unidades -= Decimal(cantidad)
+                lote.save()
+            actualizar_descuento_expiracion(self, None, timezone.localdate())
+
+    def devolver_a_lotes(self, lotes):
+        """
+        Devuelve a los lotes las unidades que se les descontaron, cuando vuelven
+        al stock (por ejemplo, una orden de Mercado Pago que no se aprobó). Recibe
+        pares (fecha de vencimiento, cantidad): suma la cantidad al lote de esa
+        fecha o, si ya no existe, lo vuelve a crear, aunque la fecha haya pasado
+        (lo elimina después la venta siguiente o la tarea diaria). No cambia el
+        stock. En un producto no expirable o dado de baja no hace nada.
+        """
+        if self.baja or not self.es_expirable or not lotes:
+            return
+        with transaction.atomic():
+            for vence, cantidad in lotes:
+                lote = self.lotes.filter(fecha_expiracion=vence).first()
+                if lote is None:
+                    Lote.objects.create(
+                        producto=self, cant_unidades=cantidad, fecha_expiracion=vence
+                    )
+                else:
+                    lote.cant_unidades += cantidad
+                    lote.save()
+            # Sin los lotes de antes: devolver unidades no vuelve a mandar la promoción.
+            actualizar_descuento_expiracion(self, None, timezone.localdate())
+
+    def quitar_lotes_vencidos(self, fecha=None):
+        """
+        Elimina los lotes vencidos y descuenta sus unidades del stock, sin
+        volver a descontarlas de los lotes. Un lote vence al terminar el día de
+        su fecha, así que se elimina recién al día siguiente.
+
+        Los lotes de un producto dado de baja quedan congelados: no se eliminan
+        ni descuentan stock.
+        """
+        if self.baja:
+            return
+        fecha = fecha or timezone.localdate()
+        vencidos = self.lotes.filter(fecha_expiracion__lt=fecha)
+        unidades = sum((lote.cant_unidades for lote in vencidos), Decimal("0"))
+        if not unidades:
+            return
+        with transaction.atomic():
+            vencidos.delete()
+            producto = self.obtener_inst_hija
+            producto.cant_stock -= unidades
+            producto.save(ajustar_lotes=False)
+            actualizar_descuento_expiracion(producto, None, fecha)
+            # Un lote reservado puede haber dejado de existir.
+            cancelar_reservas_obsoletas(fecha)
+
 
 class ProductoEmpaquetado(Producto):
     """
@@ -836,6 +1014,10 @@ class ProductoEmpaquetado(Producto):
         default=CERO,
         blank=True,
         validators=[MinValueValidator(Decimal("0"))],
+        error_messages={
+            "max_digits": "El precio de compra no puede superar 99.999.999,99.",
+            "max_whole_digits": "El precio de compra no puede superar 99.999.999,99.",
+        },
         help_text="Opcional. Si no se carga, queda en 0 y el precio de venta también.",
     )
 
@@ -843,8 +1025,11 @@ class ProductoEmpaquetado(Producto):
         "Unidades o peso por paquete",
         max_digits=10,
         decimal_places=2,
-        default=Decimal("1"),
         validators=[MinValueValidator(Decimal("0.01"))],
+        error_messages={
+            "max_digits": "El contenido por paquete no puede superar 99.999.999,99.",
+            "max_whole_digits": "El contenido por paquete no puede superar 99.999.999,99.",
+        },
         help_text="Cuantas unidades o cuantos kilos contiene cada paquete cerrado.",
     )
 
@@ -857,6 +1042,7 @@ class ProductoEmpaquetado(Producto):
     umbral_minimo = models.PositiveIntegerField(
         "Umbral mínimo",
         default=30,
+        error_messages={"max_value": "El umbral mínimo no puede superar 2.147.483.647."},
         help_text=(
             "Cuando el stock baja de este valor, el producto pasa a estado "
             "'Stock bajo' y el sistema puede disparar la reposición automática."
@@ -867,6 +1053,7 @@ class ProductoEmpaquetado(Producto):
         "Cantidad de reposición",
         default=50,
         validators=[MinValueValidator(1)],
+        error_messages={"max_value": "La cantidad de reposición no puede superar 2.147.483.647."},
         help_text=(
             "Cantidad que se solicita al proveedor cuando el " "stock baja del umbral minimo ideal."
         ),
@@ -903,10 +1090,9 @@ class ProductoEmpaquetado(Producto):
         productos alineados sin que haya que acordarse de hacerlo.
 
         También revisa si corresponde iniciar la reposición automática y
-        ajustar los lotes del descuento por expiración, sea cual sea el proceso
-        que cambió el stock.
+        ajustar los lotes, sea cual sea el proceso que cambió el stock.
         `ajustar_lotes=False` excluye el ajuste de lotes: lo usa el fraccionamiento,
-        cuyos lotes resuelve descuentos aparte.
+        que descuenta los lotes aparte.
         """
         stock_anterior = (
             ProductoEmpaquetado.objects.filter(pk=self.pk)
@@ -937,13 +1123,13 @@ class ProductoEmpaquetado(Producto):
             super().save(*args, **kwargs)
             self.propagar_al_fraccionado()
             self.registrar_en_historial()
-            # Lotes del descuento por expiración: las unidades siempre cargadas en lotes.
+            # Lotes: las unidades de un expirable siempre cargadas en lotes.
             if ajustar_lotes and self.es_expirable and stock_anterior is not None:
                 # Si disminuyó, se descuenta de los lotes. Si aumentó, las unidades
                 # nuevas quedan por cargar: la carga la pide la pantalla que
                 # provocó el aumento.
                 if self.cant_stock < stock_anterior:
-                    descontar_unidades_de_lotes(self, stock_anterior - self.cant_stock)
+                    self.descontar_lotes(stock_anterior - self.cant_stock)
                     # Un lote reservado puede haber dejado de existir.
                     cancelar_reservas_obsoletas()
 
@@ -1117,10 +1303,10 @@ class ProductoEmpaquetado(Producto):
         Descuenta los paquetes que se fraccionan y devuelve las unidades
         obtenidas. Si la cantidad no es válida, no queda nada modificado.
 
-        Es parte del fraccionamiento: guarda sin ajustar los lotes, porque los
-        del fraccionamiento los resuelve descuentos aparte. No reutilizar para
-        otras disminuciones de stock (por ejemplo, ventas), que sí deben
-        descontar de los lotes.
+        Es parte del fraccionamiento: guarda sin ajustar los lotes, porque el
+        fraccionamiento los descuenta aparte. No reutilizar para otras
+        disminuciones de stock (por ejemplo, ventas), que sí deben descontar de
+        los lotes.
         """
         if not es_entero(cantidad) or cantidad < 1:
             raise ValidationError(
@@ -1135,7 +1321,7 @@ class ProductoEmpaquetado(Producto):
         self.cant_stock -= cantidad
         try:
             with transaction.atomic():
-                # Recalcula el estado. Los lotes del fraccionamiento se resuelven aparte.
+                # Recalcula el estado. Los lotes los descuenta el fraccionamiento.
                 self.save(ajustar_lotes=False)
         except ValidationError:
             self.refresh_from_db()
@@ -1145,8 +1331,9 @@ class ProductoEmpaquetado(Producto):
     def fraccionar(self, cantidad_a_fraccionar):
         """
         Fracciona paquetes: descuenta los paquetes, suma las unidades al
-        fraccionado y, si el producto es expirable, avisa a descuentos para
-        descontar sus lotes y obtener la propuesta de lotes del fraccionado.
+        fraccionado y, si el producto es expirable, descuenta los paquetes de sus
+        lotes y arma con ellos la propuesta de lotes del fraccionado (vacía si el
+        paquete no tenía lotes cargados; ninguna si no es expirable).
         Devuelve el empaquetado, el fraccionado y la propuesta. Si algo falla, no
         queda nada modificado y los objetos vuelven a coincidir con la base. Un
         producto dado de baja no se fracciona.
@@ -1181,8 +1368,11 @@ class ProductoEmpaquetado(Producto):
                 fraccionado.aumentar_stock(unidades)
                 propuesta_lotes = None
                 if self.es_expirable:
-                    propuesta_lotes = descontar_lotes_por_fraccionamiento(
-                        self, cantidad_a_fraccionar
+                    descontados = self.descontar_lotes(cantidad_a_fraccionar)
+                    # Un lote reservado del paquete puede haber dejado de existir.
+                    cancelar_reservas_obsoletas()
+                    propuesta_lotes = fraccionado.calcular_propuesta_lotes(
+                        descontados, self.cant_paquete
                     )
         except Exception:
             self.refresh_from_db()
@@ -1207,7 +1397,13 @@ class ProductoEmpaquetado(Producto):
                 {"cant_paquete": "Un paquete medido por unidades debe contener un número entero."}
             )
 
-        if self.precio_compra and self.calcular_precio_venta() > PRECIO_VENTA_MAXIMO:
+        # Con un precio de compra fuera del tope de la base (que ya informó su
+        # error), la cuenta no se hace: con un número muy largo se rompería.
+        if (
+            self.precio_compra
+            and abs(self.precio_compra) < Decimal("100000000")
+            and self.calcular_precio_venta() > PRECIO_VENTA_MAXIMO
+        ):
             raise ValidationError(
                 {
                     "precio_compra": (
@@ -1382,9 +1578,9 @@ class ProductoFraccionado(Producto):
         Sincroniza con el paquete, asigna su tipo de producto, calcula el
         precio y el estado de stock antes de guardar.
 
-        También ajusta los lotes del descuento por expiración.
-        `ajustar_lotes=False` lo excluye: lo usa el fraccionamiento, cuyos lotes
-        resuelve descuentos aparte.
+        También ajusta los lotes del producto.
+        `ajustar_lotes=False` lo excluye: lo usa el fraccionamiento, que maneja
+        los lotes aparte.
         """
         stock_anterior = (
             ProductoFraccionado.objects.filter(pk=self.pk)
@@ -1401,13 +1597,13 @@ class ProductoFraccionado(Producto):
         with transaction.atomic():  # si el ajuste de lotes o el historial fallan, se deshace
             super().save(*args, **kwargs)
             self.registrar_en_historial()
-            # Lotes del descuento por expiración: las unidades siempre cargadas en lotes.
+            # Lotes: las unidades de un expirable siempre cargadas en lotes.
             if ajustar_lotes and self.es_expirable and stock_anterior is not None:
                 # Si disminuyó, se descuenta de los lotes. Si aumentó, las unidades
                 # nuevas quedan por cargar: la carga la pide la pantalla que
                 # provocó el aumento.
                 if self.cant_stock < stock_anterior:
-                    descontar_unidades_de_lotes(self, stock_anterior - self.cant_stock)
+                    self.descontar_lotes(stock_anterior - self.cant_stock)
                     # Un lote reservado puede haber dejado de existir.
                     cancelar_reservas_obsoletas()
 
@@ -1464,21 +1660,36 @@ class ProductoFraccionado(Producto):
         Si la cantidad no es válida, no queda nada modificado y el objeto vuelve
         a coincidir con la base.
 
-        Es parte del fraccionamiento: guarda sin ajustar los lotes, porque los
-        del fraccionamiento los resuelve descuentos aparte. No reutilizar para
-        otros aumentos de stock, que sí deben pedir la carga de lotes.
+        Es parte del fraccionamiento: guarda sin ajustar los lotes, porque las
+        unidades nuevas se cargan con la propuesta del fraccionamiento. No
+        reutilizar para otros aumentos de stock, que sí deben pedir la carga de
+        lotes.
         """
         if cantidad is None or cantidad <= 0:
             raise ValidationError({"cant_stock": "La cantidad a aumentar debe ser mayor a 0."})
 
         self.cant_stock += cantidad
         try:
-            # Los lotes del fraccionamiento se resuelven aparte.
+            # Las unidades nuevas se cargan con la propuesta del fraccionamiento.
             self.save(ajustar_lotes=False)
         except ValidationError:
             self.refresh_from_db()
             raise
         return self
+
+    def calcular_propuesta_lotes(self, lotes_descontados, cant_paquete):
+        """
+        Propuesta de lotes para el fraccionado: un lote por cada lote descontado
+        del paquete, con su fecha y la cantidad de paquetes por el contenido de
+        cada paquete. No se guarda.
+        """
+        propuesta = []
+        for vence, paquetes in lotes_descontados:
+            # Los dos valores llegan de la base con dos decimales y el producto
+            # tendría cuatro (500.0000); un lote admite dos, como el stock.
+            cantidad = (paquetes * cant_paquete).quantize(Decimal("0.01"))
+            propuesta.append((vence, cantidad))
+        return propuesta
 
     def admite_stock_decimal(self):
         """Las unidades sueltas por peso se cuentan en kilos con hasta dos decimales."""
@@ -1563,6 +1774,56 @@ class ProductoFraccionado(Producto):
         self.baja = True
         self.save()
         quitar_de_descuentos(self)
+
+
+class Lote(models.Model):
+    """Unidades de un producto expirable que vencen el mismo día."""
+
+    producto = models.ForeignKey(
+        Producto,
+        on_delete=models.CASCADE,
+        related_name="lotes",
+        verbose_name="producto",
+    )
+    cant_unidades = models.DecimalField("cantidad de unidades", max_digits=8, decimal_places=2)
+    fecha_expiracion = models.DateField("fecha de vencimiento")
+
+    class Meta:
+        verbose_name = "Lote"
+        verbose_name_plural = "Lotes"
+        ordering = ["fecha_expiracion", "pk"]
+        constraints = [
+            # La fecha identifica al lote dentro de su producto.
+            models.UniqueConstraint(
+                fields=["producto", "fecha_expiracion"],
+                name="lote_fecha_unica_por_producto",
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.cant_unidades} unidades, vencen el {self.fecha_expiracion:%d/%m/%Y}"
+
+    def validar(self, producto, fecha):
+        """
+        La cantidad debe ser mayor a 0 y entera, salvo en un producto que admite
+        stock con decimales (fraccionado por peso, hasta dos); la fecha de
+        vencimiento, como mínimo la fecha indicada (un lote puede vencer hoy).
+        """
+        errores = {}
+        if self.cant_unidades is not None:
+            if self.cant_unidades <= 0:
+                errores["cant_unidades"] = "La cantidad debe ser mayor a 0."
+            elif not producto.admite_stock_decimal() and not es_entero(self.cant_unidades):
+                errores["cant_unidades"] = "La cantidad debe ser un número entero."
+        if self.fecha_expiracion is not None and self.fecha_expiracion < fecha:
+            errores["fecha_expiracion"] = "La fecha de vencimiento no puede ser anterior a hoy."
+        try:
+            self.full_clean(exclude=["producto"])
+        except ValidationError as error:
+            for campo, mensajes in error.message_dict.items():
+                errores.setdefault(campo, mensajes[0])
+        if errores:
+            raise ValidationError(errores)
 
 
 class HistorialProducto(models.Model):

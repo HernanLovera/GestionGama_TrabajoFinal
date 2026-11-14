@@ -2,8 +2,8 @@
 Configuración del panel de administración para el módulo de Descuentos.
 
 Como el del inventario, el admin sirve como herramienta de respaldo durante el
-desarrollo, no es la interfaz que usará el negocio. Las altas, los lotes y los
-cambios de estado tienen sus propias operaciones con sus controles, así que
+desarrollo, no es la interfaz que usará el negocio. Las altas y los cambios de
+estado tienen sus propias operaciones con sus controles, así que
 desde el admin solo se consultan; de un descuento se modifican únicamente el
 nombre y el porcentaje. Nada se borra: la baja es lógica y se hace con la acción
 "Dar de baja", que usa la misma operación del modelo que las pantallas.
@@ -12,7 +12,7 @@ nombre y el porcentaje. Nada se borra: la baja es lógica y se hace con la acci�
 from django.contrib import admin, messages
 from django.core.exceptions import ValidationError
 
-from .models import DescPorExpiracion, DescPorPlazo, Lote
+from .models import DescPorExpiracion, DescPorPlazo
 
 
 class DescuentoAdmin(admin.ModelAdmin):
@@ -91,21 +91,3 @@ class DescPorExpiracionAdmin(DescuentoAdmin):
     # La anticipación cambia el estado: se modifica desde la pantalla, que lo
     # recalcula.
     readonly_fields = fields[2:]
-
-
-@admin.register(Lote)
-class LoteAdmin(admin.ModelAdmin):
-    """Los lotes solo se consultan: se cargan y modifican desde la ventana de los lotes."""
-
-    list_display = ("descuento", "cant_unidades", "fecha_expiracion")
-    list_select_related = ("descuento",)
-    ordering = ("descuento__nombre_desc", "fecha_expiracion")
-
-    def has_add_permission(self, request):
-        return False
-
-    def has_change_permission(self, request, obj=None):
-        return False
-
-    def has_delete_permission(self, request, obj=None):
-        return False

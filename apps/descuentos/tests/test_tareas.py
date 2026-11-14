@@ -42,7 +42,8 @@ REPOSICION = "apps.inventario.models.iniciar_reposicion_automatica"  # DEP-05
 def guardados(descuento):
     """Los lotes guardados del descuento, como (cantidad, días desde HOY)."""
     return [
-        (lote.cant_unidades, (lote.fecha_expiracion - HOY).days) for lote in descuento.lotes.all()
+        (lote.cant_unidades, (lote.fecha_expiracion - HOY).days)
+        for lote in descuento.producto.lotes.all()
     ]
 
 
@@ -91,30 +92,25 @@ class TestTareaDiaria:
         assert len(programadas) == 1
         assert programadas[0]["schedule"] == crontab(hour=0, minute=0)
 
-    def test_quita_los_lotes_vencidos_y_lo_anuncia(
+    def test_al_vencer_un_lote_anuncia_el_fin_del_descuento(
         self, desc_expiracion, paquete_expirable, anuncios
     ):
         """[CP-521]"""
         # 10 días de anticipación: el lote de 3 días lo hace Activo.
-        desc_expiracion.asociar_lotes([(Decimal("10"), en(3)), (Decimal("20"), en(60))], fecha=HOY)
+        paquete_expirable.cargar_lotes([(Decimal("10"), en(3)), (Decimal("20"), en(60))], fecha=HOY)
 
         revisar_descuentos(fecha=en(4))  # el lote de 3 días venció ayer
 
-        assert guardados(desc_expiracion) == [(Decimal("20"), 60)]
-        assert stock(paquete_expirable) == Decimal("20")
         desc_expiracion.refresh_from_db()
         assert desc_expiracion.estado_desc == Descuento.EstadoDescuento.INACTIVO
-        assert anuncios == [
-            anuncio(
-                "Vencimiento de lotes",
-                '"Vencimiento latex": 10 unidades vencidas de "Latex interior 4 L"',
-            ),
-            anuncio("Fin de descuento por expiración", "Vencimiento latex"),
-        ]
+        # Los lotes los quita la tarea de inventario (D-719).
+        assert guardados(desc_expiracion) == [(Decimal("10"), 3), (Decimal("20"), 60)]
+        assert stock(paquete_expirable) == Decimal("30")
+        assert anuncios == [anuncio("Fin de descuento por expiración", "Vencimiento latex")]
 
     def test_un_lote_que_entra_en_la_anticipacion(self, desc_expiracion, anuncios):
         """[CP-522]"""
-        desc_expiracion.asociar_lotes([(Decimal("30"), en(15))], fecha=HOY)  # Inactivo
+        desc_expiracion.producto.cargar_lotes([(Decimal("30"), en(15))], fecha=HOY)  # Inactivo
 
         revisar_descuentos(fecha=en(5))  # faltan 10 días: entra en la anticipación
 
@@ -124,7 +120,7 @@ class TestTareaDiaria:
 
     def test_sin_cambios_no_se_anuncia_nada(self, desc_expiracion, paquete_expirable, anuncios):
         """[CP-523]"""
-        desc_expiracion.asociar_lotes([(Decimal("30"), en(60))], fecha=HOY)
+        desc_expiracion.producto.cargar_lotes([(Decimal("30"), en(60))], fecha=HOY)
 
         revisar_descuentos(fecha=en(1))
 
@@ -134,28 +130,18 @@ class TestTareaDiaria:
 
     def test_los_dados_de_baja_no_se_procesan(self, desc_expiracion, paquete_expirable, anuncios):
         """[CP-524]"""
-        desc_expiracion.asociar_lotes([(Decimal("10"), en(3)), (Decimal("20"), en(60))], fecha=HOY)
+        paquete_expirable.cargar_lotes([(Decimal("10"), en(3)), (Decimal("20"), en(60))], fecha=HOY)
         desc_expiracion.dar_baja()
+        desc_expiracion.refresh_from_db()
+        estado = desc_expiracion.estado_desc
 
         revisar_descuentos(fecha=en(4))
 
+        desc_expiracion.refresh_from_db()
+        assert desc_expiracion.estado_desc == estado
         assert guardados(desc_expiracion) == [(Decimal("10"), 3), (Decimal("20"), 60)]
         assert stock(paquete_expirable) == Decimal("30")
         assert anuncios == []
-
-    def test_bajo_el_umbral_se_inicia_la_reposicion(
-        self, desc_expiracion, paquete_expirable, django_capture_on_commit_callbacks
-    ):
-        """[CP-525]"""
-        # LAT004 tiene umbral 10: al vencer 25 unidades, quedan 5.
-        desc_expiracion.asociar_lotes([(Decimal("25"), en(3)), (Decimal("5"), en(60))], fecha=HOY)
-
-        with patch(REPOSICION) as reposicion, django_capture_on_commit_callbacks(execute=True):
-            revisar_descuentos(fecha=en(4))
-
-        assert stock(paquete_expirable) == Decimal("5")
-        reposicion.assert_called_once()
-        assert reposicion.call_args.args[0].pk == paquete_expirable.pk
 
     @pytest.mark.parametrize(
         "fecha, situacion, esperado",
@@ -186,33 +172,27 @@ class TestTareaDiaria:
         self, desc_expiracion, paquete_expirable, paquete_expirable_por_peso, anuncios
     ):
         """[CP-527]"""
-        desc_expiracion.asociar_lotes([(Decimal("10"), en(3)), (Decimal("20"), en(60))], fecha=HOY)
-        cemento = DescPorExpiracion.crear("Vto cemento", 30, 5, paquete_expirable_por_peso)
-        cemento.asociar_lotes([(Decimal("2"), en(3)), (Decimal("10"), en(60))], fecha=HOY)
-        original = DescPorExpiracion.quitar_lotes_vencidos
+        paquete_expirable.cargar_lotes([(Decimal("10"), en(3)), (Decimal("20"), en(60))], fecha=HOY)
+        cemento = DescPorExpiracion.crear("Vto cemento", 30, 10, paquete_expirable_por_peso)
+        paquete_expirable_por_peso.cargar_lotes(
+            [(Decimal("2"), en(3)), (Decimal("10"), en(60))], fecha=HOY
+        )
+        for descuento in (desc_expiracion, cemento):
+            descuento.refresh_from_db()
+            assert descuento.estado_desc == Descuento.EstadoDescuento.ACTIVO
+        original = DescPorExpiracion.actualizar_estado
 
-        def quitar(descuento, fecha=None):
+        def actualizar(descuento, fecha=None):
             if descuento.pk == desc_expiracion.pk:
                 raise DatabaseError("conexión perdida")
             return original(descuento, fecha)
 
-        with patch.object(DescPorExpiracion, "quitar_lotes_vencidos", quitar):
+        with patch.object(DescPorExpiracion, "actualizar_estado", actualizar):
             revisar_descuentos(fecha=en(4))
 
-        # El de LAT004 falla y queda como estaba; el de CEM001 se procesa igual.
-        assert guardados(desc_expiracion) == [(Decimal("10"), 3), (Decimal("20"), 60)]
-        assert stock(paquete_expirable) == Decimal("30")
-        assert guardados(cemento) == [(Decimal("10"), 60)]
-        assert (
-            anuncio(
-                "Vencimiento de lotes", "Vencimiento latex", exito=False, error="conexión perdida"
-            )
-            in anuncios
-        )
-        assert (
-            anuncio(
-                "Vencimiento de lotes",
-                '"Vto cemento": 2 unidades vencidas de "Bolsa de cemento 25 kg"',
-            )
-            in anuncios
-        )
+        desc_expiracion.refresh_from_db()
+        cemento.refresh_from_db()
+        assert desc_expiracion.estado_desc == Descuento.EstadoDescuento.ACTIVO
+        assert cemento.estado_desc == Descuento.EstadoDescuento.INACTIVO
+        assert anuncio("Fin de descuento por expiración", "Vencimiento latex") not in anuncios
+        assert anuncio("Fin de descuento por expiración", "Vto cemento") in anuncios

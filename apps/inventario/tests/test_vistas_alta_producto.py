@@ -9,7 +9,8 @@ pruebas de Django, como lo haría el navegador, y verifica lo que recibe el usua
 Fuentes: CU-01, CU-04, el DSS de CU-01, los contratos CO-01 y CO-02, sus DSD,
 RF-01, RF-02, RF-06, RF-20, RF-21, RNF-10 y las decisiones del autor D-58, D-104
 y D-105 a D-109. El pedido del descuento por expiración al dar de alta un producto
-expirable (sección 11.1): CU-90, CU-119, DEP-07a y D-216 a D-218.
+expirable, y antes la carga de sus lotes si tiene stock (sección 11.1): CU-90, CU-91,
+CU-119, DEP-07a, D-216 a D-218, D-740 y D-741.
 
 Del código existente se toman solo los nombres de las URL (agregar_producto,
 confirmar_agregar, volver_agregar, aplicar_agregar) y el dato "form" que la
@@ -31,18 +32,22 @@ Puntos de contacto simulados (D-43: solo en las fronteras):
   - notificaciones: un oyente de prueba anotado en la señal operacion_realizada;
   - descuentos (DEP-07a, D-216): solicitar_descuento_expiracion, en la pantalla;
     devuelve la dirección de la ventana del alta del descuento, o None;
+  - el pedido de la carga de los lotes (D-741): solo para simular que falla;
   - base de datos: para simular una falla inesperada, el guardado lanza DatabaseError.
 """
 
 import html
 import re
+from datetime import timedelta
 from unittest.mock import patch
 
 import pytest
 from django.db import DatabaseError
 from django.urls import reverse
+from django.utils import timezone
 
 from apps.comun.operaciones import operacion_realizada
+from apps.descuentos.models import DescPorExpiracion
 from apps.inventario.models import (
     Categoria,
     Marca,
@@ -62,6 +67,8 @@ URL_CONFIRMAR = "inventario:aplicar_agregar"  # "Confirmar": registra
 URL_INVENTARIO = "inventario:inventario"
 DESCUENTO_EXPIRACION = "apps.inventario.views.productos.solicitar_descuento_expiracion"  # DEP-07a
 VENTANA_DEL_DESCUENTO = "/descuentos/simulada/"  # la dirección que devuelve el simulador
+CARGA_DE_LOTES = "apps.inventario.views.productos.solicitar_carga_de_lotes"  # D-741
+URL_CARGA_DE_LOTES = "inventario:cargar_lotes"  # la carga automática de los lotes
 
 
 # ---------------------------------------------------------------------------- ayudas
@@ -435,13 +442,49 @@ class TestAltaProducto:
 
 
 # ############################################################################
-# 11.1 DESCUENTO POR EXPIRACIÓN EN EL ALTA — CU-90, CU-119; DEP-07a; D-216 a D-218
+# 11.1 LOTES Y DESCUENTO POR EXPIRACIÓN EN EL ALTA — CU-90, CU-91, CU-119; DEP-07a;
+#      D-216 a D-218, D-740 y D-741
 # ############################################################################
 
 
-class TestDescuentoPorExpiracionEnElAlta:
+def cargar_los_lotes(cliente, producto):
+    """
+    En la carga automática del producto, carga todas sus unidades en un lote que
+    vence en 60 días y confirma, como lo haría el usuario. Devuelve la respuesta
+    de "Confirmar".
+    """
+    producto.refresh_from_db()
+    cliente.get(reverse(URL_CARGA_DE_LOTES, args=[producto.pk]), HTTP_HX_REQUEST="true")
+    cliente.post(
+        reverse("inventario:agregar_lote", args=[producto.pk]),
+        {
+            "cantidad": str(producto.cant_stock.normalize()),
+            "fecha": (timezone.localdate() + timedelta(days=60)).isoformat(),
+        },
+        HTTP_HX_REQUEST="true",
+    )
+    return cliente.post(
+        reverse("inventario:aplicar_lotes", args=[producto.pk]), HTTP_HX_REQUEST="true"
+    )
+
+
+def lleva_a_la_carga(respuesta, producto):
+    """La respuesta lleva a la carga automática de los lotes del producto, sin recargar."""
+    return (
+        respuesta.status_code == 302
+        and respuesta.url == reverse(URL_CARGA_DE_LOTES, args=[producto.pk])
+        and "HX-Refresh" not in respuesta.headers
+    )
+
+
+def inventario(cliente):
+    """La pantalla del inventario (la recarga), donde aparecen los mensajes."""
+    return pagina(cliente.get(reverse(URL_INVENTARIO)))
+
+
+class TestLotesYDescuentoEnElAlta:
     @pytest.mark.parametrize("fraccionable", [False, True], ids=["empaquetado", "fraccionable"])
-    def test_confirmar_un_expirable_abre_la_ventana_del_descuento(
+    def test_con_stock_primero_los_lotes_despues_el_descuento(
         self, cliente, usuario, datos_paquete, anuncios, fraccionable
     ):
         """[CP-100]"""
@@ -451,7 +494,7 @@ class TestDescuentoPorExpiracionEnElAlta:
         with patch(DESCUENTO_EXPIRACION, return_value=VENTANA_DEL_DESCUENTO) as solicitar:
             respuesta = enviar(cliente, URL_CONFIRMAR, datos)
 
-        # El producto queda registrado antes de pedir el descuento.
+        # El producto queda registrado antes de pedir los lotes y el descuento.
         paquete = ProductoEmpaquetado.objects.get(cod_producto="TOR001")
         assert paquete.es_expirable is True
         if fraccionable:
@@ -460,17 +503,30 @@ class TestDescuentoPorExpiracionEnElAlta:
         # Se pide el descuento una sola vez, por el paquete: el del fraccionado lo
         # pide descuentos a continuación.
         solicitar.assert_called_once_with(usuario, paquete)
-        # La respuesta lleva a la ventana del alta del descuento, sin recargar.
-        assert respuesta.status_code == 302
-        assert respuesta.url == VENTANA_DEL_DESCUENTO
-        assert "HX-Refresh" not in respuesta.headers
-        # El mensaje del alta aparece cuando, al final, se recarga el inventario.
-        assert "registrado" in pagina(cliente.get(reverse(URL_INVENTARIO)))
+        # Primero, la carga automática de los lotes del paquete (40 unidades).
+        assert lleva_a_la_carga(respuesta, paquete)
+        ventana = cliente.get(respuesta.url, HTTP_HX_REQUEST="true")
+        assert "cargue las 40 unidades restantes para continuar" in pagina(ventana)
+
+        # Confirmados los lotes, sigue la ventana del descuento.
+        confirmada = cargar_los_lotes(cliente, paquete)
+        assert paquete.lotes.count() == 1
+        assert confirmada.status_code == 302
+        assert confirmada.url == VENTANA_DEL_DESCUENTO
+        assert "HX-Refresh" not in confirmada.headers
+
+        contenido = inventario(cliente)
+        assert "registrado" in contenido
+        assert "cargados con éxito" in contenido
 
     @pytest.mark.parametrize("situacion", ["no_expirable", "sin_permiso", "alta_fallida"])
     def test_cuando_no_se_pide_el_descuento(self, cliente, datos_paquete, situacion):
         """[CP-101]"""
-        datos = formulario(datos_paquete, es_expirable=situacion != "no_expirable")
+        if situacion == "no_expirable":
+            datos = formulario(datos_paquete)
+        else:
+            # Sin stock: no hay lotes que cargar (con stock, CP-1334).
+            datos = formulario(datos_paquete, es_expirable=True, cant_stock=0)
         respuesta_de_descuentos = None if situacion == "sin_permiso" else VENTANA_DEL_DESCUENTO
 
         with patch(DESCUENTO_EXPIRACION, return_value=respuesta_de_descuentos) as solicitar:
@@ -484,7 +540,7 @@ class TestDescuentoPorExpiracionEnElAlta:
 
         # La pantalla del inventario se recarga, como en cualquier alta.
         assert respuesta.headers.get("HX-Refresh") == "true"
-        contenido = pagina(cliente.get(reverse(URL_INVENTARIO)))
+        contenido = inventario(cliente)
         if situacion == "no_expirable":
             solicitar.assert_not_called()
         elif situacion == "sin_permiso":
@@ -513,7 +569,7 @@ class TestDescuentoPorExpiracionEnElAlta:
             respuesta = enviar(cliente, URL_CONFIRMAR, datos)
 
         # El alta no se deshace: se admite un expirable sin descuento (D-217).
-        assert ProductoEmpaquetado.objects.filter(cod_producto="TOR001").exists()
+        paquete = ProductoEmpaquetado.objects.get(cod_producto="TOR001")
         assert ProductoFraccionado.objects.filter(cod_producto="TOR001F").exists()
         assert anuncios == [
             {
@@ -524,33 +580,159 @@ class TestDescuentoPorExpiracionEnElAlta:
                 "error": None,
             }
         ]
-        assert respuesta.headers.get("HX-Refresh") == "true"
-        contenido = pagina(cliente.get(reverse(URL_INVENTARIO)))
+        # Los lotes se cargan igual: tiene stock.
+        assert lleva_a_la_carga(respuesta, paquete)
+        assert cargar_los_lotes(cliente, paquete).headers.get("HX-Refresh") == "true"
+
+        contenido = inventario(cliente)
         assert "registrados con éxito" in contenido
+        assert "cargados con éxito" in contenido
         assert (
             "no se pudo solicitar el descuento por expiración de "
             "&quot;caja de tornillos 6x40&quot;"
         ) in contenido
         assert "puede crearlo desde la pantalla de descuentos" in contenido
 
-    def test_alta_de_un_expirable_con_el_modulo_real(self, cliente, datos_paquete):
+    def test_alta_de_un_expirable_con_stock_de_punta_a_punta(self, cliente, datos_paquete):
         """[CP-111]"""
-        respuesta = cliente.post(
-            reverse(URL_CONFIRMAR),
-            formulario(datos_paquete, es_expirable=True),
-            HTTP_HX_REQUEST="true",
-            follow=True,
-        )
-
+        # Paso 1: el alta lleva a la carga real de los lotes, y la carga a la ventana
+        # real del descuento.
+        respuesta = enviar(cliente, URL_CONFIRMAR, formulario(datos_paquete, es_expirable=True))
         paquete = ProductoEmpaquetado.objects.get(cod_producto="TOR001")
+        assert lleva_a_la_carga(respuesta, paquete)
+        confirmada = cargar_los_lotes(cliente, paquete)
         ventana = reverse("descuentos:alta_automatica_expiracion", args=[paquete.pk])
-        assert respuesta.redirect_chain == [(ventana, 302)]
+        assert confirmada.status_code == 302 and confirmada.url == ventana
         # La ventana pide el nombre, el porcentaje y los días de anticipación (CU-90 paso 2).
-        assert set(respuesta.context["form"].fields) == {
+        assert set(cliente.get(ventana, HTTP_HX_REQUEST="true").context["form"].fields) == {
             "nombre_desc",
             "porcentaje_desc",
             "dias_anticipacion",
         }
+
+        # Paso 2: creado el descuento, se recarga con todos los mensajes juntos.
+        creado = cliente.post(
+            reverse("descuentos:aplicar_alta_automatica_expiracion", args=[paquete.pk]),
+            {
+                "nombre_desc": "Vencimiento tornillos",
+                "porcentaje_desc": "25",
+                "dias_anticipacion": "10",
+            },
+            HTTP_HX_REQUEST="true",
+        )
+        assert creado.headers.get("HX-Refresh") == "true"
+        assert paquete.lotes.count() == 1
+        assert DescPorExpiracion.objects.filter(producto=paquete, baja=False).exists()
+        contenido = inventario(cliente)
+        assert "registrado con éxito" in contenido
+        assert "cargados con éxito" in contenido
+        assert "&quot;vencimiento tornillos&quot; creado con éxito" in contenido
+
+        # Paso 3: un fraccionable sigue, después de su descuento, con el del fraccionado.
+        datos = formulario(
+            datos_paquete,
+            nombre="Caja de tornillos 8x50",
+            cod_producto="TOR002",
+            es_expirable=True,
+            es_fraccionable=True,
+            cod_fraccionable="TOR002F",
+        )
+        enviar(cliente, URL_CONFIRMAR, datos)
+        otro = ProductoEmpaquetado.objects.get(cod_producto="TOR002")
+        assert cargar_los_lotes(cliente, otro).url == reverse(
+            "descuentos:alta_automatica_expiracion", args=[otro.pk]
+        )
+        creado = cliente.post(
+            reverse("descuentos:aplicar_alta_automatica_expiracion", args=[otro.pk]),
+            {
+                "nombre_desc": "Vencimiento tornillos 8x50",
+                "porcentaje_desc": "25",
+                "dias_anticipacion": "10",
+            },
+            HTTP_HX_REQUEST="true",
+        )
+        fraccionado = otro.producto_fraccionado
+        assert creado.status_code == 302
+        assert creado.url == reverse("descuentos:alta_automatica_expiracion", args=[fraccionado.pk])
+        cancelado = cliente.post(
+            reverse("descuentos:cancelar_alta_automatica_expiracion", args=[fraccionado.pk]),
+            HTTP_HX_REQUEST="true",
+        )
+        assert cancelado.headers.get("HX-Refresh") == "true"
+        contenido = inventario(cliente)
+        assert "registrados con éxito" in contenido
+        assert "cargados con éxito" in contenido
+        assert "&quot;vencimiento tornillos 8x50&quot; creado con éxito" in contenido
+        assert (
+            "no se creó el descuento por expiración de &quot;caja de tornillos 8x50 - a granel&quot;"
+            in contenido
+        )
+
+    def test_sin_el_permiso_de_cargar_lotes_directo_al_descuento(
+        self, cliente, usuario, datos_paquete
+    ):
+        """[CP-1333]"""
+        usuario.roles.set([rol_sin_permiso("inventario.cargar_lotes")])
+
+        with patch(DESCUENTO_EXPIRACION, return_value=VENTANA_DEL_DESCUENTO) as solicitar:
+            respuesta = enviar(cliente, URL_CONFIRMAR, formulario(datos_paquete, es_expirable=True))
+
+        paquete = ProductoEmpaquetado.objects.get(cod_producto="TOR001")
+        solicitar.assert_called_once_with(usuario, paquete)
+        assert respuesta.status_code == 302
+        assert respuesta.url == VENTANA_DEL_DESCUENTO
+        assert not paquete.lotes.exists()
+        contenido = inventario(cliente)
+        assert "registrado con éxito" in contenido
+        # El producto queda con el aviso de las unidades por cargar.
+        assert 'data-tooltip="faltan cargar 40 unidades"' in contenido
+
+    def test_sin_la_ventana_del_descuento_los_lotes_y_la_recarga(self, cliente, datos_paquete):
+        """[CP-1334]"""
+        with patch(DESCUENTO_EXPIRACION, return_value=None) as solicitar:
+            respuesta = enviar(cliente, URL_CONFIRMAR, formulario(datos_paquete, es_expirable=True))
+
+        paquete = ProductoEmpaquetado.objects.get(cod_producto="TOR001")
+        solicitar.assert_called_once()
+        assert lleva_a_la_carga(respuesta, paquete)
+        assert cargar_los_lotes(cliente, paquete).headers.get("HX-Refresh") == "true"
+        assert paquete.lotes.count() == 1
+        contenido = inventario(cliente)
+        assert "registrado con éxito" in contenido
+        assert "cargados con éxito" in contenido
+
+    def test_falla_el_pedido_de_la_carga(self, cliente, usuario, datos_paquete, anuncios):
+        """[CP-1335]"""
+        with (
+            patch(DESCUENTO_EXPIRACION, return_value=VENTANA_DEL_DESCUENTO),
+            patch(CARGA_DE_LOTES, side_effect=RuntimeError("Falla al pedir la carga")),
+        ):
+            respuesta = enviar(cliente, URL_CONFIRMAR, formulario(datos_paquete, es_expirable=True))
+
+        # El alta no se deshace y se sigue al descuento.
+        assert ProductoEmpaquetado.objects.filter(cod_producto="TOR001").exists()
+        assert [anuncio["exito"] for anuncio in anuncios] == [True]
+        assert respuesta.status_code == 302
+        assert respuesta.url == VENTANA_DEL_DESCUENTO
+        contenido = inventario(cliente)
+        assert "registrado con éxito" in contenido
+        assert (
+            "no se pudo solicitar la carga de lotes de &quot;caja de tornillos 6x40&quot;. "
+            "puede cargarlos desde la pantalla de inventario."
+        ) in contenido
+
+    def test_sin_stock_directo_al_descuento(self, cliente, usuario, datos_paquete):
+        """[CP-1336]"""
+        datos = formulario(datos_paquete, es_expirable=True, cant_stock=0)
+
+        with patch(DESCUENTO_EXPIRACION, return_value=VENTANA_DEL_DESCUENTO) as solicitar:
+            respuesta = enviar(cliente, URL_CONFIRMAR, datos)
+
+        paquete = ProductoEmpaquetado.objects.get(cod_producto="TOR001")
+        solicitar.assert_called_once_with(usuario, paquete)
+        assert not paquete.lotes.exists()
+        assert respuesta.status_code == 302
+        assert respuesta.url == VENTANA_DEL_DESCUENTO
 
 
 # ############################################################################
@@ -648,5 +830,54 @@ class TestDatosControladosAlta:
         assert enviados["es_fraccionable"] == ["on"]
         assert enviados["cod_fraccionable"] == ["TOR001F"]
         assert "es_expirable" not in enviados
+        assert not Producto.objects.exists()
+        assert anuncios == []
+
+
+# ############################################################################
+# LOS NÚMEROS FUERA DE RANGO — D-699
+# ############################################################################
+
+PRECIO_FUERA = "El precio de compra no puede superar 99.999.999,99."
+CONTENIDO_FUERA = "El contenido por paquete no puede superar 99.999.999,99."
+STOCK_FUERA = "El stock no puede superar 99.999.999."
+UMBRAL_FUERA = "El umbral mínimo no puede superar 2.147.483.647."
+REPOSICION_FUERA = "La cantidad de reposición no puede superar 2.147.483.647."
+
+
+@pytest.mark.django_db
+class TestNumerosFueraDeRangoAlta:
+    @pytest.mark.parametrize(
+        "campo, en_el_tope, fuera, mensaje, cambios",
+        [
+            ("precio_compra", "99999999.99", "100000000.00", PRECIO_FUERA, {}),
+            (
+                "cant_paquete",
+                "99999999.99",
+                "100000000.00",
+                CONTENIDO_FUERA,
+                {"tipo_medicion": "Peso"},
+            ),
+            ("cant_stock", "99999999", "100000000", STOCK_FUERA, {}),
+            ("umbral_minimo", "2147483647", "2147483648", UMBRAL_FUERA, {}),
+            ("cant_reposicion", "2147483647", "2147483648", REPOSICION_FUERA, {}),
+        ],
+        ids=["precio", "contenido", "stock", "umbral", "reposicion"],
+    )
+    def test_el_alta_con_numeros_fuera_de_rango(
+        self, cliente, datos_paquete, anuncios, campo, en_el_tope, fuera, mensaje, cambios
+    ):
+        """[CP-1304]"""
+        en_tope = enviar(
+            cliente, URL_AGREGAR, formulario(datos_paquete, **cambios, **{campo: en_el_tope})
+        )
+        assert "está seguro" in pagina(en_tope), campo
+
+        for valor in (fuera, "9" * 31):
+            respuesta = enviar(
+                cliente, URL_AGREGAR, formulario(datos_paquete, **cambios, **{campo: valor})
+            )
+            assert errores(respuesta)[campo] == [mensaje], (campo, valor)
+            assert "está seguro" not in pagina(respuesta)
         assert not Producto.objects.exists()
         assert anuncios == []

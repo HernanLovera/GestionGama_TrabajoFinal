@@ -189,7 +189,7 @@ def crear_expirable(datos_paquete, stock, lotes):
     )
     with patch("apps.clientes.servicios.notificar_promocion"):
         descuento = DescPorExpiracion.crear("Vencimiento latex", 25, 10, producto)
-        descuento.asociar_lotes(lotes, fecha=NOVIEMBRE)
+        descuento.producto.cargar_lotes(lotes, fecha=NOVIEMBRE)
     return descuento
 
 
@@ -313,7 +313,9 @@ class TestEnvioDeLaPromocion:
         suelto.refresh_from_db()
         with patch("apps.clientes.servicios.notificar_promocion"):
             vto_suelto = DescPorExpiracion.crear("Vto cemento suelto", 40, 5, suelto)
-            vto_suelto.asociar_lotes([(Decimal("37.5"), date(2026, 11, 12))], fecha=NOVIEMBRE)
+            vto_suelto.producto.cargar_lotes(
+                [(Decimal("37.5"), date(2026, 11, 12))], fecha=NOVIEMBRE
+            )
         latex = crear_expirable(datos_paquete, "1", [(Decimal("1"), date(2026, 11, 12))])
         with patch("apps.clientes.servicios.notificar_promocion"):
             bolsas = DescPorPlazo.crear([cemento], "Cemento", 10, 1, 11, 30, 11)

@@ -51,7 +51,7 @@ def descuentos(request):
         consulta = DescPorPlazo.objects.annotate(cantidad_productos=Count("productos"))
     else:
         consulta = DescPorExpiracion.objects.select_related("producto").annotate(
-            cantidad_lotes=Count("lotes")
+            cantidad_lotes=Count("producto__lotes")
         )
     consulta = consulta.filter(baja=False)
 
@@ -75,7 +75,7 @@ def descuentos(request):
             descuento.aplicandose = descuento.aplica_en(hoy)
         else:
             descuento.precio_rebajado_producto = descuento.precio_rebajado(descuento.producto)
-            descuento.por_cargar = descuento.unidades_por_cargar()
+            descuento.por_cargar = descuento.producto.unidades_por_cargar()
 
     # El rango de páginas se calcula acá y no en la plantilla porque las
     # plantillas de Django no permiten llamar métodos con argumentos.

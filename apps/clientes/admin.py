@@ -40,7 +40,7 @@ class ClienteAdmin(admin.ModelAdmin):
         "baja",
     )
     readonly_fields = ("dni_cliente", "baja")
-    actions = ["dar_de_baja"]
+    actions = ["dar_de_baja", "reactivar"]
 
     def has_add_permission(self, request):
         return False
@@ -74,6 +74,17 @@ class ClienteAdmin(admin.ModelAdmin):
                 self.message_user(request, f"{cliente}: {' '.join(error.messages)}", messages.ERROR)
             else:
                 self.message_user(request, f"{cliente}: dado de baja.")
+
+    @admin.action(description="Reactivar los seleccionados")
+    def reactivar(self, request, queryset):
+        """Reactiva cada cliente con su operación del modelo e informa lo que no se pudo."""
+        for cliente in queryset:
+            try:
+                cliente.reactivar()
+            except ValidationError as error:
+                self.message_user(request, f"{cliente}: {' '.join(error.messages)}", messages.ERROR)
+            else:
+                self.message_user(request, f"{cliente}: reactivado.")
 
 
 @admin.register(EnlaceReserva)

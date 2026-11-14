@@ -22,6 +22,12 @@ urlpatterns = [
     path("<int:pk>/editar/aplicar/", views.aplicar_editar_cliente, name="aplicar_editar_cliente"),
     path("<int:pk>/baja/", views.baja_cliente, name="baja_cliente"),
     path("<int:pk>/baja/aplicar/", views.aplicar_baja_cliente, name="aplicar_baja_cliente"),
+    path("<int:pk>/reactivar/", views.reactivar_cliente, name="reactivar_cliente"),
+    path(
+        "<int:pk>/reactivar/aplicar/",
+        views.aplicar_reactivar_cliente,
+        name="aplicar_reactivar_cliente",
+    ),
     # La página del enlace de reserva que recibe el cliente: no pide sesión.
     path("reservar/<str:codigo>/", views.reservar, name="reservar"),
     path("reservar/<str:codigo>/confirmar/", views.confirmar_reserva, name="confirmar_reserva"),

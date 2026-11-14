@@ -207,6 +207,24 @@ class TestAdminClientes:
         respuesta = navegador_admin.get(lista)
         assert [filtro.field_path for filtro in respuesta.context["cl"].filter_specs] == ["baja"]
 
+    def test_reactivar_desde_el_admin(self, navegador_admin, clientes):
+        """[CP-1340]"""
+        perez, _, gomez = clientes
+        respuesta = navegador_admin.post(
+            pagina(Cliente, "changelist"),
+            {"action": "reactivar", "_selected_action": [gomez.pk, perez.pk]},
+            follow=True,
+        )
+
+        avisos = {str(aviso): aviso.level for aviso in respuesta.context["messages"]}
+        assert avisos == {
+            "Gómez, Ana: reactivado.": messages.INFO,
+            "Pérez, Juan: El cliente no está dado de baja.": messages.ERROR,
+        }
+        estados = dict(Cliente.objects.values_list("dni_cliente", "baja"))
+        assert estados == {"30123456": False, "31555666": False, "28111222": False}
+        assert mail.outbox == []
+
 
 @pytest.mark.django_db(transaction=True)
 class TestAdminClientesSimultaneo:

@@ -223,7 +223,7 @@ def latex(datos_tornillos, carlos):
     )
     with sin_avisos():
         descuento = DescPorExpiracion.crear("Vencimiento latex", 25, 10, producto)
-        descuento.asociar_lotes(
+        descuento.producto.cargar_lotes(
             [
                 (Decimal("20"), date(2026, 11, 15)),
                 (Decimal("10"), date(2026, 11, 12)),
@@ -260,7 +260,7 @@ def cemento(datos_tornillos, carlos):
     cambiar_producto(suelto, cant_stock=Decimal("100"))
     with sin_avisos():
         descuento = DescPorExpiracion.crear("Vto cemento suelto", 40, 5, suelto)
-        descuento.asociar_lotes(
+        descuento.producto.cargar_lotes(
             [(Decimal("37.5"), date(2026, 11, 12)), (Decimal("62.5"), date(2026, 12, 30))],
             fecha=date(2026, 11, 10),
         )

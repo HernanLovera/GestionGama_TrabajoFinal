@@ -8,12 +8,11 @@ from django.views.decorators.http import require_POST
 
 from apps.comun.operaciones import ejecutar_operacion
 from apps.inventario.models import Producto
+from apps.inventario.servicios import solicitar_carga_de_lotes
 from apps.usuarios.servicios import tiene_permiso
 
 from ..forms import DescPorExpiracionForm, DescPorExpiracionManualForm
 from ..models import DescPorExpiracion
-from ..servicios import solicitar_carga_de_lotes
-from .lotes import anotar_al_terminar
 
 PLANTILLA_ALTA_EXPIRACION = "descuentos/partials/_modal_agregar_expiracion.html"
 PLANTILLA_CONFIRMAR_ACCION = "descuentos/partials/_modal_confirmar_accion.html"
@@ -85,7 +84,6 @@ def aplicar_expiracion(request):
         # confirmarla se recarga la pantalla.
         carga = solicitar_carga_de_lotes(request, descuento.producto)
         if carga:
-            anotar_al_terminar(request, descuento, None)
             return redirect(carga)
 
     # HX-Refresh le pide a HTMX que recargue la pantalla de descuentos, que
@@ -360,15 +358,15 @@ def producto_para_alta_expiracion(request, pk):
     return None, render(request, PLANTILLA_AVISO, {"aviso": aviso})
 
 
-def terminar_alta_expiracion(request, producto, descuento=None):
+def terminar_alta_expiracion(request, producto):
     """
     Lo que sigue a la ventana de un producto, se haya creado el descuento o
     no: si es un empaquetado con un fraccionado expirable que todavía no tiene
     descuento, se pide el del fraccionado; si no, se recarga la pantalla del
     inventario, que muestra juntos todos los mensajes del alta.
 
-    Si se creó el descuento (`descuento`) y el producto tiene stock, antes se
-    cargan sus lotes: lo que sigue queda anotado para cuando se confirmen.
+    Los lotes del producto no se piden acá: se cargaron en el alta del
+    producto, antes de esta ventana.
     """
     siguiente = None
     # Un fraccionado no tiene fraccionado, y un empaquetado puede no tenerlo.
@@ -380,10 +378,6 @@ def terminar_alta_expiracion(request, producto, descuento=None):
     ):
         siguiente = reverse("descuentos:alta_automatica_expiracion", args=[fraccionado.pk])
 
-    carga = solicitar_carga_de_lotes(request, producto) if descuento else None
-    if carga:
-        anotar_al_terminar(request, descuento, siguiente)
-        return redirect(carga)
     if siguiente:
         # HTMX sigue la redirección y muestra la ventana del fraccionado.
         return redirect(siguiente)
@@ -422,9 +416,8 @@ def aplicar_alta_automatica_expiracion(request, pk):
         return render(request, PLANTILLA_ALTA_AUTOMATICA, contexto)
 
     nombre = form.cleaned_data["nombre_desc"]
-    descuento = None
     try:
-        descuento = ejecutar_operacion(
+        ejecutar_operacion(
             request.user,
             "Alta de descuento por expiración",
             nombre,
@@ -441,7 +434,7 @@ def aplicar_alta_automatica_expiracion(request, pk):
         )
     else:
         messages.success(request, f'Descuento por expiración "{nombre}" creado con éxito.')
-    return terminar_alta_expiracion(request, producto, descuento)
+    return terminar_alta_expiracion(request, producto)
 
 
 @login_required

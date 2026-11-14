@@ -4,6 +4,11 @@ Servicios que el módulo de proveedores ofrece a otros módulos.
 Por ahora solo declara los puntos de contacto acordados: el módulo de
 proveedores todavía no está implementado (CU-27 a CU-41), así que cada función
 lanza NotImplementedError. Ver docs/pruebas/Dependencias_externas_inventario.md.
+
+La excepción es producto_en_consulta_pendiente, provisoria: mientras el módulo
+no exista, no puede haber consultas registradas, así que responde que el
+producto no participa de ninguna. Así la baja de un producto funciona en el
+sistema real.
 """
 
 
@@ -19,8 +24,11 @@ def producto_en_consulta_pendiente(producto):
 
     Recibe: el producto empaquetado.
     Devuelve: True si participa de alguna consulta pendiente; si no, False.
+
+    Provisorio hasta implementar el módulo de proveedores: devuelve siempre
+    False, porque todavía no hay consultas registradas.
     """
-    raise NotImplementedError("Módulo de proveedores no implementado (DEP-02).")
+    return False
 
 
 def iniciar_reposicion_automatica(producto):

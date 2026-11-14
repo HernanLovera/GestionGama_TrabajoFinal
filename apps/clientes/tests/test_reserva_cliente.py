@@ -302,7 +302,7 @@ class TestAperturaDelEnlace:
 
         cambiar_producto(latex.producto, cant_stock=Decimal("51"))
         with sin_avisos():
-            latex.asociar_lotes(
+            latex.producto.cargar_lotes(
                 [
                     (Decimal("20"), date(2026, 11, 15)),
                     (Decimal("1"), date(2026, 11, 12)),
@@ -402,7 +402,9 @@ class TestAperturaDelEnlace:
 
         cambiar_producto(latex.producto, cant_stock=Decimal("30"))
         with sin_avisos():
-            latex.asociar_lotes([(Decimal("30"), date(2026, 12, 30))], fecha=date(2026, 11, 10))
+            latex.producto.cargar_lotes(
+                [(Decimal("30"), date(2026, 12, 30))], fecha=date(2026, 11, 10)
+            )
         with freeze_time(NOVIEMBRE):
             respuesta = abrir(cliente, CODIGO_LATEX)
         assert dice(respuesta, NO_DISPONIBLE)

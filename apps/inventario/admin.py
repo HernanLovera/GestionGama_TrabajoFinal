@@ -17,6 +17,7 @@ from .models import (
     Categoria,
     FormulaCalculo,
     HistorialProducto,
+    Lote,
     Marca,
     Modelo,
     ProductoEmpaquetado,
@@ -402,6 +403,24 @@ class HistorialProductoAdmin(admin.ModelAdmin):
     search_fields = ("cod_producto", "nombre")
     date_hierarchy = "fecha_hora"
     ordering = ("-fecha_hora", "-pk")
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False
+
+
+@admin.register(Lote)
+class LoteAdmin(admin.ModelAdmin):
+    """Los lotes solo se consultan: se cargan y modifican desde la ventana de los lotes."""
+
+    list_display = ("producto", "cant_unidades", "fecha_expiracion")
+    list_select_related = ("producto",)
+    ordering = ("producto__nombre", "fecha_expiracion")
 
     def has_add_permission(self, request):
         return False

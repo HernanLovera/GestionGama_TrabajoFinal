@@ -39,7 +39,7 @@ SIN_ACCESO = "No tiene acceso a los usuarios."
 SIN_RESULTADOS = "No se encontraron usuarios."
 SIN_ROLES = "El usuario no tiene roles asignados."
 NO_EXISTE = "El usuario no existe."
-MODIFICAR = 'aria-label="Modificar usuario"'
+MODIFICAR = 'aria-label="Modificar roles"'
 DAR_DE_BAJA = 'aria-label="Dar de baja usuario"'
 
 LOS_CINCO = ["Carlos Benítez", "María Gómez", "Ana López", "Ricardo Lovera", "Juan Pérez"]
@@ -398,7 +398,7 @@ class TestRolesYAcciones:
             assert MODIFICAR in fila(contenido, activo), activo
             assert DAR_DE_BAJA in fila(contenido, activo), activo
         gerente = fila(contenido, "Ricardo Lovera")
-        assert MODIFICAR in gerente
+        assert MODIFICAR not in gerente
         assert DAR_DE_BAJA not in gerente
         for sin_botones in ("María Gómez", "Ana López"):
             assert MODIFICAR not in fila(contenido, sin_botones), sin_botones

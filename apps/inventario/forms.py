@@ -1,5 +1,9 @@
 import re  # noqa
+from decimal import Decimal
+
 from django import forms  # noqa
+from django.core.exceptions import ValidationError
+from django.utils import timezone
 from .models import (
     Categoria,
     Modelo,
@@ -33,10 +37,12 @@ class FormulaForm(forms.Form):
     )
     ganancia = forms.IntegerField(
         min_value=1,
+        max_value=2147483647,
         error_messages={
             "required": "Todos los parámetros son obligatorios.",
             "invalid": "Los parámetros deben ser números enteros.",
             "min_value": "La ganancia debe ser mayor o igual a 1.",
+            "max_value": "La ganancia no puede superar 2.147.483.647.",
         },
     )
 
@@ -184,10 +190,12 @@ class UmbralForm(forms.Form):
 
     umbral_minimo = forms.IntegerField(
         min_value=0,
+        max_value=2147483647,
         error_messages={
             "required": "El umbral mínimo es obligatorio.",
             "invalid": "El umbral mínimo debe ser un número entero.",
             "min_value": "El umbral mínimo debe ser mayor o igual a 0.",
+            "max_value": "El umbral mínimo no puede superar 2.147.483.647.",
         },
     )
 
@@ -250,19 +258,24 @@ class ProductoEmpaquetadoForm(forms.Form):
         },
     )
     precio_compra = forms.DecimalField(
+        max_digits=10,
         decimal_places=2,
         error_messages={
             "required": "Ingrese el precio de compra.",
             "invalid": "El precio de compra debe ser un número.",
             "max_decimal_places": "El precio de compra admite hasta dos decimales.",
+            "max_digits": "El precio de compra no puede superar 99.999.999,99.",
+            "max_whole_digits": "El precio de compra no puede superar 99.999.999,99.",
         },
     )
     cant_reposicion = forms.IntegerField(
         min_value=1,
+        max_value=2147483647,
         error_messages={
             "required": "Ingrese la cantidad de reposición.",
             "invalid": "La cantidad de reposición debe ser un número entero.",
             "min_value": "La cantidad de reposición debe ser mayor a cero.",
+            "max_value": "La cantidad de reposición no puede superar 2.147.483.647.",
         },
     )
 
@@ -389,11 +402,14 @@ class ProductoEmpaquetadoAltaForm(forms.Form):
     # Contenido por paquete: mayor a cero, con hasta dos decimales si se mide
     # por peso (que sea entero si se mide por unidades se revisa en clean()).
     cant_paquete = forms.DecimalField(
+        max_digits=10,
         decimal_places=2,
         error_messages={
             "required": "Ingrese el contenido por paquete.",
             "invalid": "El contenido por paquete debe ser un número.",
             "max_decimal_places": "El contenido por paquete admite hasta dos decimales.",
+            "max_digits": "El contenido por paquete no puede superar 99.999.999,99.",
+            "max_whole_digits": "El contenido por paquete no puede superar 99.999.999,99.",
         },
     )
     es_fraccionable = forms.BooleanField(required=False)
@@ -402,34 +418,43 @@ class ProductoEmpaquetadoAltaForm(forms.Form):
     # Datos opcionales: si quedan vacíos, el modelo les da su valor por defecto.
     precio_compra = forms.DecimalField(
         required=False,
+        max_digits=10,
         decimal_places=2,
         error_messages={
             "invalid": "El precio de compra debe ser un número.",
             "max_decimal_places": "El precio de compra admite hasta dos decimales.",
+            "max_digits": "El precio de compra no puede superar 99.999.999,99.",
+            "max_whole_digits": "El precio de compra no puede superar 99.999.999,99.",
         },
     )
     cant_stock = forms.IntegerField(
         required=False,
         min_value=0,
+        max_value=99999999,
         error_messages={
             "invalid": "El stock debe ser un número entero.",
             "min_value": "El stock no puede ser negativo.",
+            "max_value": "El stock no puede superar 99.999.999.",
         },
     )
     umbral_minimo = forms.IntegerField(
         required=False,
         min_value=0,
+        max_value=2147483647,
         error_messages={
             "invalid": "El umbral mínimo debe ser un número entero.",
             "min_value": "El umbral mínimo no puede ser negativo.",
+            "max_value": "El umbral mínimo no puede superar 2.147.483.647.",
         },
     )
     cant_reposicion = forms.IntegerField(
         required=False,
         min_value=1,
+        max_value=2147483647,
         error_messages={
             "invalid": "La cantidad de reposición debe ser un número entero.",
             "min_value": "La cantidad de reposición debe ser mayor a cero.",
+            "max_value": "La cantidad de reposición no puede superar 2.147.483.647.",
         },
     )
 
@@ -666,3 +691,106 @@ def datos_ocultos(form):
             valor = valor.pk
         datos.append((campo, str(valor)))
     return datos
+
+
+# ----------------------------------------------------------------------------
+# Las ventanas de los lotes
+# ----------------------------------------------------------------------------
+
+
+def unidades_por_cargar(producto, lotes):
+    """Las unidades del producto que la lista de lotes todavía no carga."""
+    return producto.cant_stock - sum((lote["cantidad"] for lote in lotes), Decimal("0"))
+
+
+class QuitarLoteForm(forms.Form):
+    """
+    El lote que se saca con "-" en la ventana de los lotes, por su
+    identificador. Tiene que ser uno de la lista de la ventana: si no está (un
+    pedido alterado, o la lista ya cambió en otra pestaña), no se saca nada.
+    """
+
+    quitar = forms.CharField()
+
+    def __init__(self, *args, lotes, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.lotes = lotes
+
+    def clean_quitar(self):
+        quitar = self.cleaned_data["quitar"]
+        if quitar not in {lote["id"] for lote in self.lotes}:
+            raise ValidationError("El lote no está en la lista.")
+        return quitar
+
+
+class CargaDeLotesForm(forms.Form):
+    """
+    Confirmar los lotes de la ventana: controla que la lista cargue todas las
+    unidades del producto. No tiene campos: la lista está en la sesión del
+    usuario, no la envía el navegador.
+    """
+
+    def __init__(self, *args, lotes, producto, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.lotes = lotes
+        self.producto = producto
+
+    def clean(self):
+        por_cargar = unidades_por_cargar(self.producto, self.lotes)
+        if por_cargar > 0:
+            raise ValidationError(f"Faltan cargar {por_cargar.normalize():f} unidades.")
+        return super().clean()
+
+
+class LoteForm(forms.Form):
+    """
+    El lote que se agrega con "+" en la ventana de los lotes: la cantidad y la
+    fecha de vencimiento, que se elige en el calendario del navegador y llega
+    como AAAA-MM-DD.
+
+    Recibe el producto, para saber si admite decimales (un
+    fraccionado por peso, hasta dos), y las unidades que faltan por cargar,
+    que la cantidad no puede superar.
+    """
+
+    cantidad = forms.DecimalField(
+        decimal_places=2,
+        error_messages={
+            "required": "Ingrese la cantidad del lote.",
+            "invalid": "La cantidad debe ser un número.",
+            "max_decimal_places": "La cantidad admite hasta dos decimales.",
+        },
+    )
+    fecha = forms.DateField(
+        input_formats=["%Y-%m-%d"],
+        error_messages={
+            "required": "Ingrese la fecha de vencimiento.",
+            "invalid": "Elija una fecha válida.",
+        },
+    )
+
+    def __init__(self, *args, producto, por_cargar, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.producto = producto
+        self.por_cargar = por_cargar
+
+    def clean_cantidad(self):
+        cantidad = self.cleaned_data["cantidad"]
+        if cantidad <= 0:
+            raise ValidationError("La cantidad debe ser mayor a 0.")
+        if not self.producto.admite_stock_decimal() and cantidad != cantidad.to_integral_value():
+            raise ValidationError("La cantidad debe ser un número entero.")
+        if cantidad > self.por_cargar:
+            faltan = self.por_cargar.normalize()
+            raise ValidationError(
+                f"La cantidad no puede superar las {faltan:f} unidades por cargar."
+            )
+        return cantidad
+
+    def clean_fecha(self):
+        # El calendario no ofrece días pasados, pero el pedido puede armarse a
+        # mano: la fecha se vuelve a controlar acá.
+        fecha = self.cleaned_data["fecha"]
+        if fecha < timezone.localdate():
+            raise ValidationError("La fecha de vencimiento no puede ser anterior a hoy.")
+        return fecha

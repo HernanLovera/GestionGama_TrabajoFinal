@@ -1,5 +1,5 @@
 {% comment %}
-  MODIFICAR LOS LOTES DE UN DESCUENTO POR EXPIRACION - Gestion Gama
+  MODIFICAR LOS LOTES DE UN PRODUCTO EXPIRABLE - Gestion Gama
   ----------------------------------------------------------------------------
   La lista la guarda el servidor (en la sesion): "+" agrega un lote, "-" lo
   saca (por su identificador) y "Confirmar" guarda la lista. Nada se guarda
@@ -18,9 +18,9 @@
 
             <div class="modal-encabezado">
                 {% if automatica %}
-                <h2 class="modal-titulo" id="titulo-modificar-lotes">Cargar lotes de {{ descuento.nombre_desc }}</h2>
+                <h2 class="modal-titulo" id="titulo-modificar-lotes">Cargar lotes de {{ producto.nombre }}</h2>
                 {% else %}
-                <h2 class="modal-titulo" id="titulo-modificar-lotes">Modificar lotes de {{ descuento.nombre_desc }}</h2>
+                <h2 class="modal-titulo" id="titulo-modificar-lotes">Modificar lotes de {{ producto.nombre }}</h2>
                 <button type="button" class="modal-cerrar" onclick="cerrarModal()" aria-label="Cancelar">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
                          stroke-width="2" aria-hidden="true">
@@ -55,7 +55,7 @@
             {% endif %}
 
             <form class="lote-nuevo"
-                  hx-post="{% url 'descuentos:agregar_lote' descuento.pk %}"
+                  hx-post="{% url 'inventario:agregar_lote' producto.pk %}"
                   hx-target="#modal-contenedor"
                   hx-swap="innerHTML"
                   data-sin-carga>
@@ -93,7 +93,7 @@
                         <td class="num">{{ lote.cantidad|floatformat:"-2" }}</td>
                         <td class="centro">
                             <button type="button" class="btn-tabla"
-                                    hx-post="{% url 'descuentos:quitar_lote' descuento.pk %}"
+                                    hx-post="{% url 'inventario:quitar_lote' producto.pk %}"
                                     hx-vals='{"quitar": "{{ lote.id }}"}'
                                     hx-target="#modal-contenedor"
                                     hx-swap="innerHTML"
@@ -109,7 +109,7 @@
 
             <div class="modal-acciones">
                 <button type="button" class="btn btn-primario"
-                        hx-post="{% url 'descuentos:aplicar_lotes' descuento.pk %}"
+                        hx-post="{% url 'inventario:aplicar_lotes' producto.pk %}"
                         hx-target="#modal-contenedor"
                         hx-swap="innerHTML"
                         data-sin-carga>Confirmar</button>

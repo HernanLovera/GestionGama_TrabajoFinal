@@ -7,7 +7,8 @@ como lo haría el navegador, y verifican lo que recibe el usuario, los avisos al
 gerente y la tarea de las sesiones vencidas.
 
 Fuentes: CU-49, CU-50, R-10 y las decisiones del autor D-583 a D-593
-(docs/Usuarios/pruebas/PRUEBAS_usuarios_pantallas.md), con D-245 y D-246.
+(docs/Usuarios/pruebas/PRUEBAS_usuarios_pantallas.md), con D-245 y D-246. Los
+avisos que llegan en la dirección del inicio de sesión, con D-598 y D-676.
 
 Del código existente se toman solo los nombres de las URL de las pantallas del
 menú (inventario, ventas, clientes y descuentos), la del inicio de sesión y la
@@ -62,6 +63,11 @@ SIN_PANTALLA = (
     "Comuníquese con el gerente del sistema para que le asigne uno."
 )
 CONFIRMA = "¿Está seguro de que quiere cerrar la sesión?"
+AVISO_VENCIDA = "Su sesión venció. Inicie sesión nuevamente."
+AVISO_REGISTRO = (
+    "Su registro quedó pendiente de confirmación. Le avisaremos por correo cuando el "
+    "gerente lo apruebe."
+)
 
 INICIO = "Inicio de sesión"
 CIERRE = "Cierre de sesión"
@@ -575,3 +581,69 @@ def test_las_pantallas_no_se_guardan_en_el_navegador(client, juan):
     for respuesta in respuestas:
         assert respuesta.status_code == 200
         assert "no-store" in respuesta.headers.get("Cache-Control", "")
+
+
+# ############################################################################
+# 7. LOS AVISOS DEL INICIO DE SESIÓN
+# ############################################################################
+
+
+@pytest.mark.django_db
+class TestLosAvisosDelInicioDeSesion:
+    @pytest.mark.parametrize(
+        "marcas, con_vencida, con_registro",
+        [
+            ({"sesion_vencida": "1"}, True, False),
+            ({"registro": "pendiente"}, False, True),
+            ({"sesion_vencida": "1", "registro": "pendiente"}, True, True),
+            ({}, False, False),
+            ({"sesion_vencida": ""}, False, False),
+            ({"sesion_vencida": "hola"}, False, False),
+            ({"registro": "otro"}, False, False),
+            ({"sesion_vencida": " 1"}, False, False),
+            ({"registro": " pendiente "}, False, False),
+            ({"sesion_vencida": "\x00"}, False, False),
+            ({"sesion_vencida": "1", "registro": "\x00"}, False, False),
+        ],
+        ids=[
+            "vencida",
+            "registro",
+            "los-dos",
+            "sin-marcas",
+            "vencida-vacia",
+            "vencida-hola",
+            "registro-otro",
+            "vencida-con-espacio",
+            "registro-con-espacios",
+            "vencida-nulo",
+            "registro-nulo",
+        ],
+    )
+    def test_los_avisos_de_la_direccion(self, client, db, marcas, con_vencida, con_registro):
+        """[CP-1277] Pasos 1 a 6."""
+        respuesta = client.get(reverse(URL_LOGIN), marcas)
+
+        assert respuesta.status_code == 200
+        assert 'name="correo"' in texto(respuesta)
+        assert (AVISO_VENCIDA in texto(respuesta)) == con_vencida
+        assert (AVISO_REGISTRO in texto(respuesta)) == con_registro
+
+    def test_al_enviar_el_formulario_no_hay_avisos(self, client, db):
+        """[CP-1277] Paso 7."""
+        crear_usuario(
+            roles=Rol.objects.filter(pk=1),
+            nombre_usuario="Ricardo",
+            apellido_usuario="Lovera",
+            correo_usuario="ricardo@gama.com",
+        )
+
+        respuesta = client.post(
+            reverse(URL_LOGIN) + "?sesion_vencida=1&registro=pendiente",
+            {"correo": "ricardo@gama.com", "contrasena": OTRA},
+        )
+
+        assert respuesta.status_code == 200
+        assert INVALIDAS in texto(respuesta)
+        assert AVISO_VENCIDA not in texto(respuesta)
+        assert AVISO_REGISTRO not in texto(respuesta)
+        assert not con_sesion(client)

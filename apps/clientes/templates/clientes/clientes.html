@@ -80,7 +80,7 @@
       hx-target="#tabla-clientes"
       hx-swap="outerHTML"
       hx-push-url="true"
-      hx-trigger="change, keyup changed delay:400ms from:#f-buscar"
+      hx-trigger="change[target.id != 'f-buscar'], input changed delay:400ms from:#f-buscar"
       data-sin-carga>
     <div class="panel">
         <div class="panel-cuerpo">

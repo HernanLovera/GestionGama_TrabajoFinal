@@ -158,9 +158,12 @@
     hx-trigger  define que eventos disparan la peticion. "change" cubre los
                 desplegables y los radio (el evento burbujea desde cada campo
                 hasta el formulario, y tambien llega desde los desplegables de
-                categoria, que pertenecen al formulario por su atributo form);
-                "submit" lo usa el boton de limpiar; y la tercera condicion
-                filtra mientras se escribe, esperando 400 ms sin teclas para no
+                categoria, que pertenecen al formulario por su atributo form),
+                pero no el campo de texto: al salir de el (por ejemplo, al
+                hacer clic en un producto) volveria a buscar lo mismo y
+                reemplazaria la tabla. "submit" lo usa el boton de limpiar; y la
+                tercera condicion filtra con cada cambio del texto (teclas,
+                pegar, autocompletar o borrar), esperando 400 ms para no
                 consultar en cada pulsacion. No hay boton "Buscar": la busqueda
                 ocurre sola. La ultima condicion vuelve a filtrar cuando el alta
                 o la baja de una clasificacion avisa que cambiaron: asi los
@@ -178,7 +181,7 @@
       hx-swap="outerHTML"
       hx-push-url="true"
       hx-indicator="#tabla-productos"
-      hx-trigger="change, submit, keyup changed delay:400ms from:#f-buscar, clasificacionesActualizadas from:body"
+      hx-trigger="change[target.id != 'f-buscar'], submit, input changed delay:400ms from:#f-buscar, clasificacionesActualizadas from:body"
       data-sin-carga>
 <div class="panel">
     <div class="panel-cuerpo">

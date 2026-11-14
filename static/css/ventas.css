@@ -102,40 +102,6 @@
 }
 
 /* ---------------------------------------------------------------------------
-   BOTÓN DE LISTA DE PRODUCTOS
-
-   Va en su propia columna y no entre las acciones porque no modifica nada:
-   solo muestra información. Lleva texto además del icono para que esa
-   diferencia quede clara sin necesidad de pasar el mouse.
-   --------------------------------------------------------------------------- */
-.btn-lista-productos {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    padding: 5px 11px;
-    background: var(--input-bg);
-    border: 1px solid var(--input-border);
-    color: var(--texto-secundario);
-    font-family: inherit;
-    font-size: 0.6rem;
-    letter-spacing: 0.8px;
-    text-transform: uppercase;
-    cursor: pointer;
-    transition: all 0.2s ease;
-}
-
-.btn-lista-productos:hover {
-    border-color: var(--acento);
-    color: var(--acento);
-}
-
-.btn-lista-productos svg {
-    width: 13px;
-    height: 13px;
-    flex-shrink: 0;
-}
-
-/* ---------------------------------------------------------------------------
    DETALLE DE LA FILA
 
    Ganancias y pérdidas van con colores opuestos: son las dos caras del mismo
@@ -325,20 +291,39 @@
     margin-bottom: 14px;
 }
 
-.venta-anular textarea {
-    resize: vertical;
+/* Los campos y los botones, uno debajo del otro con la misma separación que
+   los de Registrar venta. */
+.venta-anular form {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
 }
 
 /* ---------------------------------------------------------------------------
-   VENTANA DE LA CANCELACION DE UNA RESERVA
+   VENTANAS DE LA CANCELACION Y LA CONFIRMACION DE UNA RESERVA
 
-   Las dos columnas del detalle y, debajo, la pregunta con sus botones. La
-   línea divisoria la separa del detalle, como la que separa los datos de los
-   productos.
+   Las dos columnas del detalle y, debajo, la pregunta con sus botones (la
+   cancelación) o el paso del cobro (la confirmación). La línea divisoria la
+   separa del detalle, como la que separa los datos de los productos.
    --------------------------------------------------------------------------- */
-.reserva-cancelar {
+.reserva-cancelar,
+.reserva-confirmar {
     padding: 18px 24px 22px;
     border-top: 1px solid var(--linea);
+}
+
+/* El título de la confirmación va arriba de las columnas, con su mismo
+   relleno, para quedar alineado con "Datos de la reserva". */
+.modal-caja-venta > .modal-titulo {
+    margin: 0;
+    padding: 22px 24px 0;
+}
+
+/* El método de pago: el mismo ancho que en Registrar venta, para que el
+   selector no se estire por toda la ventana. */
+.reserva-confirmar .venta-campo-bloque {
+    max-width: 260px;
+    margin-bottom: 14px;
 }
 
 /* ---------------------------------------------------------------------------

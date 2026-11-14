@@ -3,7 +3,7 @@ Pruebas de los puntos de contacto de descuentos con inventario — Gestión Gama
 
 Pruebas unitarias de las funciones de `apps/descuentos/servicios.py` que usa
 inventario y que solo necesitan el modelo de descuentos (paso 2 del plan del
-módulo): DEP-04, DEP-07c, DEP-07d y DEP-10. Y DEP-07a, que da la ventana del alta
+módulo): DEP-04, DEP-10 y DEP-11 (D-717). Y DEP-07a, que da la ventana del alta
 automática del descuento por expiración (paso 9, D-216, D-220), y DEP-07b, que da
 la ventana de la carga automática de los lotes (paso 11c, D-234, D-251). Y el
 reparto de las unidades de un producto entre sus descuentos, que usa la venta
@@ -24,19 +24,15 @@ from django.contrib.sessions.middleware import SessionMiddleware
 from django.urls import reverse
 from freezegun import freeze_time
 
-from apps.descuentos.models import DescPorExpiracion, DescPorPlazo, Lote
+from apps.descuentos.models import DescPorExpiracion, DescPorPlazo
 from apps.descuentos.servicios import (
-    descontar_lotes_por_fraccionamiento,
-    descontar_unidades_de_lotes,
+    actualizar_descuento_expiracion,
     descuentos_del_producto,
-    devolver_unidades_a_lotes,
     quitar_de_descuentos,
     repartir_en_descuentos,
-    solicitar_carga_de_lotes,
     solicitar_descuento_expiracion,
 )
-from apps.inventario.models import ProductoEmpaquetado, ProductoFraccionado
-from apps.ventas.models import OrdenPago
+from apps.inventario.models import Lote, ProductoEmpaquetado
 from apps.usuarios.tests.ayudantes import crear_usuario, rol_sin_permiso
 from apps.roles.models import Rol
 
@@ -48,28 +44,17 @@ def lotes(descuento):
     """Los lotes del descuento como pares (cantidad, días hasta el vencimiento)."""
     return [
         (lote.cant_unidades, (lote.fecha_expiracion - HOY).days)
-        for lote in descuento.lotes.order_by("fecha_expiracion")
+        for lote in descuento.producto.lotes.order_by("fecha_expiracion")
     ]
 
 
 @pytest.fixture
 def con_lotes(desc_expiracion):
     """El descuento de LAT004 (stock 30) con lotes de 10 (vence en 20 días) y 20 (en 60)."""
-    desc_expiracion.asociar_lotes([(Decimal("10"), en(20)), (Decimal("20"), en(60))], fecha=HOY)
+    desc_expiracion.producto.cargar_lotes(
+        [(Decimal("10"), en(20)), (Decimal("20"), en(60))], fecha=HOY
+    )
     return desc_expiracion
-
-
-@pytest.fixture
-def cemento_con_descuentos(fraccionado_por_peso):
-    """
-    CEM001 (12 bolsas de 25 kg) con descuento por expiración y lotes de 4 bolsas (vencen
-    en 20 días) y 8 (en 60); su fraccionado CEM001F con su propio descuento por expiración.
-    """
-    paquete = fraccionado_por_peso.producto_origen
-    desc_paquete = DescPorExpiracion.crear("Vto cemento", 30, 5, paquete)
-    desc_paquete.asociar_lotes([(Decimal("4"), en(20)), (Decimal("8"), en(60))], fecha=HOY)
-    desc_fraccionado = DescPorExpiracion.crear("Vto cemento suelto", 40, 5, fraccionado_por_peso)
-    return paquete, desc_paquete, desc_fraccionado
 
 
 # ############################################################################
@@ -91,7 +76,7 @@ class TestQuitarDeDescuentos:
 
         con_lotes.refresh_from_db()
         assert con_lotes.baja is True
-        assert con_lotes.lotes.count() == 2  # se conserva la trazabilidad
+        assert con_lotes.producto.lotes.count() == 2  # los lotes son del producto
 
     def test_conserva_los_descuentos_por_plazo(self, desc_plazo, paquete):
         """[CP-339]"""
@@ -111,112 +96,6 @@ class TestQuitarDeDescuentos:
         quitar_de_descuentos(paquete_expirable)  # no informa ningún error
 
         assert not DescPorExpiracion.objects.filter(baja=False).exists()
-
-
-# ############################################################################
-# 16. DESCONTAR UNIDADES DE LOS LOTES (DEP-07d) — RNF-05, D-77, D-172, D-175
-# ############################################################################
-
-
-class TestDescontarUnidadesDeLotes:
-    def test_descuenta_desde_el_que_vence_primero(self, con_lotes, paquete_expirable):
-        """[CP-341]"""
-        descontar_unidades_de_lotes(paquete_expirable, Decimal("15"))
-
-        assert lotes(con_lotes) == [(Decimal("15"), 60)]
-
-    @pytest.mark.parametrize("caso", ["sin_descuento", "dado_de_baja"])
-    def test_sin_descuento_vigente_no_hace_nada(self, request, paquete_expirable, caso):
-        """[CP-342]"""
-        if caso == "dado_de_baja":
-            descuento = request.getfixturevalue("con_lotes")
-            descuento.dar_baja()
-
-        descontar_unidades_de_lotes(paquete_expirable, Decimal("15"))  # no informa ningún error
-
-        if caso == "dado_de_baja":
-            assert lotes(descuento) == [(Decimal("10"), 20), (Decimal("20"), 60)]
-
-    def test_mas_de_lo_cargado_descuenta_lo_cargado(self, desc_expiracion, paquete_expirable):
-        """[CP-343]"""
-        desc_expiracion.lotes.create(cant_unidades=Decimal("10"), fecha_expiracion=en(20))
-
-        descontar_unidades_de_lotes(paquete_expirable, Decimal("15"))  # no informa ningún error
-
-        assert lotes(desc_expiracion) == []
-
-
-# ############################################################################
-# 17. LOTES AL FRACCIONAR (DEP-07c) — CU-25, CU-91 alternativa 1, D-71 a D-74,
-#     D-173, D-175
-# ############################################################################
-
-
-class TestDescontarLotesPorFraccionamiento:
-    def test_paquete_y_fraccionado_con_descuento(self, cemento_con_descuentos):
-        """[CP-344]"""
-        paquete, desc_paquete, _ = cemento_con_descuentos
-
-        propuesta = descontar_lotes_por_fraccionamiento(paquete, 5)
-
-        assert lotes(desc_paquete) == [(Decimal("7"), 60)]  # 4 + 1 de 8
-        assert propuesta == [(en(20), Decimal("100")), (en(60), Decimal("25"))]
-
-    def test_solo_el_paquete_con_descuento(self, cemento_con_descuentos):
-        """[CP-345]"""
-        paquete, desc_paquete, desc_fraccionado = cemento_con_descuentos
-        desc_fraccionado.dar_baja()
-
-        propuesta = descontar_lotes_por_fraccionamiento(paquete, 5)
-
-        assert lotes(desc_paquete) == [(Decimal("7"), 60)]
-        assert propuesta is None
-
-    def test_solo_el_fraccionado_con_descuento(self, cemento_con_descuentos):
-        """[CP-346]"""
-        paquete, desc_paquete, _ = cemento_con_descuentos
-        desc_paquete.dar_baja()
-
-        propuesta = descontar_lotes_por_fraccionamiento(paquete, 5)
-
-        assert propuesta == []  # carga manual
-        assert lotes(desc_paquete) == [(Decimal("4"), 20), (Decimal("8"), 60)]
-
-    def test_ninguno_con_descuento(self, paquete_expirable_por_peso):
-        """[CP-347]"""
-        assert descontar_lotes_por_fraccionamiento(paquete_expirable_por_peso, 5) is None
-
-    def test_paquete_con_menos_lotes_cargados(self, cemento_con_descuentos):
-        """[CP-348]"""
-        paquete, desc_paquete, _ = cemento_con_descuentos
-        desc_paquete.lotes.filter(fecha_expiracion=en(60)).delete()  # quedan 4 bolsas cargadas
-
-        propuesta = descontar_lotes_por_fraccionamiento(paquete, 5)
-
-        assert lotes(desc_paquete) == []
-        assert propuesta == [(en(20), Decimal("100"))]
-
-    def test_la_propuesta_tiene_dos_decimales_como_mucho(self, cemento_con_descuentos):
-        """[CP-493]"""
-        _, desc_paquete, desc_fraccionado = cemento_con_descuentos
-        # El paquete como lo usa la pantalla, leído de la base: su contenido y sus
-        # lotes tienen dos decimales (25.00, 4.00). El lote de 4 bolsas se toma
-        # entero, así que su cantidad sale de la base.
-        paquete = ProductoEmpaquetado.objects.get(pk=desc_paquete.producto_id)
-
-        propuesta = descontar_lotes_por_fraccionamiento(paquete, 5)
-
-        assert propuesta == [(en(20), Decimal("100")), (en(60), Decimal("25"))]
-        for _, cantidad in propuesta:
-            assert -cantidad.as_tuple().exponent <= 2  # como mucho dos decimales
-        # Se puede guardar tal cual en el fraccionado (que recibió los 125 kg).
-        ProductoFraccionado.objects.filter(pk=desc_fraccionado.producto_id).update(
-            cant_stock=Decimal("125")
-        )
-        desc_fraccionado.asociar_lotes(
-            [(cantidad, vence) for vence, cantidad in propuesta], fecha=HOY
-        )
-        assert lotes(desc_fraccionado) == [(Decimal("100"), 20), (Decimal("25"), 60)]
 
 
 # ############################################################################
@@ -281,59 +160,6 @@ class TestSolicitarDescuentoExpiracion:
         assert direccion is None
 
 
-class TestSolicitarCargaDeLotes:
-    @pytest.fixture
-    def pedido(self, rf, db):
-        """El pedido de la pantalla que provocó el aumento, de un empleado con sesión."""
-        pedido = rf.post("/")
-        SessionMiddleware(lambda request: None).process_request(pedido)
-        pedido.user = crear_usuario(
-            roles=Rol.objects.filter(pk=2), correo_usuario="empleado@gama.com"
-        )
-        return pedido
-
-    def test_con_unidades_por_cargar_devuelve_la_ventana(self, pedido, desc_expiracion):
-        """[CP-476]"""
-        # LAT004 tiene 30 unidades en stock y su descuento no tiene lotes.
-        direccion = solicitar_carga_de_lotes(pedido, desc_expiracion.producto)
-
-        assert direccion == reverse("descuentos:cargar_lotes", args=[desc_expiracion.pk])
-
-    @pytest.mark.parametrize(
-        "caso", ["sin_descuento", "dado_de_baja", "sin_permiso", "todo_cargado"]
-    )
-    def test_cuando_no_corresponde_no_hay_ventana(self, pedido, paquete_expirable, caso):
-        """[CP-476]"""
-        if caso != "sin_descuento":
-            descuento = DescPorExpiracion.crear("Vencimiento latex", 25, 10, paquete_expirable)
-        if caso == "dado_de_baja":
-            descuento.dar_baja()
-        elif caso == "todo_cargado":
-            descuento.asociar_lotes([(Decimal("30"), en(60))])
-
-        if caso == "sin_permiso":
-            pedido.user.roles.set([rol_sin_permiso("descuentos.cargar_lotes")])
-
-        direccion = solicitar_carga_de_lotes(pedido, paquete_expirable)
-
-        assert direccion is None
-
-    def test_con_una_propuesta_lleva_a_la_ventana_de_la_propuesta(self, pedido, desc_expiracion):
-        """[CP-483]"""
-        propuesta = [(en(20), Decimal("30"))]
-
-        direccion = solicitar_carga_de_lotes(pedido, desc_expiracion.producto, propuesta)
-
-        assert direccion == reverse("descuentos:propuesta_lotes", args=[desc_expiracion.pk])
-
-    def test_sin_propuesta_lleva_a_la_carga(self, pedido, desc_expiracion):
-        """[CP-483]"""
-        # El fraccionado tiene descuento, pero no hubo lotes que descontar del paquete.
-        direccion = solicitar_carga_de_lotes(pedido, desc_expiracion.producto, [])
-
-        assert direccion == reverse("descuentos:cargar_lotes", args=[desc_expiracion.pk])
-
-
 # ############################################################################
 # 24. REPARTO DE LAS UNIDADES ENTRE LOS DESCUENTOS — RNF-04, RNF-05, D-303, D-333
 # ############################################################################
@@ -357,7 +183,9 @@ def latex_con_lotes(desc_expiracion):
     "Vencimiento latex" (25 %, 10 días de anticipación) de LAT004 (stock 30), con el
     lote A de 6 unidades (vence en 3 días) y el B de 24 (en 40).
     """
-    desc_expiracion.asociar_lotes([(Decimal("6"), en(3)), (Decimal("24"), en(40))], fecha=HOY)
+    desc_expiracion.producto.cargar_lotes(
+        [(Decimal("6"), en(3)), (Decimal("24"), en(40))], fecha=HOY
+    )
     return desc_expiracion.producto
 
 
@@ -434,7 +262,9 @@ class TestRepartirEnDescuentos:
 
     def test_todas_en_lotes_por_vencer_una_sola_parte(self, desc_expiracion):
         """[CP-599]"""
-        desc_expiracion.asociar_lotes([(Decimal("6"), en(3)), (Decimal("24"), en(7))], fecha=HOY)
+        desc_expiracion.producto.cargar_lotes(
+            [(Decimal("6"), en(3)), (Decimal("24"), en(7))], fecha=HOY
+        )
 
         assert partes(repartir_en_descuentos(desc_expiracion.producto, Decimal("10"), HOY)) == [
             ("Vencimiento latex", 10)
@@ -443,7 +273,7 @@ class TestRepartirEnDescuentos:
     def test_limites_de_la_anticipacion_y_lotes_vencidos(self, desc_expiracion):
         """[CP-600]"""
         # Lotes cargados dos días antes: el de 2 unidades venció ayer y sigue sin eliminar.
-        desc_expiracion.asociar_lotes(
+        desc_expiracion.producto.cargar_lotes(
             [
                 (Decimal("2"), en(-1)),
                 (Decimal("3"), en(0)),
@@ -483,7 +313,7 @@ class TestRepartirEnDescuentos:
 
     def test_expiracion_sin_lotes_por_vencer_no_se_aplica(self, desc_expiracion):
         """[CP-603]"""
-        desc_expiracion.asociar_lotes([(Decimal("30"), en(40))], fecha=HOY)
+        desc_expiracion.producto.cargar_lotes([(Decimal("30"), en(40))], fecha=HOY)
 
         assert partes(repartir_en_descuentos(desc_expiracion.producto, Decimal("10"), HOY)) == [
             (None, 10)
@@ -492,7 +322,9 @@ class TestRepartirEnDescuentos:
     def test_fraccionado_por_peso(self, fraccionado_por_peso):
         """[CP-604]"""
         descuento = DescPorExpiracion.crear("Vencimiento cemento", 15, 10, fraccionado_por_peso)
-        descuento.asociar_lotes([(Decimal("2.5"), en(2)), (Decimal("35"), en(73))], fecha=HOY)
+        descuento.producto.cargar_lotes(
+            [(Decimal("2.5"), en(2)), (Decimal("35"), en(73))], fecha=HOY
+        )
 
         assert partes(repartir_en_descuentos(fraccionado_por_peso, Decimal("4.25"), HOY)) == [
             ("Vencimiento cemento", Decimal("2.5")),
@@ -501,111 +333,69 @@ class TestRepartirEnDescuentos:
 
 
 # ############################################################################
-# 26. DEVOLVER UNIDADES A LOS LOTES (paso 8 de ventas) — RNF-05, RNF-07,
-#     D-269, D-340, D-371, D-375
+# 31. EL PUNTO DE CONTACTO CON INVENTARIO (DEP-11) — RNF-05, RNF-06; D-455, D-717
 # ############################################################################
 
 
-class TestDevolverUnidadesALotes:
-    """El 27/10/2026, con LAT001 (stock 10) y "Liquidación látex" (30 %, 5 días)."""
-
-    @pytest.fixture(autouse=True)
-    def reloj(self):
-        with freeze_time("2026-10-27 13:30:00"):  # 10:30 en la hora local
-            yield
-
-    @pytest.fixture
-    def latex(self, datos_paquete):
-        return ProductoEmpaquetado.crear(
+class TestActualizarDescuentoExpiracion:
+    def test_actualiza_el_descuento_del_producto(
+        self, desc_expiracion, paquete_expirable, datos_paquete
+    ):
+        """[CP-1323]"""
+        paquete_expirable.cargar_lotes([(Decimal("30"), en(60))], fecha=HOY)
+        desc_expiracion.refresh_from_db()
+        assert desc_expiracion.estado_desc == "Inactivo"
+        tornillos = ProductoEmpaquetado.crear(
             **dict(
                 datos_paquete,
-                nombre="Látex interior 4 L",
-                cod_producto="LAT001",
+                nombre="Pegamento 1 L",
+                cod_producto="TOR002",
                 es_expirable=True,
                 cant_stock=Decimal("10"),
             )
         )
+        tornillos.cargar_lotes([(Decimal("10"), en(60))], fecha=HOY)
 
-    @pytest.fixture
-    def liquidacion(self, latex):
-        """Con solo el lote B de 10, que vence el 06/12/2026: inactivo."""
-        descuento = DescPorExpiracion.crear("Liquidación látex", 30, 5, latex)
-        descuento.asociar_lotes([(Decimal("10"), date(2026, 12, 6))], fecha=date(2026, 10, 27))
-        return descuento
-
-    def test_suma_al_lote_o_lo_vuelve_a_crear(self, latex, liquidacion):
-        """[CP-738]"""
-        assert liquidacion.estado_desc == "Inactivo"
-
-        devolver_unidades_a_lotes(
-            latex, [(date(2026, 10, 30), Decimal("6")), (date(2026, 12, 6), Decimal("4"))]
-        )
-
-        assert fechas_y_cantidades(liquidacion) == [
-            (date(2026, 10, 30), 6),
-            (date(2026, 12, 6), 14),
-        ]
-        liquidacion.refresh_from_db()
-        assert liquidacion.estado_desc == "Activo"
-
-        devolver_unidades_a_lotes(latex, [(date(2026, 10, 20), Decimal("2"))])
-
-        assert fechas_y_cantidades(liquidacion)[0] == (date(2026, 10, 20), 2)
-        assert ProductoEmpaquetado.objects.get(pk=latex.pk).cant_stock == 10
-
-    def test_sin_un_descuento_vigente_no_toca_los_lotes(self, latex, liquidacion, datos_paquete):
-        """[CP-739]"""
-        tornillo = ProductoEmpaquetado.crear(**datos_paquete)
-        liquidacion.dar_baja()
-
-        devolver_unidades_a_lotes(latex, [(date(2026, 10, 30), Decimal("6"))])
-        devolver_unidades_a_lotes(tornillo, [(date(2026, 10, 30), Decimal("2"))])
-
-        assert fechas_y_cantidades(liquidacion) == [(date(2026, 12, 6), 10)]
-        assert Lote.objects.count() == 1
-        assert ProductoEmpaquetado.objects.get(pk=latex.pk).cant_stock == 10
-        assert ProductoEmpaquetado.objects.get(pk=tornillo.pk).cant_stock == 40
-
-
-class TestCargaDeLotesConOrdenesVencidas:
-    def test_la_carga_vence_primero_las_ordenes(self, datos_paquete):
-        """[CP-740]"""
-        with (
-            patch("apps.inventario.models.iniciar_reposicion_automatica"),
-            freeze_time("2026-10-27 13:30:00") as reloj,  # 10:30 en la hora local
-        ):
-            cajero = crear_usuario(
-                roles=Rol.objects.filter(pk=2), correo_usuario="cajero1@gama.com"
-            )
-            latex = ProductoEmpaquetado.crear(
-                **dict(
-                    datos_paquete,
-                    nombre="Látex interior 4 L",
-                    cod_producto="LAT001",
-                    es_expirable=True,
-                    cant_stock=Decimal("16"),
+        def guardar(lotes):
+            """Guarda los lotes de LAT004 sin las operaciones del producto."""
+            Lote.objects.filter(producto_id=paquete_expirable.pk).delete()
+            for cantidad, dias in lotes:
+                Lote.objects.create(
+                    producto=paquete_expirable,
+                    cant_unidades=Decimal(cantidad),
+                    fecha_expiracion=en(dias),
                 )
+
+        def estado():
+            return DescPorExpiracion.objects.get(pk=desc_expiracion.pk).estado_desc
+
+        with patch("apps.clientes.servicios.notificar_promocion") as notificar:
+            # Paso 1: entra un lote en la anticipación.
+            guardar([("10", 5), ("20", 60)])
+            actualizar_descuento_expiracion(paquete_expirable, {en(60): Decimal("30")}, HOY)
+            assert estado() == "Activo"
+            assert notificar.call_count == 1
+
+            # Paso 2: con los lotes actuales como los de antes, no se pide.
+            actualizar_descuento_expiracion(
+                paquete_expirable, {en(5): Decimal("10"), en(60): Decimal("20")}, HOY
             )
-            descuento = DescPorExpiracion.crear("Liquidación látex", 30, 5, latex)
-            descuento.asociar_lotes(
-                [(Decimal("6"), date(2026, 10, 30)), (Decimal("10"), date(2026, 12, 6))]
-            )
-            orden = OrdenPago.crear(cajero, [("LAT001", Decimal("6"))], "")
-            assert ProductoEmpaquetado.objects.get(pk=latex.pk).cant_stock == 10
+            assert estado() == "Activo"
+            assert notificar.call_count == 1
 
-            reloj.move_to("2026-10-27 13:36:00")
-            DescPorExpiracion.objects.get(pk=descuento.pk).asociar_lotes(
-                [(Decimal("16"), date(2026, 12, 10))]
-            )
+            # Paso 3: sin los lotes de antes, solo el estado.
+            guardar([("30", 60)])
+            actualizar_descuento_expiracion(paquete_expirable, None, HOY)
+            assert estado() == "Inactivo"
+            assert notificar.call_count == 1
 
-        assert OrdenPago.objects.get(pk=orden.pk).estado == "Vencida"
-        assert ProductoEmpaquetado.objects.get(pk=latex.pk).cant_stock == 16
-        assert fechas_y_cantidades(descuento) == [(date(2026, 12, 10), 16)]
+            # Paso 4: un producto sin descuento.
+            actualizar_descuento_expiracion(tornillos, None, HOY)
+            assert notificar.call_count == 1
 
-
-def fechas_y_cantidades(descuento):
-    """Los lotes del descuento como pares (fecha de vencimiento, cantidad)."""
-    return [
-        (lote.fecha_expiracion, lote.cant_unidades)
-        for lote in descuento.lotes.order_by("fecha_expiracion")
-    ]
+            # Paso 5: un descuento dado de baja no cambia.
+            desc_expiracion.dar_baja()
+            guardar([("10", 5), ("20", 60)])
+            actualizar_descuento_expiracion(paquete_expirable, {en(60): Decimal("30")}, HOY)
+            assert estado() == "Inactivo"
+            assert notificar.call_count == 1

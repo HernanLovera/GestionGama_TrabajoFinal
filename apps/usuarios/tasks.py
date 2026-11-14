@@ -16,7 +16,7 @@ from django.utils import timezone
 
 from apps.comun.operaciones import operacion_realizada
 
-from .models import Usuario
+from .models import Registro, Usuario
 from .servicios import es_gerente
 
 # El registro va al log de la aplicación: la salida del worker puede no ser
@@ -82,3 +82,12 @@ def avisar_registro(id_usuario):
         send_mail(f"Nueva solicitud de registro: {usuario}", cuerpo, None, [gerente.correo_usuario])
     except Exception:
         registro.exception("No se pudo avisar al gerente de la solicitud de registro.")
+
+
+@shared_task(name="apps.usuarios.tasks.vencer_registros")
+def vencer_registros():
+    """
+    Pasa a Vencido los registros que pasaron una hora sin que el solicitante
+    confirmara su correo.
+    """
+    Registro.vencer()

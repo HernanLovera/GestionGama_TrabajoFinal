@@ -214,17 +214,23 @@
     {# Pie: datos del usuario, cambio de tema y cierre de sesion #}
     <div class="sidebar-pie">
 
-        <div class="sidebar-usuario">
-            {% comment %}
-              Inicial del nombre del usuario para el avatar, su nombre completo
-              y sus roles.
-            {% endcomment %}
+        {% comment %}
+          Inicial del nombre del usuario para el avatar, su nombre completo y
+          sus roles. Es un boton: abre la ventana de Mi cuenta sobre la
+          pantalla en la que esta el usuario. Dentro de un boton solo puede ir
+          texto en linea, por eso los datos van en span.
+        {% endcomment %}
+        <button type="button" class="sidebar-usuario" title="Mi cuenta"
+                hx-get="{% url 'usuarios:mi_cuenta' %}"
+                hx-target="#modal-contenedor"
+                hx-swap="innerHTML"
+                data-sin-carga>
             <span class="avatar">{{ user.nombre_usuario.0|upper }}</span>
-            <div class="datos">
-                <p class="nombre">{{ user.nombre_usuario }} {{ user.apellido_usuario }}</p>
-                <p class="rol">{{ user.roles.all|join:", " }}</p>
-            </div>
-        </div>
+            <span class="datos">
+                <span class="nombre">{{ user.nombre_usuario }} {{ user.apellido_usuario }}</span>
+                <span class="rol">{{ user.roles.all|join:", " }}</span>
+            </span>
+        </button>
 
         {% comment %}
           Cambio de tema.

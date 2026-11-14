@@ -242,6 +242,13 @@ CELERY_BEAT_SCHEDULE = {
         # plazo empiezan o terminan con el día.
         "schedule": crontab(hour=0, minute=0),
     },
+    "revisar-lotes": {
+        "task": "apps.inventario.tasks.revisar_lotes",
+        # A las 00:05, después de la de descuentos: quita los lotes vencidos y
+        # descuenta su stock. Si corriera antes, el descuento cambiaría de estado
+        # al quitar el lote y la tarea de descuentos no anunciaría su fin.
+        "schedule": crontab(hour=0, minute=5),
+    },
     "vencer-ordenes-de-pago": {
         "task": "apps.ventas.tasks.vencer_ordenes_de_pago",
         # Cada minuto: devuelve a tiempo el stock de los cobros de Mercado Pago
@@ -252,6 +259,12 @@ CELERY_BEAT_SCHEDULE = {
         "task": "apps.usuarios.tasks.avisar_sesiones_vencidas",
         # Cada 5 minutos: avisa al gerente de las sesiones que vencieron por
         # inactividad y las borra.
+        "schedule": crontab(minute="*/5"),
+    },
+    "vencer-registros": {
+        "task": "apps.usuarios.tasks.vencer_registros",
+        # Cada 5 minutos: vence los registros que pasaron una hora sin que el
+        # solicitante confirmara su correo.
         "schedule": crontab(minute="*/5"),
     },
 }
@@ -287,6 +300,11 @@ EMAIL_TIMEOUT = 10
 # Dirección completa por la que se accede al sistema. Se usa para los enlaces
 # que van en los correos a los clientes, que se envían sin una pantalla abierta.
 URL_DEL_SISTEMA = config("URL_DEL_SISTEMA", default="http://localhost:8000")
+
+# El sistema en Google, para el ingreso con Google: el identificador y el
+# secreto del cliente creado en Google Cloud Console. Están en el .env.
+GOOGLE_CLIENT_ID = config("GOOGLE_CLIENT_ID", default="")
+GOOGLE_CLIENT_SECRET = config("GOOGLE_CLIENT_SECRET", default="")
 
 CACHES = {
     "default": {

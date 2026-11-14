@@ -25,11 +25,7 @@ from django.db.models.functions import Round
 from django.utils import timezone
 
 from apps.descuentos.models import DescPorExpiracion
-from apps.descuentos.servicios import (
-    descontar_unidades_de_lotes,
-    devolver_unidades_a_lotes,
-    repartir_en_descuentos,
-)
+from apps.descuentos.servicios import repartir_en_descuentos
 from apps.inventario.models import CENTAVOS, CERO, Producto, formatear_decimal
 
 NO_NEGATIVO = MinValueValidator(CERO, "El importe no puede ser negativo.")
@@ -180,7 +176,7 @@ class Reserva(models.Model):
         stock en otros lotes). Si no, lanza el error con un renglón por cada
         producto que no alcanza. Lee el stock y los lotes de la base.
         """
-        from apps.descuentos.models import Lote
+        from apps.inventario.models import Lote
 
         items = list(self.items.order_by("pk"))
         por_producto = {}
@@ -196,7 +192,7 @@ class Reserva(models.Model):
             if item.fecha_expiracion_lote is None:
                 continue
             lote = Lote.objects.filter(
-                descuento_id=item.descuento_id, fecha_expiracion=item.fecha_expiracion_lote
+                producto_id=item.producto_id, fecha_expiracion=item.fecha_expiracion_lote
             ).first()
             unidades = lote.cant_unidades if lote is not None else CERO
             if item.cantidad > unidades:
@@ -336,12 +332,10 @@ class Reserva(models.Model):
         descontados = {}
         for item in items:
             if item.fecha_expiracion_lote is not None:
-                DescPorExpiracion.objects.get(pk=item.descuento_id).descontar_del_lote(
-                    item.fecha_expiracion_lote, item.cantidad
-                )
+                item.producto.descontar_del_lote(item.fecha_expiracion_lote, item.cantidad)
                 lotes = [(item.fecha_expiracion_lote, item.cantidad)]
             else:
-                lotes = descontar_unidades_de_lotes(item.producto.obtener_inst_hija, item.cantidad)
+                lotes = item.producto.descontar_lotes(item.cantidad)
             for vence, unidades in lotes:
                 descontados.setdefault(item.cod_producto, []).append(
                     [vence.isoformat(), str(unidades)]
@@ -533,10 +527,10 @@ class Venta(models.Model):
         if not por_codigo:
             raise ValidationError({"productos": "La venta debe tener al menos un producto."})
 
-        for descuento in DescPorExpiracion.objects.filter(
-            producto__cod_producto__in=por_codigo, baja=False
+        for producto in Producto.objects.filter(
+            cod_producto__in=por_codigo, baja=False, es_expirable=True
         ):
-            descuento.quitar_lotes_vencidos(fecha)
+            producto.quitar_lotes_vencidos(fecha)
         productos = {
             producto.cod_producto: producto
             for producto in Producto.objects.filter(cod_producto__in=por_codigo, baja=False)
@@ -588,6 +582,10 @@ class Venta(models.Model):
                 )
 
         subtotal = sum((item.sub_total for item in items), CERO)
+        # Los importes de la venta se guardan con hasta 99.999.999,99; el más alto
+        # es el subtotal, antes de los descuentos.
+        if subtotal >= Decimal("100000000"):
+            raise ValidationError({"productos": "El total de la venta supera el máximo permitido."})
         descuento_total = sum((item.descuento_monto for item in items), CERO)
         venta = cls(
             subtotal=subtotal,
@@ -1371,7 +1369,7 @@ class OrdenPago(models.Model):
                 producto.cant_stock -= cantidad
                 # Los lotes se descuentan aparte, para saber cuáles devolver.
                 producto.save(ajustar_lotes=False)
-                descontados = descontar_unidades_de_lotes(producto, cantidad)
+                descontados = producto.descontar_lotes(cantidad)
                 if descontados:
                     orden.lotes[codigo] = [
                         [vence.isoformat(), str(unidades)] for vence, unidades in descontados
@@ -1526,8 +1524,7 @@ class OrdenPago(models.Model):
                 producto = producto.obtener_inst_hija
                 producto.cant_stock += por_producto[producto.pk]
                 producto.save(ajustar_lotes=False)
-                devolver_unidades_a_lotes(
-                    producto,
+                producto.devolver_a_lotes(
                     [
                         (date.fromisoformat(vence), Decimal(unidades))
                         for vence, unidades in orden.lotes.get(producto.cod_producto, [])

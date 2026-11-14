@@ -8,8 +8,8 @@
 
   Los botones de cada usuario dependen de su estado: un usuario activo tiene
   modificar y dar de baja (el gerente, solo modificar, porque nunca se da de
-  baja); uno pendiente o inactivo, ninguno por ahora. Modificar y dar de baja
-  todavia no hacen nada: se implementan en sus pasos.
+  baja); uno pendiente, confirmar o rechazar su registro; uno inactivo,
+  reactivarlo.
 
   El id "tabla-usuarios" es el destino de los intercambios de HTMX y debe
   venir en la respuesta, porque el reemplazo se hace con hx-swap="outerHTML".
@@ -67,15 +67,21 @@
                     <td class="acciones">
                         {% if usuario.estado == "Activo" %}
                         <div class="botones-apilados">
-                            <button type="button" class="btn-icono editar" aria-label="Modificar usuario">
+                            {% if not usuario|es_gerente %}
+                            <button type="button" class="btn-icono editar" aria-label="Modificar roles"
+                                    title="Modificar roles"
+                                    hx-get="{% url 'usuarios:editar_roles' usuario.pk %}"
+                                    hx-target="#modal-contenedor" hx-swap="innerHTML" data-sin-carga>
                                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
                                      stroke-width="1.5" aria-hidden="true">
                                     <path d="M11 4H4a2 2 0 00-2 2v14a2 2 0 002 2h14a2 2 0 002-2v-7"></path>
                                     <path d="M18.5 2.5a2.12 2.12 0 013 3L12 15l-4 1 1-4 9.5-9.5z"></path>
                                 </svg>
                             </button>
-                            {% if not usuario|es_gerente %}
-                            <button type="button" class="btn-icono eliminar" aria-label="Dar de baja usuario">
+                            <button type="button" class="btn-icono eliminar" aria-label="Dar de baja usuario"
+                                    title="Dar de baja usuario"
+                                    hx-get="{% url 'usuarios:baja_usuario' usuario.pk %}"
+                                    hx-target="#modal-contenedor" hx-swap="innerHTML" data-sin-carga>
                                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
                                      stroke-width="1.5" aria-hidden="true">
                                     <line x1="5" y1="12" x2="19" y2="12"></line>
@@ -83,6 +89,39 @@
                             </button>
                             {% endif %}
                         </div>
+                        {% elif usuario.estado == "Pendiente" %}
+                        <div class="botones-apilados">
+                            <button type="button" class="btn-icono confirmar" aria-label="Confirmar registro"
+                                    title="Confirmar registro"
+                                    hx-get="{% url 'usuarios:confirmar_solicitud' usuario.pk %}"
+                                    hx-target="#modal-contenedor" hx-swap="innerHTML" data-sin-carga>
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                                     stroke-width="1.8" aria-hidden="true">
+                                    <polyline points="5 12 10 17 19 7"></polyline>
+                                </svg>
+                            </button>
+                            <button type="button" class="btn-icono eliminar" aria-label="Rechazar registro"
+                                    title="Rechazar registro"
+                                    hx-get="{% url 'usuarios:rechazar_solicitud' usuario.pk %}"
+                                    hx-target="#modal-contenedor" hx-swap="innerHTML" data-sin-carga>
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                                     stroke-width="1.8" aria-hidden="true">
+                                    <line x1="6" y1="6" x2="18" y2="18"></line>
+                                    <line x1="18" y1="6" x2="6" y2="18"></line>
+                                </svg>
+                            </button>
+                        </div>
+                        {% else %}
+                        <button type="button" class="btn-reactivar" aria-label="Reactivar usuario"
+                                title="Reactivar usuario"
+                                hx-get="{% url 'usuarios:reactivar_usuario' usuario.pk %}"
+                                hx-target="#modal-contenedor" hx-swap="innerHTML" data-sin-carga>
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                                 stroke-width="1.6" stroke-linejoin="round" aria-hidden="true">
+                                <path d="M13 2 4 14h7l-1 8 9-12h-7l1-8z"></path>
+                            </svg>
+                            Reactivar
+                        </button>
                         {% endif %}
                     </td>
                 </tr>

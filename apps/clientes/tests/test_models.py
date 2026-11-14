@@ -6,7 +6,8 @@ el DNI único, el alta, la modificación, las reservas pendientes y la baja
 lógica, el estado del cliente y las operaciones simultáneas.
 
 Fuentes: CU-109, CU-110, CU-111, CO-123 a CO-127, los DSD de CO-123 a CO-127,
-RNF-08, el modelo relacional y las decisiones del autor D-422 a D-433.
+RNF-08, el modelo relacional y las decisiones del autor D-422 a D-433. El DNI
+y el teléfono demasiado largos, con D-678.
 
 Del código existente se toman solo los nombres de los atributos de Cliente, que
 son los del modelo relacional (D-314). Las reservas y las ventas se crean
@@ -45,6 +46,7 @@ FORMATO_DNI = "El DNI debe tener 7 u 8 dígitos, sin puntos ni espacios."
 FORMATO_TELEFONO = "El teléfono debe tener entre 10 y 15 dígitos, sin espacios ni guiones."
 FORMATO_CORREO = "El correo debe tener el formato nombre@dominio.extensión."
 DADO_DE_BAJA = "El cliente ya está dado de baja."
+NO_DADO_DE_BAJA = "El cliente no está dado de baja."
 
 # Un correo con el formato correcto de 100 caracteres (los rótulos del dominio,
 # de menos de 64): con una "b" más tiene 101.
@@ -555,3 +557,71 @@ class TestIntegridad:
         guardar_cliente("María", "López", "31555666", "maria.lopez@gmail.com", "3874123456")
 
         assert Cliente.objects.filter(telefono_cliente="3874123456").count() == 2
+
+
+@pytest.mark.django_db
+class TestDniYTelefonoDemasiadoLargos:
+    @pytest.mark.parametrize(
+        "dato, valor, atributo, mensaje",
+        [
+            ("dni", "1234567890123456", "dni_cliente", FORMATO_DNI),
+            ("telefono", "387412345678901234567", "telefono_cliente", FORMATO_TELEFONO),
+        ],
+        ids=["dni-de-16", "telefono-de-21"],
+    )
+    def test_el_alta_informa_solo_el_formato(self, dato, valor, atributo, mensaje):
+        """[CP-1279] Pasos 1 y 2."""
+        assert errores_del_alta(**{dato: valor}) == {atributo: [mensaje]}
+        assert not Cliente.objects.exists()
+
+    def test_la_modificacion_informa_solo_el_formato(self, perez):
+        """[CP-1279] Paso 3."""
+        antes = datos_de(perez)
+
+        with pytest.raises(ValidationError) as rechazo:
+            modificar(perez, telefono="387412345678901234567")
+
+        assert rechazo.value.message_dict == {"telefono_cliente": [FORMATO_TELEFONO]}
+        assert datos_de(perez) == antes
+
+
+# ############################################################################
+# 14. REACTIVACIÓN — CU-127, CO-136, CO-137, D-744
+# ############################################################################
+
+
+@pytest.mark.django_db
+class TestReactivacion:
+    def test_reactivar_un_cliente(self, gomez, venta_de):
+        """[CP-1337]"""
+        reservar(gomez, 2, "Anulada")
+        venta = venta_de(gomez)
+        antes = datos_de(gomez)
+
+        gomez.reactivar()
+
+        assert datos_de(gomez) == antes[:5] + (False,)
+        assert list(gomez.reservas.values_list("cod_reserva", flat=True)) == ["RVA-00000002"]
+        venta.refresh_from_db()
+        assert venta.cliente == gomez
+
+    def test_reactivar_un_cliente_activo(self, perez):
+        """[CP-1338]"""
+        antes = datos_de(perez)
+
+        with pytest.raises(ValidationError) as rechazo:
+            perez.reactivar()
+
+        assert rechazo.value.messages == [NO_DADO_DE_BAJA]
+        assert datos_de(perez) == antes
+
+    def test_la_reactivacion_relee_el_cliente(self, gomez):
+        """[CP-1339]"""
+        leido = Cliente.objects.get(pk=gomez.pk)
+        Cliente.objects.get(pk=gomez.pk).reactivar()  # otro usuario, mientras tanto
+
+        with pytest.raises(ValidationError) as rechazo:
+            leido.reactivar()
+
+        assert rechazo.value.messages == [NO_DADO_DE_BAJA]
+        assert datos_de(gomez)[5] is False

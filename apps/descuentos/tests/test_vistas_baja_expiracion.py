@@ -88,7 +88,7 @@ def dado_de_baja(descuento):
 
 def guardados(descuento):
     """Los lotes guardados del descuento, como (cantidad, fecha)."""
-    return [(lote.cant_unidades, lote.fecha_expiracion) for lote in descuento.lotes.all()]
+    return [(lote.cant_unidades, lote.fecha_expiracion) for lote in descuento.producto.lotes.all()]
 
 
 def pestana_expiracion(cliente):
@@ -136,7 +136,7 @@ def con_lotes(desc_expiracion):
     "Vencimiento latex" (25 %, 10 días) de LAT004 (stock 30), con lotes de 10 (vence
     en 5 días, dentro de la anticipación: está Activo) y 20 (en 60).
     """
-    desc_expiracion.asociar_lotes([(Decimal("10"), en(5)), (Decimal("20"), en(60))])
+    desc_expiracion.producto.cargar_lotes([(Decimal("10"), en(5)), (Decimal("20"), en(60))])
     return desc_expiracion
 
 
@@ -276,7 +276,9 @@ class TestBajaExpiracion:
         assert "no se pudo" in contenido
         assert contenido.index("no se pudo") < contenido.index('id="tabla-descuentos"')
 
-    def test_despues_de_la_baja_sus_lotes_no_cuentan(self, cliente, con_lotes, paquete_expirable):
+    def test_despues_de_la_baja_el_producto_conserva_sus_lotes(
+        self, cliente, con_lotes, paquete_expirable
+    ):
         """[CP-519]"""
         confirmar(cliente, con_lotes.pk)
 
@@ -287,8 +289,8 @@ class TestBajaExpiracion:
         ]
         assert "Latex interior 4 L (LAT004)" in opciones
 
-        # El descuento nuevo empieza sin lotes: los del dado de baja no cuentan y la
-        # carga pide las 30 unidades.
+        # El descuento nuevo usa los lotes que el producto conserva (D-713, D-725):
+        # no queda nada por cargar, así que no se abre la carga y se recarga.
         respuesta = cliente.post(
             reverse(URL_CONFIRMAR_ALTA),
             {
@@ -300,9 +302,7 @@ class TestBajaExpiracion:
             HTTP_HX_REQUEST="true",
         )
         nuevo = DescPorExpiracion.objects.get(producto=paquete_expirable, baja=False)
-        assert not nuevo.lotes.exists()
-        carga = pagina(cliente.get(respuesta.url, HTTP_HX_REQUEST="true"))
-        assert "cargue las 30 unidades restantes para continuar" in carga
-        # Los lotes del dado de baja siguen guardados, sin cambios.
+        assert respuesta.headers.get("HX-Refresh") == "true"
+        assert nuevo.estado_desc == "Activo"  # el lote de 10 vence en 5 días
         assert guardados(con_lotes) == [(Decimal("10"), en(5)), (Decimal("20"), en(60))]
         assert ProductoEmpaquetado.objects.get(pk=paquete_expirable.pk).cant_stock == Decimal("30")

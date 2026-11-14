@@ -264,31 +264,11 @@
     opacity: 0.6;
 }
 
+/* La aclaración "(dado de baja)" no se tacha, para que se lea: el tachado de
+   la celda no alcanza a un elemento inline-block. */
 .tabla-productos-desc .aclaracion {
+    display: inline-block;
     font-size: 0.85em;
     margin-left: 0.25em;
 }
 
-/* Aviso de unidades por cargar, a la izquierda de "Ver (N)" en la columna de
-   lotes. Va fuera del ancho del botón para que "Ver (N)" quede centrado y
-   alineado en todas las filas, tengan aviso o no. */
-.celda-lotes {
-    position: relative;
-    display: inline-block;
-}
-
-.aviso-lotes {
-    position: absolute;
-    right: 100%;
-    top: 50%;
-    transform: translateY(-50%);
-    display: flex;
-    margin-right: 6px;
-    color: var(--accion-eliminar);
-    cursor: help;
-}
-
-.aviso-lotes svg {
-    width: 16px;
-    height: 16px;
-}

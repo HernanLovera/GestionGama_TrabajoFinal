@@ -1,0 +1,64 @@
+{% comment %}
+  TABLA Y CAJA DE LOS ROLES DE UN USUARIO - Gestion Gama (CU-46)
+  ----------------------------------------------------------------------------
+  Se reemplaza entera al buscar o al marcar una casilla. Los roles
+  seleccionados que la busqueda deja fuera de la tabla van como campos
+  ocultos, asi se envian igual al aceptar.
+{% endcomment %}
+
+<div id="roles-seleccionables">
+    <div class="rol-permisos">
+        <table class="tabla tabla-permisos">
+            <thead>
+                <tr>
+                    <th>Nombre rol</th>
+                    <th>Descripción</th>
+                    <th class="centro"></th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for rol in roles %}
+                <tr>
+                    <td><label for="rol-{{ rol.pk }}">{{ rol.nombre_rol }}</label></td>
+                    <td>{{ rol.descripcion }}</td>
+                    <td class="centro">
+                        <input type="checkbox" name="roles" id="rol-{{ rol.pk }}" value="{{ rol.pk }}"
+                               hx-get="{% url 'usuarios:buscar_roles' usuario.pk %}"
+                               hx-trigger="change"
+                               hx-include="#form-roles-usuario"
+                               hx-target="#roles-seleccionables"
+                               hx-swap="outerHTML"
+                               data-sin-carga{% if rol.marcado %} checked{% endif %}>
+                    </td>
+                </tr>
+                {% empty %}
+                <tr>
+                    <td colspan="3">No se encontraron roles.</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+
+    {% for rol in ocultos %}
+    <input type="hidden" name="roles" value="{{ rol.pk }}">
+    {% endfor %}
+
+    <div class="roles-seleccionados">
+        <p class="rol-permisos-titulo">Roles seleccionados</p>
+        <ul>
+            {% for rol in seleccion %}
+            <li>{{ rol.nombre_rol }}</li>
+            {% empty %}
+            <li class="vacio">Ningún rol seleccionado.</li>
+            {% endfor %}
+        </ul>
+    </div>
+
+    {% for error in form.roles.errors %}
+        <p class="rol-error">{{ error }}</p>
+    {% endfor %}
+    {% for error in form.non_field_errors %}
+        <p class="rol-error">{{ error }}</p>
+    {% endfor %}
+</div>

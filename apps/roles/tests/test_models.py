@@ -76,10 +76,10 @@ PERMISOS_DEL_SISTEMA = {
         "Permite modificar los valores de un descuento por expiración."
     ),
     "descuentos.baja_descuento_expiracion": "Permite dar de baja un descuento por expiración.",
-    "descuentos.cargar_lotes": (
-        "Permite modificar los lotes de un descuento por expiración (para que el sistema "
-        "pida la carga de lotes al aceptar el ingreso de un pedido de mercancía o durante la "
-        "creación de un producto, se debe tener este permiso)."
+    "inventario.cargar_lotes": (
+        "Permite modificar los lotes de un producto expirable (para que el sistema pida la "
+        "carga de lotes al fraccionar, al aceptar el ingreso de un pedido de mercancía o "
+        "durante la creación de un producto, se debe tener este permiso)."
     ),
     "ventas.ver_ventas": (
         "Permite ingresar al registro de ventas (pestaña de ventas y pestaña de reservas), "
@@ -97,6 +97,7 @@ PERMISOS_DEL_SISTEMA = {
     "clientes.alta_cliente": "Permite registrar un cliente en el sistema.",
     "clientes.modificar_cliente": "Permite modificar los valores de un cliente.",
     "clientes.baja_cliente": "Permite dar de baja un cliente.",
+    "clientes.reactivar_cliente": "Permite reactivar un cliente dado de baja.",
 }
 
 NOMBRE_OBLIGATORIO = "El nombre es obligatorio."
@@ -179,7 +180,7 @@ class TestPermisosYRolesIniciales:
     def test_los_permisos_del_sistema(self):
         """[CP-1032]"""
         assert dict(Permiso.objects.values_list("nombre", "descripcion")) == PERMISOS_DEL_SISTEMA
-        assert Permiso.objects.count() == 31
+        assert Permiso.objects.count() == 32
 
     def test_los_roles_iniciales(self):
         """[CP-1033]"""
@@ -544,10 +545,10 @@ class TestBajaDeRol:
         cajero.delete()
 
         assert not Rol.objects.filter(nombre_rol="Cajero").exists()
-        assert Permiso.objects.count() == 31
+        assert Permiso.objects.count() == 32
         assert roles() == INICIALES
-        assert Rol.objects.get(pk=1).permisos.count() == 31
-        assert Rol.objects.get(pk=2).permisos.count() == 30
+        assert Rol.objects.get(pk=1).permisos.count() == 32
+        assert Rol.objects.get(pk=2).permisos.count() == 31
 
 
 @pytest.mark.django_db(transaction=True)
@@ -647,7 +648,7 @@ class TestRolDeEmpleado:
         assert rechazo.value.messages == ["El rol de empleado no se puede eliminar."]
         empleado = Rol.objects.get(pk=2)
         assert empleado.baja is False
-        assert empleado.permisos.count() == 30
+        assert empleado.permisos.count() == 31
 
     def test_el_rol_de_empleado_se_modifica(self):
         """[CP-1124]"""
@@ -656,7 +657,7 @@ class TestRolDeEmpleado:
 
         empleado = Rol.objects.get(pk=2)
         assert datos_de(empleado)[:3] == ("Vendedor", "Atiende el mostrador.", False)
-        assert empleado.permisos.count() == 30
+        assert empleado.permisos.count() == 31
         assert empleado.es_empleado is True
 
 
@@ -723,3 +724,131 @@ class TestModificacionDeLosPermisos:
 
         assert tiene_permiso(usuario, "ventas.registrar_venta") is False
         assert tiene_permiso(usuario, "inventario.ver_inventario") is True
+
+
+# ############################################################################
+# EL PERMISO DE CARGAR LOTES PASA A INVENTARIO — D-733 (pantallas de inventario)
+# ############################################################################
+
+
+@pytest.mark.django_db(transaction=True)
+class TestMigracionDelPermisoDeCargarLotes:
+    def test_el_permiso_cambia_de_nombre_y_los_roles_lo_conservan(self):
+        """[CP-1332]"""
+        from django.db.migrations.executor import MigrationExecutor
+
+        despues = MigrationExecutor(connection).loader.graph.leaf_nodes()
+        try:
+            antes = [("roles", "0002_datos_iniciales")]
+            ejecutor = MigrationExecutor(connection)
+            ejecutor.migrate(antes)
+            # El permiso como estaba, asignado a Gerente y Empleado. Las pruebas con
+            # transacciones reales vacían la base al terminar: si los datos
+            # iniciales no están, se cargan acá.
+            viejos = ejecutor.loader.project_state(antes).apps
+            PermisoViejo = viejos.get_model("roles", "Permiso")
+            RolViejo = viejos.get_model("roles", "Rol")
+            viejo, _ = PermisoViejo.objects.get_or_create(
+                nombre="descuentos.cargar_lotes",
+                defaults={"descripcion": "Permite modificar los lotes de un descuento."},
+            )
+            for pk, nombre in ((1, "Gerente"), (2, "Empleado")):
+                rol, _ = RolViejo.objects.get_or_create(
+                    pk=pk, defaults={"nombre_rol": nombre, "descripcion": nombre}
+                )
+                rol.permisos.add(viejo)
+            con_el_permiso = set(viejo.roles.values_list("pk", flat=True))
+            assert con_el_permiso == {1, 2}  # Gerente y Empleado
+
+            MigrationExecutor(connection).migrate(despues)
+
+            assert not Permiso.objects.filter(nombre="descuentos.cargar_lotes").exists()
+            nuevo = Permiso.objects.get(nombre="inventario.cargar_lotes")
+            assert nuevo.pk == viejo.pk  # el mismo permiso, renombrado
+            assert nuevo.descripcion == (
+                "Permite modificar los lotes de un producto expirable (para que el sistema pida "
+                "la carga de lotes al fraccionar, al aceptar el ingreso de un pedido de mercancía "
+                "o durante la creación de un producto, se debe tener este permiso)."
+            )
+            assert set(nuevo.roles.values_list("pk", flat=True)) == con_el_permiso
+
+            # Paso 2: deshacer la migración devuelve el permiso como estaba.
+            MigrationExecutor(connection).migrate(antes)
+            assert not PermisoViejo.objects.filter(nombre="inventario.cargar_lotes").exists()
+            devuelto = PermisoViejo.objects.get(nombre="descuentos.cargar_lotes")
+            assert devuelto.pk == viejo.pk
+            assert devuelto.descripcion == (
+                "Permite modificar los lotes de un descuento por expiración (para que el sistema "
+                "pida la carga de lotes al aceptar el ingreso de un pedido de mercancía o durante "
+                "la creación de un producto, se debe tener este permiso)."
+            )
+            assert set(devuelto.roles.values_list("pk", flat=True)) == con_el_permiso
+        finally:
+            MigrationExecutor(connection).migrate(despues)
+
+
+# ############################################################################
+# 9. EL PERMISO DE REACTIVAR CLIENTES — D-752
+# ############################################################################
+
+
+@pytest.mark.django_db(transaction=True)
+class TestMigracionDelPermisoDeReactivarClientes:
+    def test_el_permiso_nuevo_lo_tienen_los_que_dan_de_baja_clientes(self):
+        """[CP-1361]"""
+        from django.db.migrations.executor import MigrationExecutor
+
+        despues = MigrationExecutor(connection).loader.graph.leaf_nodes()
+        antes = [("roles", "0003_permiso_de_cargar_lotes")]
+        try:
+            ejecutor = MigrationExecutor(connection)
+            ejecutor.migrate(antes)
+            # Los roles como estaban. Las pruebas con transacciones reales vacían la
+            # base al terminar: si los datos iniciales no están, se cargan acá.
+            viejos = ejecutor.loader.project_state(antes).apps
+            PermisoViejo = viejos.get_model("roles", "Permiso")
+            RolViejo = viejos.get_model("roles", "Rol")
+            assert not PermisoViejo.objects.filter(nombre="clientes.reactivar_cliente").exists()
+            baja_cliente, _ = PermisoViejo.objects.get_or_create(
+                nombre="clientes.baja_cliente",
+                defaults={"descripcion": "Permite dar de baja un cliente."},
+            )
+            ver_ventas, _ = PermisoViejo.objects.get_or_create(
+                nombre="ventas.ver_ventas", defaults={"descripcion": "Permite ver las ventas."}
+            )
+            for pk, nombre in ((1, "Gerente"), (2, "Empleado")):
+                rol, _ = RolViejo.objects.get_or_create(
+                    pk=pk, defaults={"nombre_rol": nombre, "descripcion": nombre}
+                )
+                rol.permisos.add(baja_cliente)
+            cajero = RolViejo.objects.create(nombre_rol="Cajero", descripcion="Cajero.")
+            cajero.permisos.set([baja_cliente, ver_ventas])
+            repositor = RolViejo.objects.create(nombre_rol="Repositor", descripcion="Repositor.")
+            repositor.permisos.set([ver_ventas])
+
+            # Paso 1: aplicar la migración.
+            MigrationExecutor(connection).migrate(despues)
+
+            nuevo = Permiso.objects.get(nombre="clientes.reactivar_cliente")
+            assert nuevo.descripcion == "Permite reactivar un cliente dado de baja."
+            assert set(nuevo.roles.values_list("nombre_rol", flat=True)) == {
+                "Gerente",
+                "Empleado",
+                "Cajero",
+            }
+
+            # Paso 2: deshacerla.
+            MigrationExecutor(connection).migrate(antes)
+            assert not PermisoViejo.objects.filter(nombre="clientes.reactivar_cliente").exists()
+            assert set(
+                PermisoViejo.objects.get(nombre="clientes.baja_cliente").roles.values_list(
+                    "nombre_rol", flat=True
+                )
+            ) >= {"Gerente", "Empleado", "Cajero"}
+            assert list(
+                RolViejo.objects.get(nombre_rol="Repositor").permisos.values_list(
+                    "nombre", flat=True
+                )
+            ) == ["ventas.ver_ventas"]
+        finally:
+            MigrationExecutor(connection).migrate(despues)

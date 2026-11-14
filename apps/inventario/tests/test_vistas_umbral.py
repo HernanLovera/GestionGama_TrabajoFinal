@@ -453,3 +453,25 @@ class TestUmbralDeUnProductoDadoDeBaja:
         paquete.refresh_from_db()
         assert (paquete.baja, paquete.umbral_minimo) == (True, 10)
         assert anuncios == []
+
+
+# ############################################################################
+# LOS NÚMEROS FUERA DE RANGO — D-699
+# ############################################################################
+
+
+@pytest.mark.django_db
+class TestUmbralFueraDeRango:
+    def test_el_umbral_fuera_de_rango(self, cliente, paquete, anuncios):
+        """[CP-1306]"""
+        assert "está seguro" in pagina(enviar(cliente, URL_GUARDAR, paquete, "2147483647"))
+
+        for valor in ("2147483648", "9" * 31):
+            respuesta = enviar(cliente, URL_GUARDAR, paquete, valor)
+            assert errores(respuesta)["umbral_minimo"] == [
+                "El umbral mínimo no puede superar 2.147.483.647."
+            ], valor
+            assert "está seguro" not in pagina(respuesta)
+        paquete.refresh_from_db()
+        assert paquete.umbral_minimo == 10
+        assert anuncios == []

@@ -203,7 +203,7 @@ def latex_con_lotes(datos_paquete):
             )
         )
         descuento = DescPorExpiracion.crear("Liquidación látex", 30, 5, producto)
-        descuento.asociar_lotes([(d(c), f) for c, f in lotes], fecha=cargados)
+        descuento.producto.cargar_lotes([(d(c), f) for c, f in lotes], fecha=cargados)
         return producto
 
     return crear
@@ -375,9 +375,9 @@ class TestArmarLaVenta:
         assert set(error.message_dict) == {"LAT001"}
         assert informa(error, "LAT001", 6)
         descuento = DescPorExpiracion.objects.get(producto=producto)
-        assert [(lote.cant_unidades, lote.fecha_expiracion) for lote in descuento.lotes.all()] == [
-            (6, date(2026, 10, 29))
-        ]
+        assert [
+            (lote.cant_unidades, lote.fecha_expiracion) for lote in descuento.producto.lotes.all()
+        ] == [(6, date(2026, 10, 29))]
         assert stock(producto) == 6
 
         _, items = Venta.armar([("LAT001", d("6"))], fecha=HOY)
@@ -554,9 +554,9 @@ class TestRegistrarLaVenta:
         assert resumen(venta.items.order_by("pk")) == ITEMS_607
         assert (venta.precio_total, venta.ganancia) == (d("1836.80"), d("836.80"))
         descuento = DescPorExpiracion.objects.get(producto=latex_303)
-        assert [(lote.cant_unidades, lote.fecha_expiracion) for lote in descuento.lotes.all()] == [
-            (6, date(2026, 12, 6))
-        ]
+        assert [
+            (lote.cant_unidades, lote.fecha_expiracion) for lote in descuento.producto.lotes.all()
+        ] == [(6, date(2026, 12, 6))]
         assert stock(latex_303) == 6
         assert descuento.estado_desc == "Inactivo"
 
@@ -682,7 +682,9 @@ class TestRegistrarLaVenta:
         assert es_venta_cambiada(error.value)
         assert not Venta.objects.exists()
         descuento = DescPorExpiracion.objects.get(producto=producto)
-        assert [(lote.cant_unidades, lote.fecha_expiracion) for lote in descuento.lotes.all()] == [
+        assert [
+            (lote.cant_unidades, lote.fecha_expiracion) for lote in descuento.producto.lotes.all()
+        ] == [
             (2, date(2026, 10, 27)),
             (6, date(2026, 12, 6)),
         ]
@@ -691,7 +693,9 @@ class TestRegistrarLaVenta:
         _, items = Venta.armar([("LAT001", d("2"))], fecha=date(2026, 10, 28))
 
         assert [(i.cantidad, i.descuento, i.porcentaje_desc) for i in items] == [(2, None, 0)]
-        assert [lote.fecha_expiracion for lote in descuento.lotes.all()] == [date(2026, 12, 6)]
+        assert [lote.fecha_expiracion for lote in descuento.producto.lotes.all()] == [
+            date(2026, 12, 6)
+        ]
         assert stock(producto) == 6
 
 
@@ -899,7 +903,9 @@ class TestHistorialDeDescuentos:
         assert entradas() == []
         assert (stock(tor001), stock(latex_303)) == (40, 16)
         descuento = DescPorExpiracion.objects.get(producto=latex_303)
-        assert [(lote.cant_unidades, lote.fecha_expiracion) for lote in descuento.lotes.all()] == [
+        assert [
+            (lote.cant_unidades, lote.fecha_expiracion) for lote in descuento.producto.lotes.all()
+        ] == [
             (6, date(2026, 10, 30)),
             (10, date(2026, 12, 6)),
         ]
@@ -1095,9 +1101,9 @@ class TestAnularLaVenta:
         venta.anular("Devolución", None, fecha=MANANA)
 
         assert (stock(tor001), stock(latex_303)) == (38, 6)
-        assert [(lote.cant_unidades, lote.fecha_expiracion) for lote in descuento.lotes.all()] == [
-            (6, date(2026, 12, 6))
-        ]
+        assert [
+            (lote.cant_unidades, lote.fecha_expiracion) for lote in descuento.producto.lotes.all()
+        ] == [(6, date(2026, 12, 6))]
         assert resumen(venta.items.order_by("pk")) == items
         assert entradas(venta) == historial
         assert [(e[2], e[8]) for e in historial] == [("Primavera", 2), ("Liquidación látex", 6)]
@@ -1231,9 +1237,9 @@ class TestClaveDeCobro:
         assert HistorialDescuento.objects.count() == 2
         assert (stock(tor001), stock(latex_303)) == (38, 6)
         descuento = DescPorExpiracion.objects.get(producto=latex_303)
-        assert [(lote.cant_unidades, lote.fecha_expiracion) for lote in descuento.lotes.all()] == [
-            (6, date(2026, 12, 6))
-        ]
+        assert [
+            (lote.cant_unidades, lote.fecha_expiracion) for lote in descuento.producto.lotes.all()
+        ] == [(6, date(2026, 12, 6))]
 
     def test_la_clave_es_obligatoria_y_unica(self, cajero):
         """[CP-687]"""

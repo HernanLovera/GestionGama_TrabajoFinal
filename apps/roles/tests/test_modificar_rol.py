@@ -403,3 +403,47 @@ class TestQuitarUnPermisoEnCurso:
 
         assert "no tiene acceso" in texto(respuesta).lower()
         assert not Producto.objects.exists()
+
+
+# ############################################################################
+# 9. MARCAR LOS PERMISOS DE UN MÓDULO — D-709
+# ############################################################################
+
+
+@pytest.mark.django_db
+class TestLaCasillaDeCadaModulo:
+    def test_la_casilla_de_cada_modulo_en_la_modificacion(self, cliente, cajero):
+        """[CP-1313] Paso 2."""
+        respuesta = ventana(cliente, cajero.pk)
+        contenido = respuesta.content.decode()
+
+        filas = re.findall(r'<tr\b[^>]*class="fila-modulo"[^>]*>(.*?)</tr>', contenido, re.S)
+        assert len(filas) == 4
+        for modulo, fila in zip(["Clientes", "Descuentos", "Inventario", "Ventas"], filas):
+            etiqueta = re.search(
+                rf'<label\b[^>]*for="modulo-{modulo.lower()}"[^>]*>\s*{modulo}\s*</label>', fila
+            )
+            casilla = re.search(r'<input\b[^>]*type="checkbox"[^>]*>', fila)
+            assert etiqueta and casilla and etiqueta.start() < casilla.start(), modulo
+            atributos = casilla.group(0)
+            for atributo in (
+                'class="casilla-modulo"',
+                f'id="modulo-{modulo.lower()}"',
+                f'data-modulo="{modulo}"',
+                'onchange="marcarModulo(this)"',
+            ):
+                assert atributo in atributos, (modulo, atributo)
+            assert not re.search(r"\bname=|\bchecked\b", atributos), modulo
+
+        for permiso in Permiso.objects.all():
+            modulo = permiso.nombre.split(".")[0].capitalize()
+            casilla = re.search(rf'<input\b[^>]*id="permiso-{permiso.pk}"[^>]*>', contenido).group(
+                0
+            )
+            assert f'data-modulo="{modulo}"' in casilla, permiso.nombre
+            assert f"onchange=\"actualizarModulo('{modulo}')\"" in casilla, permiso.nombre
+        assert "function marcarModulo(" in contenido
+        assert "function actualizarModulo(" in contenido
+        casillas = re.findall(r'<input\b[^>]*name="permisos"[^>]*>', contenido)
+        assert len(casillas) == Permiso.objects.count()
+        assert marcados(respuesta) == {p.pk for p in cajero.permisos.all()}

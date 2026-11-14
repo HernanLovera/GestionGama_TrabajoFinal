@@ -90,6 +90,22 @@ class Cliente(models.Model):
     def __str__(self):
         return f"{self.apellido_cliente}, {self.nombre_cliente}"
 
+    def clean_fields(self, exclude=None):
+        """
+        Controla las reglas de cada dato. En el DNI y el teléfono, el formato
+        ya limita el largo: si el formato falla, no se informa además el tope
+        de la columna, que tiene el mensaje genérico de Django.
+        """
+        try:
+            super().clean_fields(exclude=exclude)
+        except ValidationError as error:
+            errores = error.error_dict
+            for campo in ("dni_cliente", "telefono_cliente"):
+                lista = errores.get(campo, [])
+                if any(e.code != "max_length" for e in lista):
+                    errores[campo] = [e for e in lista if e.code != "max_length"]
+            raise ValidationError(errores)
+
     def clean(self):
         """El DNI no puede tenerlo otro cliente, tampoco uno dado de baja: el error lo nombra."""
         existente = (
@@ -195,6 +211,27 @@ class Cliente(models.Model):
                 self.refresh_from_db()
                 self.controlar_estado(para_la_baja=True)
                 self.baja = True
+                self.save(update_fields=["baja"])
+        except ValidationError:
+            self.refresh_from_db()
+            raise
+        return self
+
+    def reactivar(self):
+        """
+        Vuelve a dejar activo a un cliente dado de baja, con sus datos, sus
+        reservas y sus ventas. Solo se reactiva un cliente dado de baja.
+
+        Se hace con el cliente bloqueado y releído, para que dos operaciones
+        simultáneas sobre el mismo cliente se hagan de a una.
+        """
+        try:
+            with transaction.atomic():
+                list(type(self).objects.select_for_update().filter(pk=self.pk))
+                self.refresh_from_db()
+                if not self.baja:
+                    raise ValidationError("El cliente no está dado de baja.")
+                self.baja = False
                 self.save(update_fields=["baja"])
         except ValidationError:
             self.refresh_from_db()

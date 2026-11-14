@@ -15,7 +15,7 @@ from django_htmx.http import HttpResponseClientRedirect
 
 from apps.comun.operaciones import operacion_realizada
 
-from ..forms import LoginForm
+from ..forms import AvisosLoginForm, LoginForm
 from ..servicios import primera_pantalla
 
 
@@ -66,16 +66,19 @@ def login_vista(request):
             return redirect(primera_pantalla(usuario))
     else:
         form = LoginForm(dispositivo=dispositivo)
-        # Se llega acá desde un pedido de HTMX que no tenía sesión (ver
-        # SesionVencidaHtmxMiddleware): se avisa por qué hay que volver a entrar.
-        if "sesion_vencida" in request.GET:
-            aviso = "Su sesión venció. Inicie sesión nuevamente."
-        # Se llega acá después de registrarse (ver aplicar_registro).
-        if request.GET.get("registro") == "pendiente":
-            exito = (
-                "Su registro quedó pendiente de confirmación. Le avisaremos por correo "
-                "cuando el gerente lo apruebe."
-            )
+        # Las marcas de la dirección se controlan en AvisosLoginForm.
+        marcas = AvisosLoginForm(request.GET)
+        if marcas.is_valid():
+            # Se llega acá desde un pedido de HTMX que no tenía sesión (ver
+            # SesionVencidaHtmxMiddleware): se avisa por qué hay que volver a entrar.
+            if marcas.cleaned_data["sesion_vencida"]:
+                aviso = "Su sesión venció. Inicie sesión nuevamente."
+            # Se llega acá después de registrarse (ver aplicar_registro).
+            if marcas.cleaned_data["registro"]:
+                exito = (
+                    "Su registro quedó pendiente de confirmación. Le avisaremos por correo "
+                    "cuando el gerente lo apruebe."
+                )
 
     return render(request, "usuarios/login.html", {"form": form, "aviso": aviso, "exito": exito})
 

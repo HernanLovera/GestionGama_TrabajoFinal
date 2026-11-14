@@ -69,7 +69,7 @@ def lotes(codigo="LAT001", descuento=None):
     descuento = descuento or DescPorExpiracion.objects.get(
         producto__cod_producto=codigo, baja=False
     )
-    return [(lote.cant_unidades, lote.fecha_expiracion) for lote in descuento.lotes.all()]
+    return [(lote.cant_unidades, lote.fecha_expiracion) for lote in descuento.producto.lotes.all()]
 
 
 def leer(orden):
@@ -133,7 +133,7 @@ def productos(datos_paquete):
         )
     )
     liquidacion = DescPorExpiracion.crear("Liquidación látex", 30, 5, latex)
-    liquidacion.asociar_lotes(
+    liquidacion.producto.cargar_lotes(
         [(d("6"), date(2026, 10, 30)), (d("10"), date(2026, 12, 6))], fecha=date(2026, 10, 27)
     )
     return SimpleNamespace(
@@ -591,7 +591,7 @@ class TestTerminarLaOrden:
                 cant_stock=d("20"),
             )
         )
-        DescPorExpiracion.crear("Liquidación látex", 30, 5, latex).asociar_lotes(
+        DescPorExpiracion.crear("Liquidación látex", 30, 5, latex).producto.cargar_lotes(
             [
                 (d("4"), date(2026, 10, 27)),
                 (d("6"), date(2026, 10, 30)),
@@ -623,14 +623,19 @@ class TestTerminarLaOrden:
 
         orden.terminar("Cancelada")
 
+        # Los lotes son del producto: vuelven aunque el descuento esté dado de baja.
         assert stock("LAT001") == 16
-        assert lotes(descuento=productos.liquidacion) == [(6, date(2026, 12, 6))]
+        assert lotes(descuento=productos.liquidacion) == [
+            (6, date(2026, 10, 30)),
+            (10, date(2026, 12, 6)),
+        ]
 
     def test_el_descuento_se_reemplaza_durante_la_espera(self, productos, orden):
         """[CP-728]"""
         productos.liquidacion.dar_baja()
+        # El nuevo descuento conoce el lote que LAT001 ya tiene (el B, con 6).
         nuevo = DescPorExpiracion.crear("Liquidación 2", 30, 5, productos.latex)
-        nuevo.asociar_lotes([(d("6"), date(2026, 12, 6))], fecha=date(2026, 10, 27))
+        assert lotes(descuento=nuevo) == [(6, date(2026, 12, 6))]
 
         orden.terminar("Cancelada")
 

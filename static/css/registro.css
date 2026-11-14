@@ -102,3 +102,17 @@
         grid-template-columns: 1fr;
     }
 }
+
+/* La pregunta de la página de la vinculación con Google. */
+.vincular-pregunta {
+    margin: 10px 0 4px;
+    color: var(--input-texto);
+    font-size: 0.85rem;
+    line-height: 1.5;
+    text-align: center;
+}
+
+.registro-acciones form,
+.registro-acciones form button {
+    width: 100%;
+}

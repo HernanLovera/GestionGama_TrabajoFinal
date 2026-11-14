@@ -378,3 +378,22 @@ class TestDatosControladosFormula:
         assert AVISO not in pagina(respuesta)
         assert vigente() == (21, 103)
         assert anuncios == []
+
+
+# ############################################################################
+# LOS NÚMEROS FUERA DE RANGO — D-699
+# ############################################################################
+
+
+@pytest.mark.django_db
+class TestGananciaFueraDeRango:
+    def test_la_ganancia_fuera_de_rango(self, cliente, formula, anuncios):
+        """[CP-1307]"""
+        for valor in ("2147483648", "9" * 31):
+            respuesta = enviar(cliente, URL_GUARDAR, iva="21", ganancia=valor)
+            assert errores(respuesta)["ganancia"] == [
+                "La ganancia no puede superar 2.147.483.647."
+            ], valor
+        formula.refresh_from_db()
+        assert (formula.iva, formula.ganancia) == (21, 103)
+        assert anuncios == []

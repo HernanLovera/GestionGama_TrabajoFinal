@@ -11,7 +11,7 @@ from datetime import timedelta
 from celery import shared_task
 from django.utils import timezone
 
-from apps.comun.operaciones import ejecutar_operacion, operacion_realizada
+from apps.comun.operaciones import operacion_realizada
 
 from .models import (
     DescPorExpiracion,
@@ -38,28 +38,15 @@ def anunciar(operacion, detalle):
 
 def revisar_expiracion(descuento, fecha):
     """
-    Quita los lotes vencidos del descuento (descontando sus unidades del stock)
-    y recalcula su estado. Anuncia el vencimiento, si hubo, y el inicio o el
-    fin del descuento, si su estado cambió. Si al pasar el día entró un lote en
-    la anticipación, pide la notificación de la promoción.
+    Recalcula el estado del descuento con la fecha: un lote de fecha pasada ya
+    no cuenta, aunque todavía no se haya quitado (lo hace la tarea de los lotes
+    de inventario, más tarde). Anuncia el inicio o el fin del descuento, si su
+    estado cambió. Si al pasar el día entró un lote en la anticipación, pide la
+    notificación de la promoción.
     """
     estado_anterior = descuento.estado_desc
     antes = descuento.lotes_en_anticipacion(fecha - timedelta(days=1))
-    vencidas = sum(
-        lote.cant_unidades for lote in descuento.lotes.filter(fecha_expiracion__lt=fecha)
-    )
-    if vencidas:
-        ejecutar_operacion(
-            None,
-            "Vencimiento de lotes",
-            f'"{descuento.nombre_desc}": {vencidas.normalize():f} unidades vencidas de '
-            f'"{descuento.producto.nombre}"',
-            descuento.quitar_lotes_vencidos,
-            fecha,
-            detalle_falla=descuento.nombre_desc,
-        )
-    else:
-        descuento.actualizar_estado(fecha)
+    descuento.actualizar_estado(fecha)
 
     if descuento.estado_desc != estado_anterior:
         if descuento.estado_desc == DescPorExpiracion.EstadoDescuento.ACTIVO:
@@ -74,10 +61,11 @@ def revisar_descuentos(fecha=None):
     """
     Tarea diaria, a las 00:00, cuando cambia el día.
 
-    Para cada descuento por expiración que no está dado de baja, quita los
-    lotes vencidos y recalcula el estado (al pasar los días, un lote puede
-    entrar en la anticipación). Si uno falla, se registra y se sigue con los
-    demás: la falla de un descuento no debe dejar sin revisar a los otros.
+    Para cada descuento por expiración que no está dado de baja, recalcula el
+    estado (al pasar los días, un lote puede entrar en la anticipación o
+    vencer). Los lotes vencidos los quita la tarea de inventario a las 00:05.
+    Si uno falla, se registra y se sigue con los demás: la falla de un
+    descuento no debe dejar sin revisar a los otros.
 
     Anuncia también los descuentos por plazo que entran en vigencia ese día o
     que dejaron de estarlo (su último día fue ayer).
@@ -100,8 +88,7 @@ def revisar_descuentos(fecha=None):
         elif plazo.aplica_en(ayer) and not plazo.aplica_en(fecha):
             anunciar("Fin de descuento por plazo", plazo.nombre_desc)
 
-    # Las reservas de los plazos que terminaron (las de los lotes vencidos ya
-    # se cancelaron al quitarlos).
+    # Las reservas de los plazos que terminaron y de los lotes que vencieron.
     try:
         cancelar_reservas_obsoletas(fecha)
     except Exception:

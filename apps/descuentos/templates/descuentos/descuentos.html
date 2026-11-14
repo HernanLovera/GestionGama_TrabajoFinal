@@ -84,7 +84,7 @@
           hx-target="#tabla-descuentos"
           hx-swap="outerHTML"
           hx-push-url="true"
-          hx-trigger="change, keyup changed delay:400ms from:#f-buscar"
+          hx-trigger="change[target.id != 'f-buscar'], input changed delay:400ms from:#f-buscar"
           data-sin-carga>
 
         <input type="hidden" name="pestana" value="{{ pestana }}">

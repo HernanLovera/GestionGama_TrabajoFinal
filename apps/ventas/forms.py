@@ -71,7 +71,8 @@ def leer_cargas(texto):
             cantidad = Decimal(renglon[1])
         except InvalidOperation:
             return None
-        if not cantidad.is_finite():
+        # Una cantidad que no cabe en la base (hasta 999.999,99) solo llega alterada.
+        if not cantidad.is_finite() or abs(cantidad) >= Decimal("1000000"):
             return None
         cargas.append((renglon[0], cantidad))
     return cargas
@@ -152,6 +153,9 @@ class AgregarProductoForm(CargasForm):
             raise ValidationError("La cantidad debe ser un número.") from None
         if not cantidad.is_finite():
             raise ValidationError("La cantidad debe ser un número.")
+        # El tope de la cantidad en la base: number(8,2).
+        if cantidad >= Decimal("1000000"):
+            raise ValidationError("La cantidad no puede superar 999.999,99.")
         return cantidad
 
     def clean(self):

@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% comment %}
+  CONFIRMACION DEL CORREO - Gestion Gama
+  ----------------------------------------------------------------------------
+  La pagina que abre el enlace del correo de confirmacion del registro. No pide
+  sesion: al solicitante lo identifica el codigo del enlace. No tiene la barra
+  lateral del sistema ni botones: solo el mensaje (el del correo confirmado,
+  con lo que sigue debajo, o el del enlace que no vale).
+
+  Los navegadores no dejan que una pagina cierre la pestana que abrio el
+  usuario, asi que no hay un boton para cerrarla.
+{% endcomment %}
+
+{% block title %}Confirmación del correo - Gama{% endblock %}
+
+{% block extra_css %}
+    <link rel="stylesheet" href="{% static 'css/confirmacion_correo.css' %}">
+{% endblock %}
+
+{% block content %}
+<main class="confirmacion-pantalla">
+    <section class="confirmacion-panel confirmacion-panel-mensaje">
+        <p class="confirmacion-mensaje">{{ mensaje }}</p>
+        {% if despues %}
+        <p class="confirmacion-despues">{{ despues }}</p>
+        {% endif %}
+    </section>
+</main>
+{% endblock %}

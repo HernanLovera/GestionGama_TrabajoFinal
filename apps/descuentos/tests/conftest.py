@@ -7,15 +7,11 @@ docs/Descuentos/pruebas/PRUEBAS_descuentos_modelos.md). Los productos se crean
 con la operación del alta de inventario (ProductoEmpaquetado.crear); los
 descuentos, con las operaciones del modelo de descuentos.
 
-Los avisos de inventario a descuentos al disminuir el stock de un producto
-expirable (DEP-07d) se simulan: son la frontera entre los dos módulos
-(D-43) y estas pruebas no los ejercitan.
+Los lotes son del producto (D-710): se cargan con las operaciones de inventario.
 """
 
 from datetime import date
 from decimal import Decimal
-from types import SimpleNamespace
-from unittest.mock import patch
 
 import pytest
 
@@ -32,19 +28,6 @@ from apps.inventario.models import (
 # Fecha de referencia de las pruebas: las operaciones que dependen del día la
 # reciben como dato.
 HOY = date(2026, 10, 18)
-
-
-@pytest.fixture(autouse=True)
-def avisos_de_inventario():
-    """
-    El aviso de inventario a descuentos al disminuir el stock (DEP-07d), simulado.
-    Las pruebas pueden consultar cada simulador (por ejemplo, para verificar que
-    no se avisó).
-    """
-    with (patch("apps.inventario.models.descontar_unidades_de_lotes") as descuento,):
-        yield SimpleNamespace(
-            descontar_unidades_de_lotes=descuento,
-        )
 
 
 @pytest.fixture

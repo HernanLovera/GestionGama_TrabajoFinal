@@ -9,20 +9,27 @@ base.
 
 Fuentes: CU-42 a CU-44, CU-46, CU-47, CO-49 a CO-53, CO-56 a CO-58, CO-60,
 RF-18, RF-20, RF-21, RNF-13, RNF-14, el modelo relacional y las decisiones del
-autor D-559 a D-573.
+autor D-559 a D-573. El registro sin confirmar (la tabla Registro), con D-680 a
+D-684. La cuenta vinculada a Google, con D-690 a D-692.
 
 Los nombres de los atributos son los del modelo relacional (D-560); los de las
 operaciones, los de D-565 y D-566.
 """
 
 import threading
+from datetime import datetime, timedelta
 
 import pytest
+from celery.schedules import crontab
+from django.contrib.auth.hashers import check_password
 from django.core.exceptions import ValidationError
 from django.db import IntegrityError, connection, transaction
+from django.utils import timezone
+from freezegun import freeze_time
 
 from apps.roles.models import Rol
-from apps.usuarios.models import Usuario
+from apps.usuarios.models import Registro, Usuario
+from apps.usuarios.tasks import vencer_registros
 
 from .ayudantes import crear_usuario
 from .conftest import DATOS_VALIDOS, rol_nuevo
@@ -53,6 +60,9 @@ FORMATO_TELEFONO = "El teléfono debe tener entre 10 y 15 dígitos, sin espacios
 FORMATO_CORREO = "El correo debe tener el formato nombre@dominio.extensión."
 DNI_REPETIDO = "Ya existe una cuenta con ese DNI."
 CORREO_REPETIDO = "Ya existe una cuenta con ese correo."
+PENDIENTE_DNI = "Ya existe una cuenta pendiente de confirmación con ese DNI."
+PENDIENTE_CORREO = "Ya existe una cuenta pendiente de confirmación con ese correo."
+ENLACE_INVALIDO = "El enlace de confirmación no es válido o venció. Regístrese nuevamente."
 LARGO = "La contraseña debe tener al menos 8 caracteres."
 MAYUSCULA = "La contraseña debe tener al menos una letra mayúscula."
 NUMERO = "La contraseña debe tener al menos un número."
@@ -64,6 +74,10 @@ NO_PENDIENTE = "El registro no está pendiente de confirmación."
 NO_SE_MODIFICA = "No se puede modificar: el usuario no está activo."
 NO_SE_DA_DE_BAJA = "No se puede dar de baja: el usuario no está activo."
 ROLES_NO_ACTIVO = "No se pueden modificar los roles: el usuario no está activo."
+NO_DADO_DE_BAJA = "El usuario no está dado de baja."
+YA_VINCULADA = "Su cuenta ya está vinculada a una cuenta de Google."
+DE_OTRA_CUENTA = "Esa cuenta de Google ya está vinculada a otra cuenta."
+CORREO_DE_OTRA = "El correo de esa cuenta de Google pertenece a otra cuenta del sistema."
 
 PENDIENTE, ACTIVO, INACTIVO = "Pendiente", "Activo", "Inactivo"
 
@@ -72,8 +86,12 @@ PENDIENTE, ACTIVO, INACTIVO = "Pendiente", "Activo", "Inactivo"
 
 
 def registrar(**cambios):
-    """Registra una cuenta con los datos válidos, cambiando los indicados."""
-    return Usuario.registrar(**dict(DATOS_VALIDOS, **cambios))
+    """
+    Registra una cuenta con los datos válidos, cambiando los indicados, como lo
+    hace el sistema: guarda el registro y lo confirma con el código del enlace.
+    """
+    registro = Registro.registrar(**dict(DATOS_VALIDOS, **cambios))
+    return Registro.confirmar(registro.codigo())
 
 
 def errores_del_registro(**cambios):
@@ -183,9 +201,7 @@ class TestRegistro:
 
     def test_se_quitan_los_espacios_de_los_extremos(self, empleado_rol):
         """[CP-1084]"""
-        usuario = Usuario.registrar(
-            **{dato: f"  {valor}  " for dato, valor in DATOS_VALIDOS.items()}
-        )
+        usuario = registrar(**{dato: f"  {valor}  " for dato, valor in DATOS_VALIDOS.items()})
 
         assert datos_de(usuario)[:6] == (
             "Juan",
@@ -423,8 +439,8 @@ class TestRegistrosSimultaneos:
     @pytest.mark.parametrize(
         "cambio, atributo, mensaje",
         [
-            ({"correo": "otro@gmail.com"}, "dni_usuario", DNI_REPETIDO),
-            ({"dni": "32000000"}, "correo_usuario", CORREO_REPETIDO),
+            ({"correo": "otro@gmail.com"}, "dni_usuario", PENDIENTE_DNI),
+            ({"dni": "32000000"}, "correo_usuario", PENDIENTE_CORREO),
         ],
         ids=["dni", "correo"],
     )
@@ -432,12 +448,16 @@ class TestRegistrosSimultaneos:
         """[CP-1096]"""
         roles_iniciales()
 
-        esperaba, segunda = segunda_espera(registrar, lambda: registrar(**cambio))
+        esperaba, segunda = segunda_espera(
+            lambda: Registro.registrar(**DATOS_VALIDOS),
+            lambda: Registro.registrar(**dict(DATOS_VALIDOS, **cambio)),
+        )
 
         assert esperaba
         assert isinstance(segunda.get("error"), ValidationError)
         assert segunda["error"].message_dict == {atributo: [mensaje]}
-        assert cantidad() == 1
+        assert Registro.objects.filter(estado="Sin confirmar").count() == 1
+        assert cantidad() == 0
 
 
 # ############################################################################
@@ -568,6 +588,29 @@ class TestModificacion:
                 )
             assert rechazo.value.messages == [NO_SE_MODIFICA]
             assert datos_de(Usuario.objects.get(pk=usuario.pk)) == antes
+
+    def test_el_dni_y_el_telefono_demasiado_largos(self, perez):
+        """[CP-1276]"""
+        largos = {"dni": "1" * 16, "telefono": "1" * 21}
+        with pytest.raises(ValidationError) as rechazo:
+            Usuario.validar_registro(**dict(DATOS_VALIDOS, **largos))
+        errores = rechazo.value.message_dict
+        assert errores["dni_usuario"] == [FORMATO_DNI]
+        assert errores["telefono_usuario"] == [FORMATO_TELEFONO]
+
+        cantidad = Usuario.objects.count()
+        errores = errores_del_registro(**largos)
+        assert errores["dni_usuario"] == [FORMATO_DNI]
+        assert errores["telefono_usuario"] == [FORMATO_TELEFONO]
+        assert Usuario.objects.count() == cantidad
+
+        antes = datos_de(perez)
+        with pytest.raises(ValidationError) as rechazo:
+            perez.modificar(
+                nombre="Juan", apellido="Pérez", telefono="1" * 21, direccion="Mitre 45"
+            )
+        assert rechazo.value.message_dict == {"telefono_usuario": [FORMATO_TELEFONO]}
+        assert datos_de(Usuario.objects.get(pk=perez.pk)) == antes
 
 
 # ############################################################################
@@ -821,3 +864,441 @@ class TestIntegridad:
         """[CP-1120]"""
         with pytest.raises(IntegrityError):
             guardar_sin_validar(**{atributo: None})
+
+
+# ############################################################################
+# 10. EL REGISTRO SIN CONFIRMAR — D-680 a D-684
+# ############################################################################
+
+# El 12/11/2026 a las 10:00, en la hora del sistema.
+A_LAS_10 = timezone.make_aware(datetime(2026, 11, 12, 10, 0))
+
+
+def rechazado(codigo):
+    """Confirma con ese código, que debe rechazarse con el mensaje del enlace."""
+    with pytest.raises(ValidationError) as rechazo:
+        Registro.confirmar(codigo)
+    assert rechazo.value.messages == [ENLACE_INVALIDO]
+
+
+def guardar_registro(dni, correo, estado):
+    """Guarda un registro directamente en la base, sin pasar por los controles."""
+    Registro(
+        nombre_registro="Juan",
+        apellido_registro="Pérez",
+        dni_registro=dni,
+        correo_registro=correo,
+        telefono_registro="3874123456",
+        direccion_registro="Av. Belgrano 1250, Salta",
+        contrasena_registro="cifrada",
+        fecha_hora_registro=timezone.now(),
+        estado=estado,
+    ).save()
+
+
+@pytest.mark.django_db
+class TestRegistroSinConfirmar:
+    def test_registrar_guarda_un_registro_sin_confirmar(self, empleado_rol):
+        """[CP-1281]"""
+        with freeze_time(A_LAS_10):
+            registro = Registro.registrar(
+                **dict(DATOS_VALIDOS, nombre="  Juan  ", direccion="  Av. Belgrano 1250, Salta  ")
+            )
+
+        registro.refresh_from_db()
+        assert (
+            registro.nombre_registro,
+            registro.apellido_registro,
+            registro.dni_registro,
+            registro.correo_registro,
+            registro.telefono_registro,
+            registro.direccion_registro,
+            registro.estado,
+        ) == (
+            "Juan",
+            "Pérez",
+            "30123456",
+            "juan.perez@gmail.com",
+            "3874123456",
+            "Av. Belgrano 1250, Salta",
+            "Sin confirmar",
+        )
+        assert registro.fecha_hora_registro == A_LAS_10
+        assert registro.contrasena_registro != "Ferre#2026"
+        assert check_password("Ferre#2026", registro.contrasena_registro)
+        assert cantidad() == 0
+
+    def test_los_controles_en_orden(self, empleado_rol):
+        """[CP-1282]"""
+        crear_usuario(
+            dni_usuario="28111222", correo_usuario="ana@gama.com", estado="Inactivo", baja=True
+        )
+
+        with freeze_time(A_LAS_10):
+            errores = errores_del_registro(dni="30.123.456", contrasena="corta")
+            assert set(errores) == {"dni_usuario", "password"}
+            assert errores["dni_usuario"] == [FORMATO_DNI]
+            assert Registro.objects.count() == 0
+
+            primero = Registro.registrar(**DATOS_VALIDOS)
+            assert errores_del_registro(correo="otro@gmail.com") == {"dni_usuario": [PENDIENTE_DNI]}
+            assert errores_del_registro(dni="31000111") == {"correo_usuario": [PENDIENTE_CORREO]}
+            assert errores_del_registro(dni="28111222") == {
+                "dni_usuario": [DNI_REPETIDO],
+                "correo_usuario": [PENDIENTE_CORREO],
+            }
+            assert Registro.objects.count() == 1
+
+        with freeze_time(A_LAS_10 + timedelta(minutes=61)):
+            nuevo = Registro.registrar(**DATOS_VALIDOS)
+
+        primero.refresh_from_db()
+        assert primero.estado == "Vencido"
+        assert nuevo.estado == "Sin confirmar"
+        # Ninguna cuenta nueva: solo la de Ana, dada de baja.
+        assert cantidad() == 1
+
+        # Una cuenta y un registro sin confirmar con el mismo DNI: va primero la cuenta.
+        crear_usuario(dni_usuario="30123456", correo_usuario="otra@gama.com")
+        with freeze_time(A_LAS_10 + timedelta(minutes=62)):
+            assert errores_del_registro(correo="tercero@gmail.com") == {
+                "dni_usuario": [DNI_REPETIDO]
+            }
+
+    def test_confirmar_el_registro(self, empleado_rol):
+        """[CP-1283]"""
+        with freeze_time(A_LAS_10):
+            juan = Registro.registrar(**DATOS_VALIDOS)
+            maria = Registro.registrar(
+                **dict(DATOS_VALIDOS, nombre="María", apellido="López", **otro_dato(1))
+            )
+            carlos = Registro.registrar(
+                **dict(DATOS_VALIDOS, nombre="Carlos", apellido="Benítez", **otro_dato(2))
+            )
+
+        with freeze_time(A_LAS_10 + timedelta(minutes=59)):
+            usuario = Registro.confirmar(juan.codigo())
+            assert datos_de(usuario) == (
+                "Juan",
+                "Pérez",
+                "30123456",
+                "juan.perez@gmail.com",
+                "3874123456",
+                "Av. Belgrano 1250, Salta",
+                PENDIENTE,
+                False,
+                ["Empleado"],
+            )
+            assert usuario.check_password("Ferre#2026")
+            juan.refresh_from_db()
+            assert juan.estado == "Confirmado"
+
+            rechazado(juan.codigo())
+            juan.refresh_from_db()
+            assert juan.estado == "Confirmado"
+
+        with freeze_time(A_LAS_10 + timedelta(minutes=61)):
+            rechazado(maria.codigo())
+        maria.refresh_from_db()
+        assert maria.estado == "Vencido"
+
+        with freeze_time(A_LAS_10 + timedelta(minutes=30)):
+            codigo = carlos.codigo()
+            rechazado(("B" if codigo[0] == "A" else "A") + codigo[1:])
+            rechazado("cualquier-cosa")
+            Registro.objects.filter(pk=carlos.pk).update(estado="Vencido")
+            rechazado(codigo)
+
+        assert cantidad() == 1
+
+    def test_el_vencimiento_de_los_registros(self, empleado_rol, settings):
+        """[CP-1284]"""
+        with freeze_time(A_LAS_10 - timedelta(minutes=30)):
+            reciente = Registro.registrar(**dict(DATOS_VALIDOS, **otro_dato(3)))
+        with freeze_time(A_LAS_10 - timedelta(minutes=61)):
+            viejo = Registro.registrar(**dict(DATOS_VALIDOS, **otro_dato(4)))
+        with freeze_time(A_LAS_10 - timedelta(hours=2)):
+            confirmado = Registro.registrar(**dict(DATOS_VALIDOS, **otro_dato(5)))
+            Registro.confirmar(confirmado.codigo())
+        with freeze_time(A_LAS_10 - timedelta(hours=3)):
+            vencido = Registro.registrar(**dict(DATOS_VALIDOS, **otro_dato(6)))
+        Registro.objects.filter(pk=vencido.pk).update(estado="Vencido")
+
+        with freeze_time(A_LAS_10):
+            vencer_registros()
+
+        estados = {}
+        for nombre, registro in (
+            ("reciente", reciente),
+            ("viejo", viejo),
+            ("confirmado", confirmado),
+            ("vencido", vencido),
+        ):
+            registro.refresh_from_db()
+            estados[nombre] = registro.estado
+        assert estados == {
+            "reciente": "Sin confirmar",
+            "viejo": "Vencido",
+            "confirmado": "Confirmado",
+            "vencido": "Vencido",
+        }
+
+        programadas = [
+            tarea
+            for tarea in settings.CELERY_BEAT_SCHEDULE.values()
+            if tarea["task"] == "apps.usuarios.tasks.vencer_registros"
+        ]
+        assert len(programadas) == 1
+        assert programadas[0]["schedule"] == crontab(minute="*/5")
+
+
+@pytest.mark.django_db
+class TestRegistroEnLaBase:
+    @pytest.mark.parametrize(
+        "primero, segundo",
+        [
+            (("30123456", "a@gama.com"), ("30123456", "b@gama.com")),
+            (("30123456", "a@gama.com"), ("31000111", "a@gama.com")),
+        ],
+        ids=["dni", "correo"],
+    )
+    def test_un_solo_registro_sin_confirmar(self, primero, segundo):
+        """[CP-1285] Pasos 1 y 2."""
+        guardar_registro(*primero, "Sin confirmar")
+
+        with pytest.raises(IntegrityError), transaction.atomic():
+            guardar_registro(*segundo, "Sin confirmar")
+
+    def test_repetidos_confirmados_y_vencidos(self):
+        """[CP-1285] Paso 3."""
+        for estado in ("Vencido", "Confirmado", "Sin confirmar"):
+            guardar_registro("30123456", "juan@gama.com", estado)
+
+        assert Registro.objects.count() == 3
+
+
+# ############################################################################
+# 11. LA CUENTA VINCULADA A GOOGLE — D-690 a D-692
+# ############################################################################
+
+YA_GOOGLE = "Esa cuenta de Google ya está registrada. Inicie sesión con Google."
+YA_CORREO = (
+    "Ya existe una cuenta con ese correo. Inicie sesión con su contraseña y vincule Google "
+    "desde Mi cuenta."
+)
+DATOS_GOOGLE = {
+    "id_google": "google-123",
+    "nombre": "Juan",
+    "apellido": "Pérez",
+    "correo": "juan.perez@gmail.com",
+    "dni": "30123456",
+    "telefono": "3874123456",
+    "direccion": "Av. Belgrano 1250, Salta",
+}
+
+
+def registrar_con_google(**cambios):
+    """Registra con Google con los datos de Juan Pérez, cambiando los indicados."""
+    return Usuario.registrar_con_google(**dict(DATOS_GOOGLE, **cambios))
+
+
+def errores_con_google(**cambios):
+    """Los errores, por atributo, del registro con Google (que debe rechazarse)."""
+    with pytest.raises(ValidationError) as rechazo:
+        registrar_con_google(**cambios)
+    return rechazo.value.message_dict
+
+
+@pytest.mark.django_db
+class TestCuentaVinculadaAGoogle:
+    def test_registrar_con_google(self, empleado_rol):
+        """[CP-1291]"""
+        usuario = registrar_con_google(nombre="  Juan  ", direccion="  Av. Belgrano 1250, Salta  ")
+
+        assert datos_de(usuario) == (
+            "Juan",
+            "Pérez",
+            "30123456",
+            "juan.perez@gmail.com",
+            "3874123456",
+            "Av. Belgrano 1250, Salta",
+            PENDIENTE,
+            False,
+            ["Empleado"],
+        )
+        assert usuario.id_google_usuario == "google-123"
+        assert not usuario.has_usable_password()
+        assert not usuario.check_password("Ferre#2026")
+        assert not Registro.objects.exists()
+
+    def test_las_reglas_de_los_datos(self, empleado_rol):
+        """[CP-1292] Paso 1."""
+        errores = errores_con_google(dni="30.123.456", telefono="123")
+
+        assert errores == {"dni_usuario": [FORMATO_DNI], "telefono_usuario": [FORMATO_TELEFONO]}
+        assert cantidad() == 0
+
+    def test_el_correo_de_una_cuenta_existente(self, empleado_rol):
+        """[CP-1292] Paso 2."""
+        crear_usuario(correo_usuario="juan.perez@gmail.com")
+
+        assert errores_con_google() == {"correo_usuario": [YA_CORREO]}
+        assert cantidad() == 1
+
+    def test_el_dni_de_una_cuenta_existente(self, empleado_rol):
+        """[CP-1292] Paso 3."""
+        crear_usuario(dni_usuario="30123456", correo_usuario="otra@gama.com")
+
+        assert errores_con_google() == {"dni_usuario": [DNI_REPETIDO]}
+        assert cantidad() == 1
+
+    def test_un_registro_sin_confirmar_con_el_mismo_dni(self, empleado_rol):
+        """[CP-1292] Paso 4."""
+        Registro.registrar(**dict(DATOS_VALIDOS, correo="otro@gmail.com"))
+
+        assert errores_con_google() == {"dni_usuario": [PENDIENTE_DNI]}
+        assert cantidad() == 0
+
+    def test_un_registro_sin_confirmar_con_el_mismo_correo(self, empleado_rol):
+        """[CP-1292] Paso 5."""
+        registro = Registro.registrar(**dict(DATOS_VALIDOS, dni="31000111"))
+
+        usuario = registrar_con_google()
+
+        assert usuario.estado == PENDIENTE
+        registro.refresh_from_db()
+        assert registro.estado == "Vencido"
+
+    def test_la_cuenta_de_google_ya_registrada(self, empleado_rol):
+        """[CP-1292] Paso 6."""
+        registrar_con_google()
+
+        with pytest.raises(ValidationError) as rechazo:
+            registrar_con_google(correo="otro@gmail.com", dni="31000111")
+
+        assert rechazo.value.messages == [YA_GOOGLE]
+
+        # Con la cuenta de Google ya registrada y otro dato que falla: solo ese mensaje.
+        with pytest.raises(ValidationError) as rechazo:
+            registrar_con_google(correo="otro@gmail.com")
+        assert rechazo.value.messages == [YA_GOOGLE]
+        assert cantidad() == 1
+
+    def test_la_base_no_repite_la_cuenta_de_google(self):
+        """[CP-1293]"""
+        crear_usuario(id_google_usuario="google-123")
+        with pytest.raises(IntegrityError), transaction.atomic():
+            crear_usuario(id_google_usuario="google-123")
+
+        crear_usuario()
+        crear_usuario()
+        assert Usuario.objects.filter(id_google_usuario__isnull=True).count() == 2
+
+
+# ############################################################################
+# 12. REACTIVACIÓN — CU-128, CO-138, CO-139, D-749
+# ############################################################################
+
+
+@pytest.mark.django_db
+class TestReactivacion:
+    def test_reactivar_un_usuario(self, gomez, cajero_rol):
+        """[CP-1348]"""
+        gomez.roles.add(cajero_rol)
+        antes = datos_de(gomez)
+        contrasena = gomez.password
+
+        gomez.reactivar()
+
+        assert antes[:3] == ("Ana", "Gómez", "28111222")
+        assert datos_de(gomez) == antes[:6] + (ACTIVO, False, ["Cajero", "Empleado"])
+        assert gomez.password == contrasena
+
+    def test_solo_se_reactiva_un_usuario_dado_de_baja(self, lopez, perez):
+        """[CP-1349]"""
+        for usuario in (lopez, perez):
+            antes = datos_de(usuario)
+            with pytest.raises(ValidationError) as rechazo:
+                usuario.reactivar()
+            assert rechazo.value.messages == [NO_DADO_DE_BAJA]
+            assert datos_de(Usuario.objects.get(pk=usuario.pk)) == antes
+
+    def test_un_rol_dado_de_baja_no_vuelve(self, gomez, cajero_rol):
+        """[CP-1350]"""
+        gomez.roles.add(cajero_rol)
+
+        cajero_rol.dar_baja()
+        gomez.reactivar()
+
+        assert datos_de(gomez)[6:] == (ACTIVO, False, ["Empleado"])
+
+    def test_la_reactivacion_relee_el_usuario(self, gomez):
+        """[CP-1351]"""
+        leido = Usuario.objects.get(pk=gomez.pk)
+        Usuario.objects.get(pk=gomez.pk).reactivar()  # otro usuario, mientras tanto
+
+        with pytest.raises(ValidationError) as rechazo:
+            leido.reactivar()
+
+        assert rechazo.value.messages == [NO_DADO_DE_BAJA]
+        assert datos_de(gomez)[6:8] == (ACTIVO, False)
+
+
+# ############################################################################
+# 13. LA VINCULACIÓN CON GOOGLE — CU-129, CO-140 a CO-142, D-753
+# ############################################################################
+
+
+@pytest.fixture
+def diaz(empleado_rol):
+    """El usuario activo Díaz, Laura, vinculado a la cuenta de Google "google-laura"."""
+    return crear_usuario(
+        roles=[empleado_rol],
+        nombre_usuario="Laura",
+        apellido_usuario="Díaz",
+        correo_usuario="laura.diaz@gmail.com",
+        id_google_usuario="google-laura",
+    )
+
+
+@pytest.mark.django_db
+class TestVinculacionConGoogle:
+    @pytest.mark.parametrize(
+        "correo", ["juan.personal@gmail.com", "juan.perez@gmail.com"], ids=["otro", "el_suyo"]
+    )
+    def test_vincular_la_cuenta_de_google(self, perez, diaz, correo):
+        """[CP-1362]"""
+        antes = datos_de(perez)
+        contrasena = perez.password
+
+        perez.vincular_google("google-juan", correo)
+
+        assert Usuario.objects.get(pk=perez.pk).id_google_usuario == "google-juan"
+        assert datos_de(perez) == antes
+        assert antes[3] == "juan.perez@gmail.com"
+        assert perez.password == contrasena
+
+    def test_lo_que_impide_la_vinculacion(self, perez, diaz):
+        """[CP-1363]"""
+        for usuario, id_google, correo, mensaje in (
+            (diaz, "google-otra", "otra@gmail.com", YA_VINCULADA),
+            (perez, "google-laura", "otra@gmail.com", DE_OTRA_CUENTA),
+            (perez, "google-juan", "laura.diaz@gmail.com", CORREO_DE_OTRA),
+        ):
+            with pytest.raises(ValidationError) as rechazo:
+                usuario.vincular_google(id_google, correo)
+            assert rechazo.value.messages == [mensaje], mensaje
+
+        assert Usuario.objects.get(pk=perez.pk).id_google_usuario is None
+        assert Usuario.objects.get(pk=diaz.pk).id_google_usuario == "google-laura"
+
+    def test_la_vinculacion_relee_el_usuario(self, perez, diaz):
+        """[CP-1364]"""
+        leido = Usuario.objects.get(pk=perez.pk)
+        Usuario.objects.get(pk=perez.pk).vincular_google("google-juan", "juan.personal@gmail.com")
+
+        with pytest.raises(ValidationError) as rechazo:
+            leido.vincular_google("google-otra", "otra@gmail.com")
+
+        assert rechazo.value.messages == [YA_VINCULADA]
+        assert Usuario.objects.get(pk=perez.pk).id_google_usuario == "google-juan"

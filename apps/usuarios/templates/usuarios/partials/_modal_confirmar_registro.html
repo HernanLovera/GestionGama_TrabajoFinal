@@ -2,9 +2,11 @@
   CONFIRMACION DEL REGISTRO - Gestion Gama
   ----------------------------------------------------------------------------
   La abre el boton Registrar cuando los datos son validos. Muestra los datos
-  para revisarlos (sin la contrasena) y lleva una copia oculta de todos ellos,
-  que envia Aceptar. Cancelar solo cierra la ventana: el formulario sigue
-  detras, con lo escrito.
+  para revisarlos (sin la contrasena) y lleva una copia oculta de ellos, que
+  envia Aceptar. La copia no tiene la contrasena ni su confirmacion: Aceptar
+  las toma (hx-include) de los campos del formulario de la pantalla, que sigue
+  detras con lo escrito, asi el servidor nunca las escribe en la pagina.
+  Cancelar solo cierra la ventana.
 {% endcomment %}
 
 <div class="modal-fondo">
@@ -27,6 +29,7 @@
             <form hx-post="{% url 'usuarios:aplicar_registro' %}"
                   hx-target="#modal-contenedor"
                   hx-swap="innerHTML"
+                  hx-include="#id_contrasena_usuario, #id_confirmacion_contrasena"
                   data-mensaje-carga="Registrando...">
                 {% csrf_token %}
                 {% for nombre, valor in datos.items %}

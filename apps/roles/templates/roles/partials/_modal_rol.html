@@ -10,6 +10,11 @@
   casilla. La tabla se desplaza dentro de la ventana, para que los botones
   queden siempre a la vista.
 
+  La fila de titulo de cada modulo tiene tambien una casilla, que marca o
+  desmarca todos sus permisos y se marca sola cuando estan todos marcados. No
+  tiene name: no se envia, el servidor recibe solo los permisos. La entrega
+  sin marcar y su estado lo pone el script del final al abrirse la ventana.
+
   Al presionar "Aceptar" se controlan los datos y se pide la confirmacion;
   recien al aceptarla se registra. "Cancelar" cierra la ventana sin guardar.
 {% endcomment %}
@@ -51,23 +56,22 @@
                 <p class="rol-permisos-titulo">Permisos</p>
                 <div class="rol-permisos">
                     <table class="tabla tabla-permisos">
-                        <thead>
-                            <tr>
-                                <th>Descripción</th>
-                                <th class="centro"></th>
-                            </tr>
-                        </thead>
                         <tbody>
                             {% for modulo, permisos in grupos %}
                             <tr class="fila-modulo">
-                                <td colspan="2">{{ modulo }}</td>
+                                <td><label for="modulo-{{ modulo|lower }}">{{ modulo }}</label></td>
+                                <td class="centro">
+                                    <input type="checkbox" class="casilla-modulo" id="modulo-{{ modulo|lower }}"
+                                           data-modulo="{{ modulo }}" onchange="marcarModulo(this)">
+                                </td>
                             </tr>
                             {% for permiso in permisos %}
                             <tr>
                                 <td><label for="permiso-{{ permiso.pk }}">{{ permiso.descripcion }}</label></td>
                                 <td class="centro">
                                     <input type="checkbox" name="permisos" id="permiso-{{ permiso.pk }}"
-                                           value="{{ permiso.pk }}"{% if permiso.marcado %} checked{% endif %}>
+                                           value="{{ permiso.pk }}" data-modulo="{{ modulo }}"
+                                           onchange="actualizarModulo('{{ modulo }}')"{% if permiso.marcado %} checked{% endif %}>
                                 </td>
                             </tr>
                             {% endfor %}
@@ -91,4 +95,39 @@
 
         </div>
     </div>
+
+    <script>
+        /**
+         * La casilla de un modulo marca o desmarca todos sus permisos.
+         *
+         * @param {HTMLInputElement} casilla  La casilla del modulo.
+         */
+        function marcarModulo(casilla) {
+            const selector = 'input[name="permisos"][data-modulo="' + casilla.dataset.modulo + '"]';
+            document.querySelectorAll(selector).forEach(function (permiso) {
+                permiso.checked = casilla.checked;
+            });
+        }
+
+        /**
+         * Marca la casilla del modulo si todos sus permisos estan marcados, y
+         * la desmarca si falta alguno.
+         *
+         * @param {string} modulo  El nombre del modulo, como en data-modulo.
+         */
+        function actualizarModulo(modulo) {
+            const selector = 'input[name="permisos"][data-modulo="' + modulo + '"]';
+            const permisos = Array.from(document.querySelectorAll(selector));
+            const casilla = document.querySelector('.casilla-modulo[data-modulo="' + modulo + '"]');
+            casilla.checked = permisos.every(function (permiso) {
+                return permiso.checked;
+            });
+        }
+
+        // Al abrirse la ventana (tambien al volver de la confirmacion o con un
+        // error), cada modulo muestra si tiene todos sus permisos marcados.
+        document.querySelectorAll(".casilla-modulo").forEach(function (casilla) {
+            actualizarModulo(casilla.dataset.modulo);
+        });
+    </script>
 </div>

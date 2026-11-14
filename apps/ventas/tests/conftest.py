@@ -584,7 +584,7 @@ def reservas_de_promociones(db):
     with sin_avisos_de_promocion():
         verano = DescPorPlazo.crear([tornillos], "Verano", 20, 1, 11, 11, 11)
         vencimiento = DescPorExpiracion.crear("Vencimiento latex", 25, 10, latex)
-        vencimiento.asociar_lotes(
+        vencimiento.producto.cargar_lotes(
             [
                 (Decimal("10"), date(2026, 11, 12)),
                 (Decimal("20"), date(2026, 11, 15)),

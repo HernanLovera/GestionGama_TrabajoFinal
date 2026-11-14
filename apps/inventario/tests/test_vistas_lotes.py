@@ -1,34 +1,27 @@
 """
-Pruebas de las ventanas de los lotes de un descuento por expiración: ver los
-lotes (CU-97), modificarlos a mano (CU-91), cargarlos cuando el sistema lo pide
-(CU-91, carga automática) y la propuesta de lotes al fraccionar (CU-91, secuencia
-alternativa 1) — Gestión Gama.
+Pruebas de las ventanas de los lotes de un producto expirable: ver los lotes
+(CU-97), modificarlos a mano (CU-91), cargarlos cuando el sistema lo pide (CU-91,
+carga automática) y la propuesta de lotes al fraccionar (CU-91, secuencia
+alternativa 1); y el botón "Ver lotes" de la pantalla de inventario — Gestión Gama.
 
 Pruebas de integración y funcionales: cada una usa la pantalla con el cliente de
 pruebas de Django, como lo haría el navegador, y verifica lo que recibe el usuario
 (la página), lo que queda en la base y lo que se anuncia para las notificaciones.
 
-Fuentes: CU-97, CU-91, los contratos CO-103 a CO-106 y CO-110 y sus DSD, el DSS de
-CU-91, RNF-05, RNF-07, RNF-10, RF-20, RF-21 y las decisiones del autor D-157,
-D-159, D-160, D-166, D-184, D-235, D-236 a D-244, D-248, D-250 a D-254 y D-256 a D-259.
+Fuentes: CU-97, CU-91, los contratos CO-103 a CO-106 y CO-110 y sus DSD, RNF-05,
+RNF-07, RNF-10, RF-20, RF-21 y las decisiones del autor D-157, D-159, D-160, D-166,
+D-235 a D-240, D-243, D-244, D-248, D-250, D-254, D-257, D-258 (documento de
+pantallas de descuentos) y D-729 a D-738 (documento de pantallas de inventario).
 
-La lista de la ventana de modificación la guarda el servidor, en la sesión del
-usuario, una por descuento (D-244): se arma al abrir la ventana, "+" envía solo la
-cantidad y la fecha del lote nuevo, "-" solo el identificador del lote y
+Los lotes son del producto (D-710): las ventanas se abren con el id del producto
+(D-729). La lista de la ventana de modificación la guarda el servidor, en la
+sesión del usuario, una por producto: se arma al abrir la ventana, "+" envía solo
+la cantidad y la fecha del lote nuevo, "-" solo el identificador del lote y
 "Confirmar" nada. Por eso cada prueba abre primero la ventana.
 
-Del código existente se toman solo el nombre de la URL de la pantalla de
-descuentos y el dato "form" que la ventana entrega a la plantilla. Las URL, los
-nombres de los datos (cantidad, fecha, quitar) y el dato "lotes" de la ventana
-(cada lote con su identificador, su cantidad y su fecha) son los acordados (D-243).
-
-Los mensajes se reconocen por una frase clave, no por su texto completo (D-83):
-  "cargados con éxito"   los lotes se guardaron (CU-91 paso 6)
-  "faltan cargar"        quedan unidades sin cargar (CU-91 excepción 5)
-  "vuelva a abrir"       la lista de la ventana ya no está (D-244)
-  "no se pudo"           falla inesperada al guardar
-  "no tiene acceso"      falta el permiso que corresponde
-  "no existe"            el descuento no existe, está dado de baja o es por plazo
+Los casos que venían del documento de pantallas de descuentos conservan su número
+(D-737). Los mensajes se reconocen por una frase clave, no por su texto completo
+(D-83).
 
 Puntos de contacto simulados (D-43: solo en las fronteras):
   - permisos: se quita el permiso que corresponde de la respuesta provisoria;
@@ -48,21 +41,21 @@ from django.urls import reverse
 from django.utils import timezone
 
 from apps.comun.operaciones import operacion_realizada
-from apps.descuentos.models import DescPorExpiracion, Descuento, Lote
-from apps.descuentos.servicios import solicitar_carga_de_lotes
-from apps.inventario.models import ProductoEmpaquetado, ProductoFraccionado
-from apps.usuarios.tests.ayudantes import crear_usuario, rol_sin_permiso
+from apps.descuentos.models import DescPorExpiracion
+from apps.inventario.models import Lote, Producto, ProductoEmpaquetado, ProductoFraccionado
+from apps.inventario.servicios import solicitar_carga_de_lotes
 from apps.roles.models import Rol
+from apps.usuarios.tests.ayudantes import crear_usuario, rol_sin_permiso
 
-URL_VER = "descuentos:ver_lotes"  # botón "Ver (N)" de la pestaña por expiración
-URL_MODIFICAR = "descuentos:modificar_lotes"  # botón "Modificar lotes"
-URL_AGREGAR = "descuentos:agregar_lote"  # botón "+"
-URL_QUITAR = "descuentos:quitar_lote"  # botón "-" de cada lote
-URL_CONFIRMAR = "descuentos:aplicar_lotes"  # "Confirmar": guarda
-URL_CARGAR = "descuentos:cargar_lotes"  # la carga automática, que pide el sistema
-URL_PROPUESTA = "descuentos:propuesta_lotes"  # la propuesta de lotes, al fraccionar
-URL_ACEPTAR = "descuentos:aceptar_propuesta"  # "Aceptar" de la propuesta
-URL_DESCUENTOS = "descuentos:descuentos"
+URL_VER = "inventario:ver_lotes"  # "Ver lotes" (inventario) y "Ver (N)" (descuentos)
+URL_MODIFICAR = "inventario:modificar_lotes"  # botón "Modificar lotes"
+URL_AGREGAR = "inventario:agregar_lote"  # botón "+"
+URL_QUITAR = "inventario:quitar_lote"  # botón "-" de cada lote
+URL_CONFIRMAR = "inventario:aplicar_lotes"  # "Confirmar": guarda
+URL_CARGAR = "inventario:cargar_lotes"  # la carga automática, que pide el sistema
+URL_PROPUESTA = "inventario:propuesta_lotes"  # la propuesta de lotes, al fraccionar
+URL_ACEPTAR = "inventario:aceptar_propuesta"  # "Aceptar" de la propuesta
+URL_INVENTARIO = "inventario:inventario"
 
 
 # ---------------------------------------------------------------------------- ayudas
@@ -84,20 +77,20 @@ def pagina(respuesta):
     return re.sub(r"\s+", " ", respuesta.content.decode().lower())
 
 
-def pedir(cliente, url, descuento):
-    return cliente.get(reverse(url, args=[descuento.pk]), HTTP_HX_REQUEST="true")
+def pedir(cliente, url, producto):
+    return cliente.get(reverse(url, args=[producto.pk]), HTTP_HX_REQUEST="true")
 
 
-def enviar(cliente, url, descuento, **datos):
+def enviar(cliente, url, producto, **datos):
     """Envía un pedido de la ventana de modificación (pedido de HTMX)."""
-    return cliente.post(reverse(url, args=[descuento.pk]), datos, HTTP_HX_REQUEST="true")
+    return cliente.post(reverse(url, args=[producto.pk]), datos, HTTP_HX_REQUEST="true")
 
 
-def agregar(cliente, descuento, cantidad, fecha):
+def agregar(cliente, producto, cantidad, fecha):
     """Presiona "+" con la cantidad y la fecha (una fecha, como la envía el calendario)."""
     if not isinstance(fecha, str):
         fecha = fecha.isoformat()
-    return enviar(cliente, URL_AGREGAR, descuento, cantidad=cantidad, fecha=fecha)
+    return enviar(cliente, URL_AGREGAR, producto, cantidad=cantidad, fecha=fecha)
 
 
 def lista(respuesta):
@@ -109,9 +102,12 @@ def identificadores(respuesta):
     return [lote["id"] for lote in respuesta.context["lotes"]]
 
 
-def guardados(descuento):
-    """Los lotes guardados del descuento, como (cantidad, fecha)."""
-    return [(lote.cant_unidades, lote.fecha_expiracion) for lote in descuento.lotes.all()]
+def guardados(producto):
+    """Los lotes guardados del producto, como (cantidad, fecha)."""
+    return [
+        (lote.cant_unidades, lote.fecha_expiracion)
+        for lote in Lote.objects.filter(producto_id=producto.pk).order_by("fecha_expiracion")
+    ]
 
 
 def errores(respuesta):
@@ -123,8 +119,22 @@ def recarga(respuesta):
     return respuesta.headers.get("HX-Refresh") == "true"
 
 
-def pestana_expiracion(cliente):
-    return pagina(cliente.get(reverse(URL_DESCUENTOS), {"pestana": "expiracion"}))
+def inventario(cliente):
+    return pagina(cliente.get(reverse(URL_INVENTARIO)))
+
+
+def pedir_carga(cliente, usuario, producto, propuesta=None, al_terminar=None):
+    """
+    Lo que hace la pantalla que pide la carga (fraccionar, el alta del descuento):
+    pide la carga de los lotes del producto, en la sesión del usuario. Devuelve la
+    dirección que recibe.
+    """
+    pedido = RequestFactory().post("/")
+    pedido.user = usuario
+    pedido.session = cliente.session
+    direccion = solicitar_carga_de_lotes(pedido, producto, propuesta, al_terminar)
+    pedido.session.save()
+    return direccion
 
 
 # ---------------------------------------------------------------------------- fixtures
@@ -132,7 +142,7 @@ def pestana_expiracion(cliente):
 
 @pytest.fixture
 def usuario(db):
-    """Empleado activo: tiene los permisos de ver los descuentos y de cargar lotes."""
+    """Empleado activo: tiene los permisos de ver el inventario y de cargar lotes."""
     return crear_usuario(roles=Rol.objects.filter(pk=2), correo_usuario="empleado@gama.com")
 
 
@@ -144,8 +154,8 @@ def cliente(client, usuario):
 
 @pytest.fixture
 def sin_permiso_de_lotes(usuario):
-    """El empleado conserva el permiso de ver los descuentos, pero no el de cargar lotes."""
-    usuario.roles.set([rol_sin_permiso("descuentos.cargar_lotes")])
+    """El empleado conserva el permiso de ver el inventario, pero no el de cargar lotes."""
+    usuario.roles.set([rol_sin_permiso("inventario.cargar_lotes")])
 
 
 @pytest.fixture
@@ -161,30 +171,96 @@ def anuncios():
 
 
 @pytest.fixture
-def con_lotes(desc_expiracion):
-    """
-    "Vencimiento latex" (25 %, 10 días) de LAT004 (stock 30, precio 2240,00) con
-    lotes de 20 unidades (vence en 60 días) y 10 (vence en 5): todo cargado.
-    """
-    desc_expiracion.asociar_lotes([(Decimal("20"), en(60)), (Decimal("10"), en(5))])
-    return desc_expiracion
+def latex(datos_paquete):
+    """Empaquetado expirable LAT004 "Latex interior 4 L" (por unidades), stock 30, 2240,00."""
+    return ProductoEmpaquetado.crear(
+        **dict(
+            datos_paquete,
+            nombre="Latex interior 4 L",
+            cod_producto="LAT004",
+            es_expirable=True,
+            cant_stock=Decimal("30"),
+        )
+    )
 
 
 @pytest.fixture
-def con_faltantes(desc_expiracion):
+def vencimiento_latex(latex):
+    """Descuento por expiración "Vencimiento latex" de LAT004: 25 %, 10 días."""
+    return DescPorExpiracion.crear("Vencimiento latex", 25, 10, latex)
+
+
+@pytest.fixture
+def con_lotes(latex, vencimiento_latex):
+    """LAT004 (stock 30) con lotes de 20 (vence en 60 días) y 10 (vence en 5): todo cargado."""
+    latex.cargar_lotes([(Decimal("20"), en(60)), (Decimal("10"), en(5))])
+    return latex
+
+
+@pytest.fixture
+def con_faltantes(latex, vencimiento_latex):
     """
-    "Vencimiento latex" con un lote de 30 unidades (vence en 60 días); un proceso
-    llevó el stock de LAT004 a 50, así que faltan 20 por cargar.
+    LAT004 con un lote de 30 unidades (vence en 60 días); un proceso llevó su stock
+    a 50, así que faltan 20 por cargar.
     """
-    desc_expiracion.asociar_lotes([(Decimal("30"), en(60))])
-    ProductoEmpaquetado.objects.filter(pk=desc_expiracion.producto_id).update(
-        cant_stock=Decimal("50")
+    latex.cargar_lotes([(Decimal("30"), en(60))])
+    ProductoEmpaquetado.objects.filter(pk=latex.pk).update(cant_stock=Decimal("50"))
+    latex.refresh_from_db()
+    return latex
+
+
+@pytest.fixture
+def cemento(datos_paquete):
+    """CEM001 "Bolsa de cemento 25 kg", expirable y fraccionable (12 bolsas); CEM001F por peso."""
+    return ProductoEmpaquetado.crear(
+        **dict(
+            datos_paquete,
+            nombre="Bolsa de cemento 25 kg",
+            cod_producto="CEM001",
+            tipo_medicion="Peso",
+            cant_paquete=Decimal("25"),
+            es_expirable=True,
+            es_fraccionable=True,
+            cod_fraccionable="CEM001F",
+            cant_stock=Decimal("12"),
+            umbral_minimo=5,
+        )
     )
-    return desc_expiracion
+
+
+@pytest.fixture
+def cemento_suelto(cemento):
+    """El fraccionado expirable CEM001F "Bolsa de cemento 25 kg - a granel", con 37,5 kg."""
+    suelto = cemento.producto_fraccionado
+    ProductoFraccionado.objects.filter(pk=suelto.pk).update(cant_stock=Decimal("37.5"))
+    suelto.refresh_from_db()
+    return suelto
+
+
+@pytest.fixture
+def con_aumento(cemento_suelto):
+    """
+    CEM001F con un lote de 37,5 kg (vence en 60 días); se fraccionaron 2 bolsas de
+    CEM001 (50 kg): su stock es 87,5 y faltan 50 por cargar.
+    """
+    cemento_suelto.cargar_lotes([(Decimal("37.5"), en(60))])
+    ProductoFraccionado.objects.filter(pk=cemento_suelto.pk).update(cant_stock=Decimal("87.5"))
+    cemento_suelto.refresh_from_db()
+    return cemento_suelto
+
+
+def dado_de_baja(producto):
+    Producto.objects.filter(pk=producto.pk).update(baja=True)
+
+
+class SinProducto:
+    """Un producto que no existe: solo su id."""
+
+    pk = 999999
 
 
 # ############################################################################
-# 16. VER Y MODIFICAR LOS LOTES — CU-97, CU-91, CO-103 a CO-106, CO-110, D-236 a D-244
+# 26. LOS LOTES DEL PRODUCTO — VER Y MODIFICAR LOS LOTES (CU-97, CU-91)
 # ############################################################################
 
 
@@ -199,21 +275,36 @@ class TestAccesoLotes:
             (URL_CONFIRMAR, "post"),
         ],
     )
-    def test_sin_sesion_se_pide_iniciar_sesion(self, client, desc_expiracion, url, metodo):
+    def test_sin_sesion_se_pide_iniciar_sesion(self, client, latex, url, metodo):
         """[CP-449]"""
-        respuesta = getattr(client, metodo)(reverse(url, args=[desc_expiracion.pk]))
+        respuesta = getattr(client, metodo)(reverse(url, args=[latex.pk]))
 
         assert respuesta.status_code == 302
         assert respuesta.url.startswith(reverse("usuarios:login"))
 
-    def test_sin_el_permiso_de_ver_los_descuentos(self, cliente, usuario, con_lotes):
+    def test_sin_los_permisos_de_ver_los_lotes(self, cliente, usuario, con_lotes):
         """[CP-450]"""
-        usuario.roles.set([rol_sin_permiso("descuentos.ver_descuentos")])
+        usuario.roles.set(
+            [rol_sin_permiso("inventario.ver_inventario", "descuentos.ver_descuentos")]
+        )
 
         contenido = pagina(pedir(cliente, URL_VER, con_lotes))
 
-        assert "no tiene acceso" in contenido
+        assert "no tiene acceso para ver los lotes" in contenido
         assert "latex interior 4 l" not in contenido
+
+    @pytest.mark.parametrize("le_falta", ["descuentos.ver_descuentos", "inventario.ver_inventario"])
+    def test_ver_los_lotes_con_el_permiso_de_inventario_o_de_descuentos(
+        self, cliente, usuario, con_lotes, le_falta
+    ):
+        """[CP-1326]"""
+        usuario.roles.set([rol_sin_permiso(le_falta)])
+
+        contenido = pagina(pedir(cliente, URL_VER, con_lotes))
+
+        assert "no tiene acceso" not in contenido
+        assert "latex interior 4 l" in contenido
+        assert texto_fecha(en(5)) in contenido
 
     @pytest.mark.parametrize("con_permiso", [True, False])
     def test_boton_modificar_lotes_segun_el_permiso(self, request, cliente, con_lotes, con_permiso):
@@ -239,52 +330,40 @@ class TestAccesoLotes:
         ]
 
         for respuesta in respuestas:
-            assert "no tiene acceso" in pagina(respuesta)
+            assert "no tiene acceso para modificar los lotes" in pagina(respuesta)
         assert guardados(con_lotes) == [(Decimal("10"), en(5)), (Decimal("20"), en(60))]
         assert anuncios == []
 
-    @pytest.mark.parametrize("caso", ["inexistente", "dado_de_baja", "por_plazo"])
-    def test_descuento_que_no_admite_los_lotes(self, cliente, desc_expiracion, desc_plazo, caso):
+    @pytest.mark.parametrize("caso", ["inexistente", "dado_de_baja", "no_expirable"])
+    def test_producto_que_no_admite_los_lotes(self, cliente, latex, datos_paquete, caso):
         """[CP-453]"""
-        descuento = {"inexistente": Descuento(pk=999999), "por_plazo": desc_plazo}.get(
-            caso, desc_expiracion
-        )
-        if caso == "dado_de_baja":
-            Descuento.objects.filter(pk=desc_expiracion.pk).update(baja=True)
+        if caso == "inexistente":
+            producto = SinProducto()
+        elif caso == "dado_de_baja":
+            producto = latex
+            dado_de_baja(latex)
+        else:
+            producto = ProductoEmpaquetado.crear(**datos_paquete)  # TOR001, no expirable
 
         respuestas = [
-            pedir(cliente, URL_VER, descuento),
-            pedir(cliente, URL_MODIFICAR, descuento),
-            agregar(cliente, descuento, "30", en(9)),
-            enviar(cliente, URL_CONFIRMAR, descuento),
+            pedir(cliente, URL_VER, producto),
+            pedir(cliente, URL_MODIFICAR, producto),
+            agregar(cliente, producto, "30", en(9)),
+            enviar(cliente, URL_CONFIRMAR, producto),
         ]
 
+        aviso = "el producto no es expirable" if caso == "no_expirable" else "el producto no existe"
         for respuesta in respuestas:
-            assert "no existe" in pagina(respuesta)
+            assert aviso in pagina(respuesta)
         assert not Lote.objects.exists()
 
 
 class TestVerLotes:
-    def test_ver_cuenta_los_lotes_y_avisa_lo_que_falta_cargar(self, cliente, con_faltantes):
-        """[CP-454]"""
-        contenido = pestana_expiracion(cliente)
-
-        # El botón apunta exactamente a la ventana de los lotes, no a otra que empiece igual.
-        assert f'hx-get="{reverse(URL_VER, args=[con_faltantes.pk])}"' in contenido
-        assert "ver (1)" in contenido
-        assert "faltan cargar 20 unidades" in contenido  # el aviso, a la izquierda de "Ver"
-
-    def test_sin_unidades_por_cargar_no_hay_aviso(self, cliente, con_lotes):
-        """[CP-454]"""
-        contenido = pestana_expiracion(cliente)
-
-        assert "ver (2)" in contenido
-        assert "faltan cargar" not in contenido
-
     def test_muestra_el_producto_y_sus_lotes(self, cliente, con_lotes):
         """[CP-455]"""
         contenido = pagina(pedir(cliente, URL_VER, con_lotes))
 
+        assert "lotes de latex interior 4 l" in contenido
         for dato in (
             "latex interior 4 l",
             "lat004",
@@ -298,12 +377,30 @@ class TestVerLotes:
         assert primero in contenido and segundo in contenido
         assert contenido.index(primero) < contenido.index(segundo)
 
-    def test_sin_lotes_cargados(self, cliente, desc_expiracion):
+    def test_sin_lotes_cargados(self, cliente, latex):
         """[CP-456]"""
-        contenido = pagina(pedir(cliente, URL_VER, desc_expiracion))
+        contenido = pagina(pedir(cliente, URL_VER, latex))
 
-        assert "no tiene lotes cargados" in contenido
-        assert reverse(URL_MODIFICAR, args=[desc_expiracion.pk]) in contenido
+        assert "el producto no tiene lotes cargados" in contenido
+        assert reverse(URL_MODIFICAR, args=[latex.pk]) in contenido
+
+    def test_el_precio_con_descuento_solo_con_un_descuento_vigente(self, cliente, latex):
+        """[CP-1327]"""
+        latex.cargar_lotes([(Decimal("30"), en(60))])
+
+        sin_descuento = pagina(pedir(cliente, URL_VER, latex))
+        descuento = DescPorExpiracion.crear("Vencimiento latex", 25, 10, latex)
+        con_descuento = pagina(pedir(cliente, URL_VER, latex))
+        descuento.dar_baja()
+        dado_de_baja_el_descuento = pagina(pedir(cliente, URL_VER, latex))
+
+        for contenido in (sin_descuento, dado_de_baja_el_descuento):
+            for dato in ("latex interior 4 l", "lat004", "$ 2.240,00", "unidades totales: 30"):
+                assert dato in contenido, dato
+            assert texto_fecha(en(60)) in contenido
+            assert "con descuento" not in contenido
+            assert "$ 1.680,00" not in contenido
+        assert "p. con descuento: $ 1.680,00" in con_descuento
 
 
 class TestModificarLotes:
@@ -315,6 +412,7 @@ class TestModificarLotes:
         assert lista(respuesta) == [(Decimal("30"), en(60))]
         assert identificadores(respuesta) == [str(guardado.pk)]  # un lote guardado, con su id
         contenido = pagina(respuesta)
+        assert "modificar lotes de latex interior 4 l" in contenido
         assert "unidades totales: 50" in contenido and "por cargar: 20" in contenido
         assert set(respuesta.context["form"].fields) == {"cantidad", "fecha"}
         # Abierta a mano, se puede cancelar (D-238).
@@ -351,28 +449,19 @@ class TestModificarLotes:
     def test_quitar_saca_el_lote_de_la_lista(self, cliente, con_lotes, lote):
         """[CP-460]"""
         pedir(cliente, URL_MODIFICAR, con_lotes)
+        del_quinto_dia = str(con_lotes.lotes.get(fecha_expiracion=en(5)).pk)
         if lote == "guardado":
-            quitar = str(con_lotes.lotes.get(fecha_expiracion=en(5)).pk)
-            esperado, por_cargar = [(Decimal("20"), en(60))], "por cargar: 10"
+            quitar = del_quinto_dia
         else:
-            enviar(
-                cliente,
-                URL_QUITAR,
-                con_lotes,
-                quitar=str(con_lotes.lotes.get(fecha_expiracion=en(5)).pk),
-            )
+            enviar(cliente, URL_QUITAR, con_lotes, quitar=del_quinto_dia)
             agregar(cliente, con_lotes, "4", en(9))  # nuevo-1
             quitar = "nuevo-1"
-            esperado, por_cargar = [(Decimal("20"), en(60))], "por cargar: 10"
 
         respuesta = enviar(cliente, URL_QUITAR, con_lotes, quitar=quitar)
 
-        assert lista(respuesta) == esperado
-        assert por_cargar in pagina(respuesta)
-        assert guardados(con_lotes) == [
-            (Decimal("10"), en(5)),
-            (Decimal("20"), en(60)),
-        ]  # nada se guarda
+        assert lista(respuesta) == [(Decimal("20"), en(60))]
+        assert "por cargar: 10" in pagina(respuesta)
+        assert guardados(con_lotes) == [(Decimal("10"), en(5)), (Decimal("20"), en(60))]
 
     def test_quitar_un_lote_que_no_esta_no_cambia_la_lista(self, cliente, con_lotes):
         """[CP-460]"""
@@ -412,18 +501,17 @@ class TestModificarLotes:
         assert "por cargar: 20" in pagina(respuesta)
 
     @pytest.mark.parametrize("caso", ["hoy", "peso_con_decimales"])
-    def test_valores_limite_validos(self, cliente, con_faltantes, fraccionado_por_peso, caso):
+    def test_valores_limite_validos(self, cliente, con_faltantes, cemento_suelto, caso):
         """[CP-462]"""
         if caso == "hoy":
-            descuento, cantidad, fecha = con_faltantes, "20", en(0)
+            producto, cantidad, fecha = con_faltantes, "20", en(0)
             esperado = [(Decimal("20"), en(0)), (Decimal("30"), en(60))]
         else:
-            descuento = DescPorExpiracion.crear("Vto cemento suelto", 40, 5, fraccionado_por_peso)
-            cantidad, fecha = "12.25", en(30)
+            producto, cantidad, fecha = cemento_suelto, "12.25", en(30)
             esperado = [(Decimal("12.25"), en(30))]
-        pedir(cliente, URL_MODIFICAR, descuento)
+        pedir(cliente, URL_MODIFICAR, producto)
 
-        respuesta = agregar(cliente, descuento, cantidad, fecha)
+        respuesta = agregar(cliente, producto, cantidad, fecha)
 
         assert not errores(respuesta)
         assert lista(respuesta) == esperado
@@ -442,7 +530,9 @@ class TestModificarLotes:
         campo = campo_fecha(agregar(cliente, con_faltantes, "0", en(9)))
         assert f'value="{en(9).isoformat()}"' in campo
 
-    def test_confirmar_guarda_los_lotes(self, cliente, usuario, con_faltantes, anuncios):
+    def test_confirmar_guarda_los_lotes(
+        self, cliente, usuario, con_faltantes, vencimiento_latex, anuncios
+    ):
         """[CP-463]"""
         pedir(cliente, URL_MODIFICAR, con_faltantes)
         agregar(cliente, con_faltantes, "20", en(5))
@@ -450,38 +540,38 @@ class TestModificarLotes:
         respuesta = enviar(cliente, URL_CONFIRMAR, con_faltantes)
 
         assert guardados(con_faltantes) == [(Decimal("20"), en(5)), (Decimal("30"), en(60))]
-        con_faltantes.refresh_from_db()
-        assert con_faltantes.estado_desc == "Activo"  # un lote vence dentro de la anticipación
+        vencimiento_latex.refresh_from_db()
+        assert vencimiento_latex.estado_desc == "Activo"  # un lote vence en la anticipación
         assert anuncios == [
             {
                 "usuario": usuario,
                 "operacion": "Carga de lotes",
-                "detalle": "Vencimiento latex",
+                "detalle": "Latex interior 4 L",
                 "exito": True,
                 "error": None,
             }
         ]
         assert recarga(respuesta)
-        contenido = pestana_expiracion(cliente)
-        mensaje = "lotes de &quot;vencimiento latex&quot; cargados con éxito"
+        contenido = inventario(cliente)
+        mensaje = "lotes de &quot;latex interior 4 l&quot; cargados con éxito"
         assert mensaje in contenido
-        assert contenido.index(mensaje) < contenido.index('id="tabla-descuentos"')
+        assert contenido.index(mensaje) < contenido.index('id="tabla-productos"')
 
     @pytest.mark.parametrize("caso", ["faltan", "sobran", "vencido"])
     def test_confirmar_una_lista_que_no_se_puede_guardar(
         self, cliente, con_faltantes, anuncios, caso
     ):
         """[CP-464]"""
-        producto = ProductoEmpaquetado.objects.filter(pk=con_faltantes.producto_id)
         if caso == "vencido":
             # Un lote que venció ayer y la tarea diaria todavía no eliminó.
             Lote.objects.create(
-                descuento=con_faltantes, cant_unidades=Decimal("20"), fecha_expiracion=en(-1)
+                producto=con_faltantes, cant_unidades=Decimal("20"), fecha_expiracion=en(-1)
             )
         pedir(cliente, URL_MODIFICAR, con_faltantes)
         if caso == "sobran":
             agregar(cliente, con_faltantes, "20", en(5))
-            producto.update(cant_stock=Decimal("45"))  # mientras tanto, una venta
+            # Mientras tanto, una venta.
+            ProductoEmpaquetado.objects.filter(pk=con_faltantes.pk).update(cant_stock=Decimal("45"))
         antes = guardados(con_faltantes)
 
         respuesta = enviar(cliente, URL_CONFIRMAR, con_faltantes)
@@ -509,13 +599,13 @@ class TestModificarLotes:
             {
                 "usuario": usuario,
                 "operacion": "Carga de lotes",
-                "detalle": "Vencimiento latex",
+                "detalle": "Latex interior 4 L",
                 "exito": False,
                 "error": "conexión perdida",
             }
         ]
         assert recarga(respuesta)
-        assert "no se pudo" in pestana_expiracion(cliente)
+        assert "no se pudo" in inventario(cliente)
 
     def test_sin_la_lista_de_la_ventana(self, cliente, con_lotes, anuncios):
         """[CP-466]"""
@@ -531,9 +621,37 @@ class TestModificarLotes:
         assert guardados(con_lotes) == [(Decimal("10"), en(5)), (Decimal("20"), en(60))]
         assert anuncios == []
 
+    def test_sin_la_lista_porque_ya_se_confirmo(self, cliente, con_lotes, anuncios):
+        """[CP-466]"""
+        pedir(cliente, URL_MODIFICAR, con_lotes)
+        enviar(cliente, URL_CONFIRMAR, con_lotes)
+        # Otra pestaña con la misma ventana, ya confirmada.
+        respuesta = enviar(cliente, URL_CONFIRMAR, con_lotes)
+
+        assert "vuelva a abrir" in pagina(respuesta)
+        assert guardados(con_lotes) == [(Decimal("10"), en(5)), (Decimal("20"), en(60))]
+        assert [anuncio["operacion"] for anuncio in anuncios] == ["Carga de lotes"]
+
+    def test_sin_la_lista_con_la_carga_pedida(self, cliente, usuario, con_lotes, anuncios):
+        """[CP-466]"""
+        ProductoEmpaquetado.objects.filter(pk=con_lotes.pk).update(cant_stock=Decimal("40"))
+        con_lotes.refresh_from_db()
+        # El sistema pidió la carga, pero la ventana no se abrió.
+        assert pedir_carga(cliente, usuario, con_lotes) is not None
+
+        respuestas = [
+            agregar(cliente, con_lotes, "5", en(9)),
+            enviar(cliente, URL_CONFIRMAR, con_lotes),
+        ]
+
+        for respuesta in respuestas:
+            assert "vuelva a abrir" in pagina(respuesta)
+        assert guardados(con_lotes) == [(Decimal("10"), en(5)), (Decimal("20"), en(60))]
+        assert anuncios == []
+
 
 # ############################################################################
-# 17. CARGA AUTOMÁTICA DE LOS LOTES — CU-91, RNF-05, D-250 a D-254
+# 26. LOS LOTES DEL PRODUCTO — CARGA AUTOMÁTICA Y PEDIDO DE LA CARGA
 # ############################################################################
 
 
@@ -550,7 +668,7 @@ class TestCargaAutomaticaLotes:
         assert lista(respuesta) == [(Decimal("30"), en(60))]  # empieza con los guardados
         assert set(respuesta.context["form"].fields) == {"cantidad", "fecha"}
         contenido = pagina(respuesta)
-        assert "cargar lotes de vencimiento latex" in contenido
+        assert "cargar lotes de latex interior 4 l" in contenido
         assert "cargue las 20 unidades restantes para continuar" in contenido
         assert not se_puede_cerrar(contenido)
 
@@ -572,27 +690,33 @@ class TestCargaAutomaticaLotes:
         assert "faltan cargar 20 unidades" in contenido
         assert not se_puede_cerrar(contenido)
 
-    @pytest.mark.parametrize("caso", ["sin_sesion", "sin_permiso", "dado_de_baja", "por_plazo"])
+    @pytest.mark.parametrize("caso", ["sin_sesion", "sin_permiso", "dado_de_baja", "no_expirable"])
     def test_acceso_a_la_carga_automatica(
-        self, request, client, cliente, desc_expiracion, desc_plazo, caso
+        self, request, client, cliente, latex, datos_paquete, caso
     ):
         """[CP-479]"""
-        descuento = desc_plazo if caso == "por_plazo" else desc_expiracion
+        producto = latex
         if caso == "sin_sesion":
             client.logout()
         elif caso == "sin_permiso":
             request.getfixturevalue("sin_permiso_de_lotes")
         elif caso == "dado_de_baja":
-            Descuento.objects.filter(pk=desc_expiracion.pk).update(baja=True)
+            dado_de_baja(latex)
+        else:
+            producto = ProductoEmpaquetado.crear(**datos_paquete)  # TOR001, no expirable
 
-        respuesta = pedir(client, URL_CARGAR, descuento)
+        respuesta = pedir(client, URL_CARGAR, producto)
 
         if caso == "sin_sesion":
             # Es un pedido de HTMX: lleva la página entera al inicio de sesión (D-246).
             destino = reverse("usuarios:login") + "?sesion_vencida=1"
             assert respuesta.headers.get("HX-Redirect") == destino
         else:
-            aviso = "no tiene acceso" if caso == "sin_permiso" else "no existe"
+            aviso = {
+                "sin_permiso": "no tiene acceso",
+                "dado_de_baja": "el producto no existe",
+                "no_expirable": "el producto no es expirable",
+            }[caso]
             assert aviso in pagina(respuesta)
 
     def test_confirmar_la_carga_automatica(self, cliente, usuario, con_faltantes, anuncios):
@@ -607,58 +731,54 @@ class TestCargaAutomaticaLotes:
             {
                 "usuario": usuario,
                 "operacion": "Carga de lotes",
-                "detalle": "Vencimiento latex",
+                "detalle": "Latex interior 4 L",
                 "exito": True,
                 "error": None,
             }
         ]
         # Pedida desde una pantalla sin un paso siguiente: la recarga.
         assert recarga(respuesta)
-        assert "cargados con éxito" in pestana_expiracion(cliente)
+        assert "cargados con éxito" in inventario(cliente)
+
+    def test_lo_que_sigue_a_la_carga(self, cliente, usuario, latex, con_aumento):
+        """[CP-1331]"""
+        siguiente = reverse("descuentos:alta_automatica_expiracion", args=[con_aumento.pk])
+
+        # Una carga que termina con "Confirmar".
+        direccion = pedir_carga(cliente, usuario, latex, al_terminar=siguiente)
+        cliente.get(direccion, HTTP_HX_REQUEST="true")
+        agregar(cliente, latex, "30", en(30))
+        respuesta = enviar(cliente, URL_CONFIRMAR, latex)
+
+        assert guardados(latex) == [(Decimal("30"), en(30))]
+        assert respuesta.status_code == 302 and respuesta.url == siguiente
+        assert not recarga(respuesta)
+
+        # Una propuesta que carga todo, con "Aceptar".
+        direccion = pedir_carga(
+            cliente, usuario, con_aumento, [(en(20), Decimal("50"))], al_terminar=siguiente
+        )
+        cliente.get(direccion, HTTP_HX_REQUEST="true")
+        respuesta = enviar(cliente, URL_ACEPTAR, con_aumento)
+
+        assert guardados(con_aumento) == [(Decimal("50"), en(20)), (Decimal("37.5"), en(60))]
+        assert respuesta.status_code == 302 and respuesta.url == siguiente
+        assert not recarga(respuesta)
 
 
 # ############################################################################
-# 18. PROPUESTA DE LOTES AL FRACCIONAR — CU-91 secuencia alternativa 1, RNF-05,
-#     D-72, D-73, D-256 a D-259
+# 26. LOS LOTES DEL PRODUCTO — PROPUESTA DE LOTES AL FRACCIONAR
 # ############################################################################
-
-
-def pedir_carga(cliente, usuario, producto, propuesta):
-    """
-    Lo que hace la pantalla de fraccionar después de fraccionar: pide la carga de
-    los lotes del fraccionado con la propuesta (DEP-07b), en la sesión del
-    usuario. Devuelve la dirección que recibe.
-    """
-    pedido = RequestFactory().post("/")
-    pedido.user = usuario
-    pedido.session = cliente.session
-    direccion = solicitar_carga_de_lotes(pedido, producto, propuesta)
-    pedido.session.save()
-    return direccion
-
-
-@pytest.fixture
-def con_aumento(fraccionado_por_peso):
-    """
-    "Vto cemento suelto" (40 %, 5 días) de CEM001F, con un lote de 37,5 kg (vence
-    en 60 días); se fraccionaron 2 bolsas de CEM001 (50 kg): faltan 50 por cargar.
-    """
-    descuento = DescPorExpiracion.crear("Vto cemento suelto", 40, 5, fraccionado_por_peso)
-    descuento.asociar_lotes([(Decimal("37.5"), en(60))])
-    ProductoFraccionado.objects.filter(pk=fraccionado_por_peso.pk).update(
-        cant_stock=Decimal("87.5")
-    )
-    return descuento
 
 
 class TestPropuestaDeLotes:
     def test_la_ventana_de_la_propuesta(self, cliente, usuario, con_aumento):
         """[CP-484]"""
-        direccion = pedir_carga(cliente, usuario, con_aumento.producto, [(en(20), Decimal("50"))])
+        direccion = pedir_carga(cliente, usuario, con_aumento, [(en(20), Decimal("50"))])
 
         contenido = pagina(cliente.get(direccion, HTTP_HX_REQUEST="true"))
 
-        assert "lotes propuestos para vto cemento suelto" in contenido
+        assert "lotes propuestos para bolsa de cemento 25 kg - a granel" in contenido
         assert "se generaron a partir de los lotes del paquete fraccionado" in contenido
         assert "la propuesta carga 50 de las 50 unidades por cargar" in contenido
         assert texto_fecha(en(20)) in contenido
@@ -680,9 +800,7 @@ class TestPropuestaDeLotes:
         self, cliente, usuario, con_aumento, anuncios, vence, esperado
     ):
         """[CP-485]"""
-        direccion = pedir_carga(
-            cliente, usuario, con_aumento.producto, [(en(vence), Decimal("50"))]
-        )
+        direccion = pedir_carga(cliente, usuario, con_aumento, [(en(vence), Decimal("50"))])
         cliente.get(direccion, HTTP_HX_REQUEST="true")
 
         respuesta = enviar(cliente, URL_ACEPTAR, con_aumento)
@@ -693,17 +811,17 @@ class TestPropuestaDeLotes:
             {
                 "usuario": usuario,
                 "operacion": "Carga de lotes",
-                "detalle": "Vto cemento suelto",
+                "detalle": "Bolsa de cemento 25 kg - a granel",
                 "exito": True,
                 "error": None,
             }
         ]
         assert recarga(respuesta)
-        assert "cargados con éxito" in pestana_expiracion(cliente)
+        assert "cargados con éxito" in inventario(cliente)
 
     def test_aceptar_una_propuesta_que_no_carga_todo(self, cliente, usuario, con_aumento, anuncios):
         """[CP-486]"""
-        direccion = pedir_carga(cliente, usuario, con_aumento.producto, [(en(20), Decimal("30"))])
+        direccion = pedir_carga(cliente, usuario, con_aumento, [(en(20), Decimal("30"))])
         cliente.get(direccion, HTTP_HX_REQUEST="true")
 
         respuesta = enviar(cliente, URL_ACEPTAR, con_aumento)
@@ -729,7 +847,7 @@ class TestPropuestaDeLotes:
 
     def test_cargar_a_mano(self, cliente, usuario, con_aumento):
         """[CP-487]"""
-        pedir_carga(cliente, usuario, con_aumento.producto, [(en(20), Decimal("50"))])
+        pedir_carga(cliente, usuario, con_aumento, [(en(20), Decimal("50"))])
 
         respuesta = pedir(cliente, URL_CARGAR, con_aumento)
 
@@ -744,13 +862,13 @@ class TestPropuestaDeLotes:
         if caso != "sin_propuesta":
             # Una propuesta que no carga todo: "Aceptar" no llega a guardar, así que
             # tiene que controlar el acceso por sí mismo.
-            pedir_carga(cliente, usuario, con_aumento.producto, [(en(20), Decimal("30"))])
+            pedir_carga(cliente, usuario, con_aumento, [(en(20), Decimal("30"))])
         if caso == "sin_sesion":
             client.logout()
         elif caso == "sin_permiso":
             request.getfixturevalue("sin_permiso_de_lotes")
         elif caso == "dado_de_baja":
-            Descuento.objects.filter(pk=con_aumento.pk).update(baja=True)
+            dado_de_baja(con_aumento)
 
         respuestas = [
             pedir(client, URL_PROPUESTA, con_aumento),
@@ -765,7 +883,7 @@ class TestPropuestaDeLotes:
             else:
                 aviso = {
                     "sin_permiso": "no tiene acceso",
-                    "dado_de_baja": "no existe",
+                    "dado_de_baja": "el producto no existe",
                     "sin_propuesta": "vuelva a abrir",
                 }[caso]
                 assert aviso in pagina(respuesta)
@@ -773,7 +891,7 @@ class TestPropuestaDeLotes:
 
     def test_falla_inesperada_al_aceptar(self, cliente, usuario, con_aumento, anuncios):
         """[CP-489]"""
-        direccion = pedir_carga(cliente, usuario, con_aumento.producto, [(en(20), Decimal("50"))])
+        direccion = pedir_carga(cliente, usuario, con_aumento, [(en(20), Decimal("50"))])
         cliente.get(direccion, HTTP_HX_REQUEST="true")
 
         with patch.object(Lote, "save", side_effect=DatabaseError("conexión perdida")):
@@ -784,10 +902,54 @@ class TestPropuestaDeLotes:
             {
                 "usuario": usuario,
                 "operacion": "Carga de lotes",
-                "detalle": "Vto cemento suelto",
+                "detalle": "Bolsa de cemento 25 kg - a granel",
                 "exito": False,
                 "error": "conexión perdida",
             }
         ]
         assert recarga(respuesta)
-        assert "no se pudo" in pestana_expiracion(cliente)
+        assert "no se pudo" in inventario(cliente)
+
+
+# ############################################################################
+# 26. LOS LOTES DEL PRODUCTO — "VER LOTES" EN LA PANTALLA DE INVENTARIO (D-735)
+# ############################################################################
+
+
+def detalle(contenido, producto):
+    """La parte desplegable de la fila del producto en la pantalla de inventario."""
+    inicio = re.search(rf'data-detalle="[^"]*-{producto.pk}"', contenido).start()
+    return contenido[inicio : contenido.index("</tr>", inicio)]
+
+
+class TestVerLotesEnInventario:
+    def test_ver_lotes_en_los_expirables(self, cliente, cemento, datos_paquete):
+        """[CP-1328]"""
+        cemento.cargar_lotes([(Decimal("12"), en(60))])
+        tornillos = ProductoEmpaquetado.crear(**datos_paquete)  # TOR001, no expirable
+
+        contenido = inventario(cliente)
+
+        for producto in (cemento, cemento.producto_fraccionado):
+            fila = detalle(contenido, producto)
+            boton = f'hx-get="{reverse(URL_VER, args=[producto.pk])}"'
+            assert boton in fila
+            assert "ver lotes" in fila
+            # Al final de la parte desplegable: después de los demás datos.
+            assert fila.index("medicion") < fila.index(boton)
+        fila = detalle(contenido, tornillos)
+        assert "ver lotes" not in fila
+        assert reverse(URL_VER, args=[tornillos.pk]) not in contenido
+
+    def test_el_aviso_de_unidades_por_cargar(self, cliente, latex):
+        """[CP-1329]"""
+        latex.cargar_lotes([(Decimal("30"), en(60))])
+        ProductoEmpaquetado.objects.filter(pk=latex.pk).update(cant_stock=Decimal("50"))
+
+        # El texto que se ve al pasar el mouse sobre el aviso.
+        fila = detalle(inventario(cliente), latex)
+        assert 'data-tooltip="faltan cargar 20 unidades"' in fila
+        assert fila.index("faltan cargar 20 unidades") < fila.index("ver lotes")
+
+        ProductoEmpaquetado.objects.filter(pk=latex.pk).update(cant_stock=Decimal("30"))
+        assert "faltan cargar" not in detalle(inventario(cliente), latex)

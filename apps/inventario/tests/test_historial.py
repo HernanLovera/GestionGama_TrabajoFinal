@@ -253,12 +253,13 @@ class TestHistorialProducto:
 
     def test_poblar_inventario_registra_el_alta_de_cada_producto(self, db):
         """[CP-549]"""
-        call_command("poblar_inventario", stdout=StringIO())
+        # Una parte del catálogo, para no cargar los 1000 artículos (D-757).
+        call_command("poblar_inventario", "--cantidad", "150", stdout=StringIO())
 
         for producto in Producto.objects.all():
             assert len(entradas(producto)) == 1, producto.cod_producto
         # Limpiar borra los productos con su historial (D-286).
-        call_command("poblar_inventario", "--limpiar", stdout=StringIO())
+        call_command("poblar_inventario", "--limpiar", "--cantidad", "150", stdout=StringIO())
         assert HistorialProducto.objects.count() == Producto.objects.count()
 
     def test_el_historial_se_consulta_en_el_admin(self, paquete):

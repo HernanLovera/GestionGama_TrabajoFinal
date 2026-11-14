@@ -103,7 +103,7 @@
                         </span>
                         {% endif %}
                         <button type="button" class="btn-tabla"
-                                hx-get="{% url 'descuentos:ver_lotes' descuento.pk %}"
+                                hx-get="{% url 'inventario:ver_lotes' descuento.producto_id %}"
                                 hx-target="#modal-contenedor"
                                 hx-swap="innerHTML"
                                 data-sin-carga

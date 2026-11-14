@@ -15,7 +15,7 @@ import pytest
 from django.contrib import admin, messages
 from django.test import RequestFactory
 
-from apps.descuentos.models import DescPorExpiracion, DescPorPlazo, Lote
+from apps.descuentos.models import DescPorExpiracion, DescPorPlazo
 from apps.usuarios.tests.ayudantes import crear_usuario
 from apps.roles.models import Rol
 
@@ -46,21 +46,20 @@ def configuracion(modelo):
 
 
 class TestAdminDescuentos:
-    @pytest.mark.parametrize("modelo", [DescPorPlazo, DescPorExpiracion, Lote])
+    @pytest.mark.parametrize("modelo", [DescPorPlazo, DescPorExpiracion])
     def test_nada_se_borra_ni_se_agrega_desde_el_admin(self, pedido, modelo):
-        """[CP-528]"""
+        """[CP-528] paso 1"""
         modelo_admin = configuracion(modelo)
 
         assert not modelo_admin.has_delete_permission(pedido)
         assert not modelo_admin.has_add_permission(pedido)
 
-    def test_los_lotes_solo_se_consultan(self, pedido, desc_expiracion):
-        """[CP-529]"""
-        desc_expiracion.asociar_lotes([(Decimal("30"), en(60))], fecha=HOY)
-        lote_admin = configuracion(Lote)
-
-        assert not lote_admin.has_change_permission(pedido, desc_expiracion.lotes.get())
-        assert lote_admin.has_view_permission(pedido)
+    def test_el_admin_de_descuentos_no_tiene_lotes(self):
+        """[CP-528] paso 2"""
+        assert not any(
+            modelo._meta.app_label == "descuentos" and modelo.__name__ == "Lote"
+            for modelo in admin.site._registry
+        )
 
     @pytest.mark.parametrize(
         "modelo, editables",
@@ -81,7 +80,7 @@ class TestAdminDescuentos:
 
     def test_la_baja_usa_la_operacion_del_modelo(self, pedido, desc_plazo, desc_expiracion):
         """[CP-531]"""
-        desc_expiracion.asociar_lotes([(Decimal("30"), en(60))], fecha=HOY)
+        desc_expiracion.producto.cargar_lotes([(Decimal("30"), en(60))], fecha=HOY)
         desc_plazo.dar_baja()
         plazo_admin = configuracion(DescPorPlazo)
         expiracion_admin = configuracion(DescPorExpiracion)
@@ -95,10 +94,10 @@ class TestAdminDescuentos:
             )
             plazo_admin.dar_de_baja(pedido, DescPorPlazo.objects.filter(pk=desc_plazo.pk))
 
-        # El por expiración se da de baja y conserva sus lotes (D-150, D-269).
+        # El por expiración se da de baja; su producto conserva sus lotes (D-150, D-713).
         desc_expiracion.refresh_from_db()
         assert desc_expiracion.baja
-        assert desc_expiracion.lotes.count() == 1
+        assert desc_expiracion.producto.lotes.count() == 1
         # El por plazo ya estaba dado de baja: se informa el error del modelo (D-167).
         mensaje = mensajes_plazo.call_args.args[1]
         assert "dado de baja" in mensaje.lower()

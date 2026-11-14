@@ -53,6 +53,11 @@
                   hx-swap="innerHTML">
                 {% csrf_token %}
 
+                {# Lo que no es de un dato: por ejemplo, el correo de confirmación que no salió. #}
+                {% for mensaje in form.non_field_errors %}
+                    <div class="login-error">{{ mensaje }}</div>
+                {% endfor %}
+
                 <div class="registro-grilla">
             <div class="registro-celda">
                 <div class="login-campo">

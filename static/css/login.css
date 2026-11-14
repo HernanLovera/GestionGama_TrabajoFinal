@@ -285,10 +285,7 @@
 /* ---------------------------------------------------------------------------
    BOTÓN DE GOOGLE
 
-   El diseño original tenía tres proveedores en grilla de 3 columnas (Google,
-   GitHub y X). El sistema solo contempla Google como proveedor externo
-   (RF-17), así que el botón pasa a ocupar todo el ancho y se dispone en
-   horizontal en lugar de vertical.
+   Ocupa todo el ancho, con el logo y el texto en horizontal.
    --------------------------------------------------------------------------- */
 .login-proveedor {
     display: flex;

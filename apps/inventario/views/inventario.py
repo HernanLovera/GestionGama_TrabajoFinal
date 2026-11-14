@@ -74,6 +74,11 @@ def inventario(request):
 
     paginador = Paginator(consulta, PRODUCTOS_POR_PAGINA)
     pagina = paginador.get_page(request.GET.get("page"))
+    # El aviso de unidades por cargar, al lado de "Ver lotes" de los expirables:
+    # las plantillas no pueden llamar métodos con argumentos ni hacer cuentas.
+    for producto in pagina:
+        if producto.es_expirable:
+            producto.por_cargar = producto.unidades_por_cargar()
     rango_paginas = paginador.get_elided_page_range(pagina.number, on_each_side=1, on_ends=1)
 
     # Los enlaces de las páginas conservan los filtros validados, sin la página.

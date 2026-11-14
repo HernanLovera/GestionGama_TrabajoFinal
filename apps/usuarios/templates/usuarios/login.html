@@ -100,10 +100,14 @@
                 </div>
 
                 {% comment %}
-                  Los mensajes: el aviso de la sesión vencida, los datos
-                  obligatorios que faltan y los del control de las credenciales
-                  y del bloqueo.
+                  Los mensajes: los de una operación anterior (por ejemplo, el
+                  del correo de confirmación enviado al registrarse), el aviso
+                  de la sesión vencida, los datos obligatorios que faltan y los
+                  del control de las credenciales y del bloqueo.
                 {% endcomment %}
+                {% for mensaje in messages %}
+                    <div class="{% if mensaje.level_tag == 'success' %}login-exito{% else %}login-error{% endif %}">{{ mensaje }}</div>
+                {% endfor %}
                 {% if exito %}
                     <div class="login-exito">{{ exito }}</div>
                 {% endif %}
@@ -133,34 +137,23 @@
             </div>
 
             {% comment %}
-              Ingreso con Google.
-
-              El diseño original ofrecía tres proveedores (Google, GitHub y X).
-              Se quitaron GitHub y X porque el RF-17 define únicamente correo
-              electrónico y cuenta de Google como métodos de acceso, y ofrecer
-              proveedores que el sistema no implementa generaría botones muertos.
-
-              Es un <button type="button"> y no un enlace porque todavía no
-              existe la URL de allauth. En el Paso 3 (o cuando se instale
-              django-allauth para CU-23/CU-24) pasa a ser:
-                  <a class="login-proveedor" href="{% templatetag openblock %} provider_login_url 'google' {% templatetag closeblock %}">
+              Iniciar sesión con Google: lleva a la página de Google para elegir
+              la cuenta (CU-49, secuencia alternativa 2).
             {% endcomment %}
-            <button type="button" class="login-proveedor" aria-label="Ingresar con Google">
+            <a class="login-proveedor" href="{% url 'usuarios:iniciar_sesion_con_google' %}"
+               aria-label="Iniciar sesión con Google">
                 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" aria-hidden="true">
                     <path d="M16.318 13.714v5.484h9.078c-0.37 2.354-2.745 6.901-9.078 6.901-5.458 0-9.917-4.521-9.917-10.099s4.458-10.099 9.917-10.099c3.109 0 5.193 1.318 6.38 2.464l4.339-4.182c-2.786-2.599-6.396-4.182-10.719-4.182-8.844 0-16 7.151-16 16s7.156 16 16 16c9.234 0 15.365-6.49 15.365-15.635 0-1.052-0.115-1.854-0.255-2.651z"></path>
                 </svg>
                 <span>Google</span>
-            </button>
+            </a>
 
             {% comment %}
-              Enlace al registro. Corresponde al CU-23 (Registrarse), donde el
-              usuario crea su cuenta y queda en estado "Pendiente de aprobación"
-              hasta que el gerente la confirme mediante el CU-18.
-
-              El href queda en "#" hasta que exista la vista de registro.
+              Los enlaces al registro: con correo y contraseña, o con Google.
             {% endcomment %}
             <p class="login-pie">
-                ¿No tenés una cuenta? <a href="{% url 'usuarios:registro' %}">Registrate</a>
+                ¿No tenés una cuenta? <a href="{% url 'usuarios:registro' %}">Registrate</a> o
+                <a href="{% url 'usuarios:registrarse_con_google' %}">registrate con Google</a>.
             </p>
 
         </div>

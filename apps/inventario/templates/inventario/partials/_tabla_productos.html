@@ -395,6 +395,34 @@
                             </div>
                             {% endif %}
 
+                            {% comment %}
+                              Los lotes de un producto expirable: el boton abre su
+                              ventana y, a la izquierda, el aviso de las unidades
+                              que faltan cargar (como en la pantalla de descuentos).
+                            {% endcomment %}
+                            {% if producto.es_expirable %}
+                            <span class="celda-lotes">
+                                {% if producto.por_cargar > 0 %}
+                                <span class="aviso-lotes" tabindex="0"
+                                      data-tooltip="Faltan cargar {{ producto.por_cargar|floatformat:"-2" }} unidades"
+                                      aria-label="Faltan cargar {{ producto.por_cargar|floatformat:"-2" }} unidades">
+                                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                                         aria-hidden="true">
+                                        <path d="M12 3 2 21h20L12 3z"></path>
+                                        <line x1="12" y1="10" x2="12" y2="14"></line>
+                                        <line x1="12" y1="17.5" x2="12" y2="17.6"></line>
+                                    </svg>
+                                </span>
+                                {% endif %}
+                                <button type="button" class="btn-tabla"
+                                        hx-get="{% url 'inventario:ver_lotes' producto.pk %}"
+                                        hx-target="#modal-contenedor"
+                                        hx-swap="innerHTML"
+                                        data-sin-carga
+                                        aria-label="Ver los lotes de {{ producto.nombre }}">Ver lotes</button>
+                            </span>
+                            {% endif %}
+
                         </div>
                     </td>
                 </tr>

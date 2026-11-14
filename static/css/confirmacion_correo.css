@@ -1,0 +1,62 @@
+/* ============================================================================
+   CONFIRMACION DEL CORREO — Gestión Gama
+   ----------------------------------------------------------------------------
+   La página que abre el enlace del correo de confirmación del registro: un
+   panel centrado, sin la barra lateral, con un mensaje. Las reglas son una
+   copia de las de la página de reserva, para que las dos páginas se vean
+   iguales. Usa los colores de temas.css (que carga base.html).
+   ============================================================================ */
+
+.confirmacion-pantalla {
+    min-height: 100vh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 24px 16px;
+    box-sizing: border-box;
+}
+
+.confirmacion-panel {
+    position: relative;
+    width: 100%;
+    max-width: 980px;
+    padding: 36px 36px 32px;
+    background: var(--card-bg);
+    border: 1px solid var(--card-border);
+    box-shadow: var(--card-sombra);
+    box-sizing: border-box;
+}
+
+/* La línea dorada del borde superior, como en las ventanas del sistema. */
+.confirmacion-panel::before {
+    content: "";
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    height: 2px;
+    background: linear-gradient(90deg, transparent, var(--acento), transparent);
+}
+
+.confirmacion-panel-mensaje {
+    max-width: 640px;
+    text-align: center;
+}
+
+.confirmacion-mensaje {
+    margin: 0;
+    color: var(--input-texto);
+    line-height: 1.6;
+}
+
+.confirmacion-despues {
+    margin: 14px 0 0;
+    color: var(--texto-secundario);
+    font-size: 0.9rem;
+}
+
+@media (max-width: 600px) {
+    .confirmacion-panel {
+        padding: 28px 16px 24px;
+    }
+}

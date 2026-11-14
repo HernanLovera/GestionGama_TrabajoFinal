@@ -3,11 +3,9 @@ Formularios del módulo de Descuentos — Gestión Gama.
 """
 
 import json  # noqa
-from decimal import Decimal
 
 from django import forms
 from django.core.exceptions import ValidationError
-from django.utils import timezone
 from django.db import models
 from datetime import date, datetime  # noqa
 from apps.inventario.models import Producto
@@ -42,11 +40,6 @@ def productos_elegidos(identificadores):
     claves = [int(clave) for clave in identificadores if str(clave).isdigit()]
     encontrados = Producto.objects.in_bulk(claves)
     return [encontrados[clave] for clave in dict.fromkeys(claves) if clave in encontrados]
-
-
-def unidades_por_cargar(producto, lotes):
-    """Las unidades del producto que la lista de lotes todavía no carga."""
-    return producto.cant_stock - sum((lote["cantidad"] for lote in lotes), Decimal("0"))
 
 
 class FiltroDescuentosForm(forms.Form):
@@ -118,45 +111,6 @@ class AgregarProductoPlazoForm(forms.Form):
             raise ValidationError("El producto ya está en la lista.")
         datos["productos"] = elegidos + [producto]
         return datos
-
-
-class QuitarLoteForm(forms.Form):
-    """
-    El lote que se saca con "-" en la ventana de los lotes, por su
-    identificador. Tiene que ser uno de la lista de la ventana: si no está (un
-    pedido alterado, o la lista ya cambió en otra pestaña), no se saca nada.
-    """
-
-    quitar = forms.CharField()
-
-    def __init__(self, *args, lotes, **kwargs):
-        super().__init__(*args, **kwargs)
-        self.lotes = lotes
-
-    def clean_quitar(self):
-        quitar = self.cleaned_data["quitar"]
-        if quitar not in {lote["id"] for lote in self.lotes}:
-            raise ValidationError("El lote no está en la lista.")
-        return quitar
-
-
-class CargaDeLotesForm(forms.Form):
-    """
-    Confirmar los lotes de la ventana: controla que la lista cargue todas las
-    unidades del producto. No tiene campos: la lista está en la sesión del
-    usuario, no la envía el navegador.
-    """
-
-    def __init__(self, *args, lotes, producto, **kwargs):
-        super().__init__(*args, **kwargs)
-        self.lotes = lotes
-        self.producto = producto
-
-    def clean(self):
-        por_cargar = unidades_por_cargar(self.producto, self.lotes)
-        if por_cargar > 0:
-            raise ValidationError(f"Faltan cargar {por_cargar.normalize():f} unidades.")
-        return super().clean()
 
 
 def parsear_dia_mes(texto, etiqueta):
@@ -341,10 +295,12 @@ class DescPorExpiracionForm(forms.Form):
     )
     dias_anticipacion = forms.IntegerField(
         min_value=2,
+        max_value=4380,
         error_messages={
             "required": "Ingrese los días de anticipación.",
             "invalid": "Los días de anticipación deben ser un número entero.",
             "min_value": "Los días de anticipación deben ser al menos 2.",
+            "max_value": "Los días de anticipación no pueden superar 4.380.",
         },
     )
 
@@ -397,10 +353,12 @@ class DescPorExpiracionManualForm(forms.Form):
     )
     dias_anticipacion = forms.IntegerField(
         min_value=2,
+        max_value=4380,
         error_messages={
             "required": "Ingrese los días de anticipación.",
             "invalid": "Los días de anticipación deben ser un número entero.",
             "min_value": "Los días de anticipación deben ser al menos 2.",
+            "max_value": "Los días de anticipación no pueden superar 4.380.",
         },
     )
 
@@ -419,57 +377,3 @@ class DescPorExpiracionManualForm(forms.Form):
         for campo, mensajes in error.message_dict.items():
             for mensaje in mensajes:
                 self.add_error(campo if campo in self.fields else None, mensaje)
-
-
-class LoteForm(forms.Form):
-    """
-    El lote que se agrega con "+" en la ventana de los lotes: la cantidad y la
-    fecha de vencimiento, que se elige en el calendario del navegador y llega
-    como AAAA-MM-DD.
-
-    Recibe el producto del descuento, para saber si admite decimales (un
-    fraccionado por peso, hasta dos), y las unidades que faltan por cargar,
-    que la cantidad no puede superar.
-    """
-
-    cantidad = forms.DecimalField(
-        decimal_places=2,
-        error_messages={
-            "required": "Ingrese la cantidad del lote.",
-            "invalid": "La cantidad debe ser un número.",
-            "max_decimal_places": "La cantidad admite hasta dos decimales.",
-        },
-    )
-    fecha = forms.DateField(
-        input_formats=["%Y-%m-%d"],
-        error_messages={
-            "required": "Ingrese la fecha de vencimiento.",
-            "invalid": "Elija una fecha válida.",
-        },
-    )
-
-    def __init__(self, *args, producto, por_cargar, **kwargs):
-        super().__init__(*args, **kwargs)
-        self.producto = producto
-        self.por_cargar = por_cargar
-
-    def clean_cantidad(self):
-        cantidad = self.cleaned_data["cantidad"]
-        if cantidad <= 0:
-            raise ValidationError("La cantidad debe ser mayor a 0.")
-        if not self.producto.admite_stock_decimal() and cantidad != cantidad.to_integral_value():
-            raise ValidationError("La cantidad debe ser un número entero.")
-        if cantidad > self.por_cargar:
-            faltan = self.por_cargar.normalize()
-            raise ValidationError(
-                f"La cantidad no puede superar las {faltan:f} unidades por cargar."
-            )
-        return cantidad
-
-    def clean_fecha(self):
-        # El calendario no ofrece días pasados, pero el pedido puede armarse a
-        # mano: la fecha se vuelve a controlar acá.
-        fecha = self.cleaned_data["fecha"]
-        if fecha < timezone.localdate():
-            raise ValidationError("La fecha de vencimiento no puede ser anterior a hoy.")
-        return fecha

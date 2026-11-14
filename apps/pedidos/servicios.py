@@ -2,8 +2,12 @@
 Servicios que el módulo de pedidos ofrece a otros módulos.
 
 Por ahora solo declara los puntos de contacto acordados: el módulo de pedidos
-todavía no está implementado (CU-101 a CU-108), así que cada función lanza
-NotImplementedError. Ver docs/pruebas/Dependencias_externas_inventario.md.
+todavía no está implementado (CU-101 a CU-108). Ver
+docs/pruebas/Dependencias_externas_inventario.md.
+
+Provisorio: mientras el módulo no exista, no puede haber pedidos registrados,
+así que producto_en_pedido_pendiente responde que el producto no participa de
+ninguno. Así la baja de un producto funciona en el sistema real.
 """
 
 
@@ -19,5 +23,8 @@ def producto_en_pedido_pendiente(producto):
 
     Recibe: el producto empaquetado.
     Devuelve: True si participa de algún pedido pendiente; si no, False.
+
+    Provisorio hasta implementar el módulo de pedidos: devuelve siempre False,
+    porque todavía no hay pedidos registrados.
     """
-    raise NotImplementedError("Módulo de pedidos no implementado (DEP-01).")
+    return False
