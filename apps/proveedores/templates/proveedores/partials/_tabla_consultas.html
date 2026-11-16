@@ -1,0 +1,135 @@
+{% comment %}
+  TABLA DE CONSULTAS DE DISPONIBILIDAD - Gestion Gama
+  ----------------------------------------------------------------------------
+  Cada consulta con su codigo, la fecha y hora en que se creo, su estado y los
+  botones para ver sus proveedores y su respuesta. Los botones "Ver
+  proveedores" y "Ver" todavia no hacen nada: ver una consulta se agrega en su
+  paso. "Ver" esta solo en las finalizadas; las pendientes y las erroneas
+  muestran "—".
+
+  El id "tabla-consultas" es el destino de los intercambios de HTMX. Al
+  buscar o filtrar, la respuesta trae tambien el contador del encabezado,
+  marcado para reemplazar al de la pantalla.
+{% endcomment %}
+
+{% if request.htmx %}
+<span class="contador" id="contador-consultas" hx-swap-oob="true">
+    {{ total_resultados }} consulta{{ total_resultados|pluralize }}
+</span>
+{% endif %}
+
+<div class="panel" id="tabla-consultas">
+    <div class="tabla-envoltorio">
+        <table class="tabla tabla-consultas">
+            <thead>
+                <tr>
+                    <th>Código</th>
+                    <th>Fecha y hora</th>
+                    <th class="centro">Proveedores</th>
+                    <th>Estado</th>
+                    <th class="centro">Respuesta</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for consulta in consultas %}
+                <tr>
+                    <td class="mono">{{ consulta.cod_consulta }}</td>
+                    <td>{{ consulta.fecha_hora_creacion|date:"d/m/Y H:i" }}</td>
+                    <td class="centro">
+                        <button type="button" class="btn-lista-productos">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                                 stroke-width="1.6" aria-hidden="true">
+                                <rect x="1" y="3" width="15" height="13"></rect>
+                                <path d="M16 8h4l3 3v5h-7V8z"></path>
+                                <circle cx="5.5" cy="18.5" r="2.5"></circle>
+                                <circle cx="18.5" cy="18.5" r="2.5"></circle>
+                            </svg>
+                            <span>Ver proveedores</span>
+                        </button>
+                    </td>
+                    <td>
+                        {% if consulta.estado == "Pendiente" %}
+                            <span class="tag tag-consulta-pendiente">Pendiente</span>
+                        {% elif consulta.estado == "Finalizada" %}
+                            <span class="tag tag-consulta-finalizada">Finalizada</span>
+                        {% else %}
+                            <span class="tag tag-consulta-erronea">{{ consulta.estado }}</span>
+                        {% endif %}
+                    </td>
+                    <td class="centro">
+                        {% if consulta.estado == "Finalizada" %}
+                        <button type="button" class="btn-lista-productos btn-ver-respuesta">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                                 stroke-width="1.6" aria-hidden="true">
+                                <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path>
+                                <circle cx="12" cy="12" r="3"></circle>
+                            </svg>
+                            Ver
+                        </button>
+                        {% else %}
+                        <span class="sin-respuesta">—</span>
+                        {% endif %}
+                    </td>
+                </tr>
+                {% empty %}
+                <tr>
+                    <td colspan="5">
+                        <div class="estado-vacio">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                                 stroke-width="1.5" aria-hidden="true">
+                                <rect x="5" y="3" width="14" height="18" rx="2"></rect>
+                                <line x1="9" y1="8" x2="15" y2="8"></line>
+                                <polyline points="9 14 11 16 15 12"></polyline>
+                            </svg>
+                            {% if filtros.q or filtros.estado %}
+                            <p>No se encontraron consultas que coincidan con la búsqueda.</p>
+                            {% else %}
+                            <p>No hay consultas registradas.</p>
+                            {% endif %}
+                        </div>
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+
+    {% if pagina.paginator.num_pages > 1 %}
+    <div class="tabla-pie">
+        <div class="paginacion">
+            {% if pagina.has_previous %}
+                <a class="pagina" aria-label="Pagina anterior"
+                   href="?page={{ pagina.previous_page_number }}{% if querystring %}&amp;{{ querystring }}{% endif %}"
+                   hx-get="?page={{ pagina.previous_page_number }}{% if querystring %}&amp;{{ querystring }}{% endif %}"
+                   hx-target="#tabla-consultas" hx-swap="outerHTML"
+                   hx-push-url="true" data-sin-carga>&lsaquo;</a>
+            {% else %}
+                <button type="button" class="pagina" disabled aria-label="Pagina anterior">&lsaquo;</button>
+            {% endif %}
+
+            {% for numero in rango_paginas %}
+                {% if numero == elipsis %}
+                    <button type="button" class="pagina" disabled>{{ numero }}</button>
+                {% else %}
+                    <a class="pagina{% if numero == pagina.number %} activa{% endif %}"
+                       {% if numero == pagina.number %}aria-current="page"{% endif %}
+                       href="?page={{ numero }}{% if querystring %}&amp;{{ querystring }}{% endif %}"
+                       hx-get="?page={{ numero }}{% if querystring %}&amp;{{ querystring }}{% endif %}"
+                       hx-target="#tabla-consultas" hx-swap="outerHTML"
+                       hx-push-url="true" data-sin-carga>{{ numero }}</a>
+                {% endif %}
+            {% endfor %}
+
+            {% if pagina.has_next %}
+                <a class="pagina" aria-label="Pagina siguiente"
+                   href="?page={{ pagina.next_page_number }}{% if querystring %}&amp;{{ querystring }}{% endif %}"
+                   hx-get="?page={{ pagina.next_page_number }}{% if querystring %}&amp;{{ querystring }}{% endif %}"
+                   hx-target="#tabla-consultas" hx-swap="outerHTML"
+                   hx-push-url="true" data-sin-carga>&rsaquo;</a>
+            {% else %}
+                <button type="button" class="pagina" disabled aria-label="Pagina siguiente">&rsaquo;</button>
+            {% endif %}
+        </div>
+    </div>
+    {% endif %}
+</div>

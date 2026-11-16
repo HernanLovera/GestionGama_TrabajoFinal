@@ -258,6 +258,17 @@ CELERY_BEAT_SCHEDULE = {
         # solicitante confirmara su correo.
         "schedule": crontab(minute="*/5"),
     },
+    "revisar-catalogos-por-correo": {
+        "task": "apps.proveedores.tasks.revisar_catalogos_por_correo",
+        # Cada 5 minutos: los catálogos que mandaron los proveedores por correo.
+        "schedule": crontab(minute="*/5"),
+    },
+    "limpiar-catalogos-temporales": {
+        "task": "apps.proveedores.tasks.limpiar_temporales",
+        # A las 00:00: borra los catálogos temporales de más de un día (los de
+        # las ventanas que se cerraron sin aceptar ni cancelar).
+        "schedule": crontab(hour=0, minute=0),
+    },
 }
 
 # ============================================================================
@@ -288,6 +299,15 @@ EMAIL_USE_SSL = config("EMAIL_USE_SSL", default=False, cast=bool)
 DEFAULT_FROM_EMAIL = config("DEFAULT_FROM_EMAIL", default="webmaster@localhost")
 # Tiempo máximo de espera del servidor: si no responde, el envío falla.
 EMAIL_TIMEOUT = 10
+
+# La casilla de correo de la que se leen los catálogos de los proveedores, por
+# IMAP. Sin servidor, la revisión no hace nada.
+CATALOGOS_IMAP_HOST = config("CATALOGOS_IMAP_HOST", default="")
+CATALOGOS_IMAP_PUERTO = config("CATALOGOS_IMAP_PUERTO", default=993, cast=int)
+CATALOGOS_IMAP_USUARIO = config("CATALOGOS_IMAP_USUARIO", default="")
+CATALOGOS_IMAP_CONTRASENA = config("CATALOGOS_IMAP_CONTRASENA", default="")
+
+
 # Dirección completa por la que se accede al sistema. Se usa para los enlaces
 # que van en los correos a los clientes, que se envían sin una pantalla abierta.
 URL_DEL_SISTEMA = config("URL_DEL_SISTEMA", default="http://localhost:8000")
@@ -305,5 +325,9 @@ CACHES = {
 }
 
 # El sistema recibe los pedidos directamente, sin un servidor web delante.
-# La configuración del servidor lo cambia (Nginx está delante de Django).
+# La configuración del servidor lo cambia.
 DETRAS_DE_PROXY = False
+
+# Archivos que suben los usuarios (los catálogos de los proveedores). No se
+# publican: se descargan con su permiso.
+MEDIA_ROOT = config("MEDIA_ROOT", default=str(BASE_DIR / "media"))

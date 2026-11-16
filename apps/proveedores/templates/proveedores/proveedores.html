@@ -1,0 +1,194 @@
+{% extends "base.html" %}
+{% load static permisos %}
+
+{% comment %}
+  PANTALLA DE PROVEEDORES - Gestion Gama
+  ----------------------------------------------------------------------------
+  Lista de los proveedores, activos y dados de baja, con la busqueda por
+  nombre. Es la primera de las tres pestañas del modulo: las otras dos
+  (consultas de disponibilidad y grafico de precios) son pantallas propias.
+
+  La barra superior, las pestañas, el panel de busqueda y la tabla son los de
+  todas las pantallas (pantallas.css, que carga base.html); proveedores.css
+  tiene solo lo propio de esta pantalla.
+{% endcomment %}
+
+{% block title %}Proveedores - Gestion Gama{% endblock %}
+
+{% block extra_css %}
+    <link rel="stylesheet" href="{% static 'css/proveedores.css' %}">
+{% endblock %}
+
+{% block extra_js %}
+    <script src="{% static 'js/catalogo.js' %}" defer></script>
+{% endblock %}
+
+{% block sidebar %}
+    {% include "partials/sidebar.html" %}
+{% endblock %}
+
+{% block clase_layout %}layout-contenido{% endblock %}
+
+{% block content %}
+
+{# ---------- Barra superior: titulo y contador ---------- #}
+<div class="barra-superior">
+    <div class="barra-izquierda">
+        <div class="pantalla-titulo">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                 stroke-width="1.5" aria-hidden="true">
+                <rect x="1" y="3" width="15" height="13"></rect>
+                <path d="M16 8h4l3 3v5h-7V8z"></path>
+                <circle cx="5.5" cy="18.5" r="2.5"></circle>
+                <circle cx="18.5" cy="18.5" r="2.5"></circle>
+            </svg>
+            <h1>Proveedores</h1>
+            {% comment %}
+              El contador se actualiza junto con la tabla: al estar fuera del
+              fragmento que HTMX reemplaza, se marca con hx-swap-oob desde la
+              respuesta del servidor.
+            {% endcomment %}
+            <span class="contador" id="contador-proveedores">
+                {{ total_resultados }} proveedor{% if total_resultados != 1 %}es{% endif %}
+            </span>
+        </div>
+    </div>
+</div>
+
+{% include "proveedores/partials/_pestanas.html" with activa="proveedores" %}
+
+{% comment %}
+  ---------- Busqueda y botones ----------
+
+  Busca a medida que se escribe, sin boton: al cambiar el texto, HTMX pide la
+  tabla y la reemplaza. "Agregar proveedor" aparece solo con el permiso del
+  alta, "Consulta de disponibilidad", solo con el de realizar consultas, y
+  "Procesar correos", solo con el de modificar proveedores.
+
+  El formulario lleva la busqueda a la direccion (hx-push-url="true") y lo que
+  esta adentro lo hereda: cada boton que abre una ventana lleva
+  hx-push-url="false", o la recarga despues de confirmar abriria su ventana
+  como pagina suelta.
+{% endcomment %}
+<form method="get"
+      id="form-busqueda"
+      action="{% url 'proveedores:proveedores' %}"
+      hx-get="{% url 'proveedores:proveedores' %}"
+      hx-target="#tabla-proveedores"
+      hx-swap="outerHTML"
+      hx-push-url="true"
+      hx-trigger="input changed delay:400ms from:#f-buscar"
+      data-sin-carga>
+    <div class="panel">
+        <div class="panel-cuerpo">
+            <div class="fila-busqueda">
+                <div class="campo-filtro campo-buscar">
+                    <label for="f-buscar">Buscar</label>
+                    <div class="buscar-envoltorio">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                             stroke-width="2" aria-hidden="true">
+                            <circle cx="11" cy="11" r="8"></circle>
+                            <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+                        </svg>
+                        <input type="search" id="f-buscar" name="q"
+                               value="{{ filtros.q }}"
+                               placeholder="Buscar proveedor">
+                    </div>
+                </div>
+
+                <div class="acciones-proveedores">
+                    {% if user|tiene_permiso:"proveedores.alta_proveedor" %}
+                    <button type="button" class="btn btn-secundario"
+                            hx-get="{% url 'proveedores:agregar_proveedor' %}"
+                            hx-target="#modal-contenedor" hx-swap="innerHTML" data-sin-carga
+                            hx-push-url="false">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                             stroke-width="2" aria-hidden="true">
+                            <line x1="12" y1="5" x2="12" y2="19"></line>
+                            <line x1="5" y1="12" x2="19" y2="12"></line>
+                        </svg>
+                        Agregar proveedor
+                    </button>
+                    {% endif %}
+                    {% comment %}
+                      "Procesar correos" va debajo de "Consulta de disponibilidad",
+                      con el mismo ancho. Revisa la casilla en el momento: sin
+                      data-sin-carga, se ve la pantalla de carga mientras trabaja.
+                    {% endcomment %}
+                    <div class="acciones-columna">
+                        {% if user|tiene_permiso:"proveedores.realizar_consulta" %}
+                        <button type="button" class="btn btn-primario"
+                                hx-get="{% url 'proveedores:nueva_consulta' %}"
+                                hx-target="#modal-contenedor" hx-swap="innerHTML" data-sin-carga
+                                hx-push-url="false">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                                 stroke-width="2" aria-hidden="true">
+                                <rect x="5" y="3" width="14" height="18" rx="2"></rect>
+                                <line x1="9" y1="8" x2="15" y2="8"></line>
+                                <polyline points="9 14 11 16 15 12"></polyline>
+                            </svg>
+                            Consulta de disponibilidad
+                        </button>
+                        {% endif %}
+                        {% if user|tiene_permiso:"proveedores.modificar_proveedor" %}
+                        <button type="button" class="btn btn-secundario"
+                                hx-post="{% url 'proveedores:procesar_correos' %}"
+                                hx-target="#modal-contenedor" hx-swap="innerHTML"
+                                hx-push-url="false">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                                 stroke-width="2" aria-hidden="true">
+                                <rect x="2" y="4" width="20" height="16" rx="2"></rect>
+                                <polyline points="22 6 12 13 2 6"></polyline>
+                            </svg>
+                            Procesar correos
+                        </button>
+                        {% endif %}
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</form>
+
+{% comment %}
+  Mensajes de las operaciones que terminan recargando la pantalla (el alta, la
+  modificacion y la baja). Van arriba de la lista: verde si la operacion se
+  realizo; con el estilo de error si fallo.
+{% endcomment %}
+{% for mensaje in messages %}
+<div class="{% if mensaje.level_tag == 'success' %}modal-exito{% else %}modal-error{% endif %}"
+     role="{% if mensaje.level_tag == 'success' %}status{% else %}alert{% endif %}">
+    <p>{{ mensaje }}</p>
+</div>
+{% endfor %}
+
+{% include "proveedores/partials/_tabla_proveedores.html" %}
+
+<script>
+    /**
+     * Despliega u oculta la fila de detalle de un proveedor (la direccion y el
+     * telefono). Cada proveedor tiene dos filas unidas por su clave: la
+     * visible (data-proveedor) y la del detalle (data-detalle-proveedor).
+     */
+    function alternarDetalleProveedor(id) {
+        const fila = document.querySelector('[data-proveedor="' + id + '"]');
+        const detalle = document.querySelector('[data-detalle-proveedor="' + id + '"]');
+        if (!fila || !detalle) return;
+        fila.classList.toggle("abierta");
+        detalle.classList.toggle("abierta");
+    }
+
+    {% comment %}
+      Delegacion de eventos, como en usuarios: se escucha en el documento
+      porque HTMX reemplaza la tabla entera al buscar. Un clic en un boton de
+      la fila no la despliega.
+    {% endcomment %}
+    document.addEventListener("click", function (evento) {
+        if (evento.target.closest("button")) return;
+        const fila = evento.target.closest(".fila-proveedor");
+        if (!fila) return;
+        alternarDetalleProveedor(fila.dataset.proveedor);
+    });
+</script>
+
+{% endblock %}

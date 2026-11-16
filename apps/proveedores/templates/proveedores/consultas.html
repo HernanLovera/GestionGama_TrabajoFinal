@@ -1,0 +1,115 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% comment %}
+  PANTALLA DE CONSULTAS DE DISPONIBILIDAD - Gestion Gama
+  ----------------------------------------------------------------------------
+  La segunda pestaña del modulo de proveedores: todas las consultas de
+  disponibilidad, manuales y automaticas, de la mas nueva a la mas vieja, con
+  la busqueda por codigo y el filtro por estado. La consulta nueva se hace
+  desde la pestaña de proveedores.
+
+  La barra superior, las pestañas, el panel de busqueda y la tabla son los de
+  todas las pantallas (pantallas.css); proveedores.css tiene lo propio.
+{% endcomment %}
+
+{% block title %}Consultas de disponibilidad - Gestion Gama{% endblock %}
+
+{% block extra_css %}
+    <link rel="stylesheet" href="{% static 'css/proveedores.css' %}">
+{% endblock %}
+
+{% block sidebar %}
+    {% include "partials/sidebar.html" %}
+{% endblock %}
+
+{% block clase_layout %}layout-contenido{% endblock %}
+
+{% block content %}
+
+{# ---------- Barra superior: titulo y contador ---------- #}
+<div class="barra-superior">
+    <div class="barra-izquierda">
+        <div class="pantalla-titulo">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                 stroke-width="1.5" aria-hidden="true">
+                <rect x="1" y="3" width="15" height="13"></rect>
+                <path d="M16 8h4l3 3v5h-7V8z"></path>
+                <circle cx="5.5" cy="18.5" r="2.5"></circle>
+                <circle cx="18.5" cy="18.5" r="2.5"></circle>
+            </svg>
+            <h1>Proveedores</h1>
+            {% comment %}
+              El contador se actualiza junto con la tabla: al estar fuera del
+              fragmento que HTMX reemplaza, la respuesta lo trae marcado con
+              hx-swap-oob.
+            {% endcomment %}
+            <span class="contador" id="contador-consultas">
+                {{ total_resultados }} consulta{{ total_resultados|pluralize }}
+            </span>
+        </div>
+    </div>
+</div>
+
+{% include "proveedores/partials/_pestanas.html" with activa="consultas" %}
+
+{% comment %}
+  ---------- Busqueda y filtro ----------
+
+  Busca a medida que se escribe y al cambiar el estado, sin boton: HTMX pide
+  la tabla y la reemplaza, y lleva la busqueda a la direccion.
+{% endcomment %}
+<form method="get"
+      id="form-busqueda"
+      action="{% url 'proveedores:consultas' %}"
+      hx-get="{% url 'proveedores:consultas' %}"
+      hx-target="#tabla-consultas"
+      hx-swap="outerHTML"
+      hx-push-url="true"
+      hx-trigger="input changed delay:400ms from:#f-buscar, change from:#f-estado"
+      data-sin-carga>
+    <div class="panel">
+        <div class="panel-cuerpo">
+            <div class="fila-busqueda">
+                <div class="campo-filtro campo-buscar">
+                    <label for="f-buscar">Buscar</label>
+                    <div class="buscar-envoltorio">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                             stroke-width="2" aria-hidden="true">
+                            <circle cx="11" cy="11" r="8"></circle>
+                            <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+                        </svg>
+                        <input type="search" id="f-buscar" name="q"
+                               value="{{ filtros.q }}"
+                               placeholder="Buscar consulta">
+                    </div>
+                </div>
+
+                <div class="campo-filtro filtro-estado-consulta">
+                    <label for="f-estado">Estado</label>
+                    <select id="f-estado" name="estado">
+                        <option value="">Estado: todos</option>
+                        {% for valor, rotulo in estados %}
+                        <option value="{{ valor }}"{% if filtros.estado == valor %} selected{% endif %}>{{ rotulo }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+            </div>
+        </div>
+    </div>
+</form>
+
+{% comment %}
+  Mensajes de la consulta nueva: al confirmarla, la ventana lleva a esta
+  pantalla. Verde si se realizo; con el estilo de error si fallo.
+{% endcomment %}
+{% for mensaje in messages %}
+<div class="{% if mensaje.level_tag == 'success' %}modal-exito{% else %}modal-error{% endif %}"
+     role="{% if mensaje.level_tag == 'success' %}status{% else %}alert{% endif %}">
+    <p>{{ mensaje }}</p>
+</div>
+{% endfor %}
+
+{% include "proveedores/partials/_tabla_consultas.html" %}
+
+{% endblock %}

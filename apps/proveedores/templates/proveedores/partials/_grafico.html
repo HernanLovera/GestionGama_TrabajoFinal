@@ -1,0 +1,46 @@
+{% comment %}
+  El grafico de un producto: la mejor y la peor oferta (o la unica) y una fila
+  por oferta, con el proveedor, el nombre del producto en su catalogo, la barra
+  (el precio mas alto es el 100 %), el precio y, con el permiso de modificar
+  productos, el boton para aplicarlo.
+  Va dentro del recuadro del grafico (el panel de grafico.html): antes de
+  elegir un producto, invita a buscar uno.
+{% endcomment %}
+<div class="panel-cuerpo">
+{% if error %}
+<p class="grafico-aviso">{{ error }}</p>
+{% elif not producto %}
+<p class="grafico-aviso">Seleccione un producto para empezar a comparar precios</p>
+{% else %}
+<div class="grafico-encabezado">
+    <p class="grafico-viendo">Viendo: <strong>{{ producto.nombre }}</strong> · {{ producto.cod_producto }}</p>
+    {% if ofertas|length == 1 %}
+    <span class="grafico-insignia">Única oferta: {{ mejor.catalogo.proveedor.nombre_proveedor }} · $ {{ mejor.precio_compra|floatformat:"2g" }}</span>
+    {% elif ofertas %}
+    <span class="grafico-insignia grafico-mejor">Mejor oferta: {{ mejor.catalogo.proveedor.nombre_proveedor }} · $ {{ mejor.precio_compra|floatformat:"2g" }}</span>
+    <span class="grafico-insignia grafico-peor">Peor oferta: {{ peor.catalogo.proveedor.nombre_proveedor }} · $ {{ peor.precio_compra|floatformat:"2g" }}</span>
+    {% endif %}
+</div>
+
+{% if ofertas %}
+<div class="grafico-lista">
+    {% for oferta in ofertas %}
+    <div class="grafico-fila">
+        <span class="grafico-proveedor">{{ oferta.catalogo.proveedor.nombre_proveedor }}</span>
+        <span class="grafico-producto">{{ oferta.nombre_producto|default:"—" }}</span>
+        <div class="grafico-barra"><div class="grafico-relleno" style="width: {{ oferta.ancho }}"></div></div>
+        <span class="grafico-precio">$ {{ oferta.precio_compra|floatformat:"2g" }}</span>
+        {% if puede_aplicar %}
+        <button type="button" class="btn btn-secundario btn-chico"
+                hx-get="{% url 'proveedores:confirmar_precio' %}?item={{ oferta.pk }}&amp;producto={{ producto.pk }}"
+                hx-target="#modal-contenedor" hx-swap="innerHTML"
+                hx-push-url="false" data-sin-carga>Aplicar precio</button>
+        {% endif %}
+    </div>
+    {% endfor %}
+</div>
+{% else %}
+<p class="grafico-aviso">El producto no está en el catálogo de ningún proveedor activo.</p>
+{% endif %}
+{% endif %}
+</div>

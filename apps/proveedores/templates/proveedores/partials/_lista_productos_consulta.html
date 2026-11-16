@@ -1,0 +1,59 @@
+{% comment %}
+  LISTA DE PRODUCTOS DE LA CONSULTA - Gestion Gama
+  ----------------------------------------------------------------------------
+  Los productos que el usuario fue agregando, cada uno con su cantidad. Cada
+  fila lleva su producto oculto y su cantidad: es lo que se envia, en el orden
+  de la lista. El error de una cantidad va en su fila; los demas, arriba.
+
+  Es tambien la respuesta al elegir una sugerencia: el sistema devuelve la
+  lista actualizada (o la misma, con el motivo por el que no se agrego) y
+  reemplaza a la anterior.
+{% endcomment %}
+
+<div id="lista-productos-consulta" class="lista-productos-consulta">
+    {% if errores %}
+    <div class="modal-error" role="alert">
+        {% for error in errores %}<p>{{ error }}</p>{% endfor %}
+    </div>
+    {% endif %}
+
+    <div class="tabla-productos-consulta">
+        <table class="tabla">
+            <thead>
+                <tr>
+                    <th>Nombre</th>
+                    <th>Código</th>
+                    <th class="centro">Cant.</th>
+                    <th aria-label="Quitar"></th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for fila in filas %}
+                <tr>
+                    <td><input type="hidden" name="productos" value="{{ fila.producto.pk }}">{{ fila.producto.nombre }}</td>
+                    <td class="mono">{{ fila.producto.cod_producto }}</td>
+                    <td class="centro">
+                        <input type="number" name="cantidades" value="{{ fila.cantidad }}"
+                               min="1" max="100000" step="1" class="campo-cantidad"
+                               aria-label="Cantidad de {{ fila.producto.nombre }}">
+                        {% if fila.error %}<p class="fila-error">{{ fila.error }}</p>{% endif %}
+                    </td>
+                    <td class="centro">
+                        <button type="button" class="btn-quitar" onclick="quitarProductoConsulta(this)"
+                                aria-label="Quitar {{ fila.producto.nombre }} de la lista">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                                 stroke-width="1.7" aria-hidden="true">
+                                <path d="M3 6h18M8 6V4a1 1 0 011-1h6a1 1 0 011 1v2m3 0v14a2 2 0 01-2 2H7a2 2 0 01-2-2V6"></path>
+                            </svg>
+                        </button>
+                    </td>
+                </tr>
+                {% empty %}
+                <tr class="fila-vacia">
+                    <td colspan="4">Todavía no se agregó ningún producto.</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>

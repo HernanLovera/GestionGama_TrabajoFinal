@@ -98,6 +98,27 @@ PERMISOS_DEL_SISTEMA = {
     "clientes.modificar_cliente": "Permite modificar los valores de un cliente.",
     "clientes.baja_cliente": "Permite dar de baja un cliente.",
     "clientes.reactivar_cliente": "Permite reactivar un cliente dado de baja.",
+    "proveedores.ver_proveedores": (
+        "Permite ingresar a la lista de proveedores, ver los proveedores y su "
+        "información, realizar búsquedas mediante texto, ver y descargar el catálogo de "
+        "precios de un proveedor, ver sus pedidos y consultas pendientes, y acceder a la "
+        "pestaña de consultas de disponibilidad y a la pestaña del gráfico de precios."
+    ),
+    "proveedores.alta_proveedor": "Permite registrar un proveedor en el sistema.",
+    "proveedores.modificar_proveedor": "Permite modificar los datos de un proveedor.",
+    "proveedores.baja_proveedor": "Permite dar de baja un proveedor.",
+    "proveedores.realizar_consulta": (
+        "Permite realizar consultas de disponibilidad a los proveedores."
+    ),
+}
+
+# Los permisos que el Empleado no tiene: solo los tiene el Gerente (D-539, D-817).
+SOLO_DEL_GERENTE = {
+    "inventario.modificar_formula",
+    "proveedores.alta_proveedor",
+    "proveedores.modificar_proveedor",
+    "proveedores.baja_proveedor",
+    "proveedores.realizar_consulta",
 }
 
 NOMBRE_OBLIGATORIO = "El nombre es obligatorio."
@@ -180,7 +201,7 @@ class TestPermisosYRolesIniciales:
     def test_los_permisos_del_sistema(self):
         """[CP-1032]"""
         assert dict(Permiso.objects.values_list("nombre", "descripcion")) == PERMISOS_DEL_SISTEMA
-        assert Permiso.objects.count() == 32
+        assert Permiso.objects.count() == 37
 
     def test_los_roles_iniciales(self):
         """[CP-1033]"""
@@ -196,7 +217,7 @@ class TestPermisosYRolesIniciales:
             "Empleado",
             "Gestión de productos, descuentos, ventas, reservas y clientes.",
             False,
-            set(PERMISOS_DEL_SISTEMA) - {"inventario.modificar_formula"},
+            set(PERMISOS_DEL_SISTEMA) - SOLO_DEL_GERENTE,
         )
 
         assert Rol.objects.count() == 2
@@ -545,10 +566,10 @@ class TestBajaDeRol:
         cajero.delete()
 
         assert not Rol.objects.filter(nombre_rol="Cajero").exists()
-        assert Permiso.objects.count() == 32
+        assert Permiso.objects.count() == 37
         assert roles() == INICIALES
-        assert Rol.objects.get(pk=1).permisos.count() == 32
-        assert Rol.objects.get(pk=2).permisos.count() == 31
+        assert Rol.objects.get(pk=1).permisos.count() == 37
+        assert Rol.objects.get(pk=2).permisos.count() == 32
 
 
 @pytest.mark.django_db(transaction=True)
@@ -648,7 +669,7 @@ class TestRolDeEmpleado:
         assert rechazo.value.messages == ["El rol de empleado no se puede eliminar."]
         empleado = Rol.objects.get(pk=2)
         assert empleado.baja is False
-        assert empleado.permisos.count() == 31
+        assert empleado.permisos.count() == 32
 
     def test_el_rol_de_empleado_se_modifica(self):
         """[CP-1124]"""
@@ -657,7 +678,7 @@ class TestRolDeEmpleado:
 
         empleado = Rol.objects.get(pk=2)
         assert datos_de(empleado)[:3] == ("Vendedor", "Atiende el mostrador.", False)
-        assert empleado.permisos.count() == 31
+        assert empleado.permisos.count() == 32
         assert empleado.es_empleado is True
 
 
@@ -850,5 +871,189 @@ class TestMigracionDelPermisoDeReactivarClientes:
                     "nombre", flat=True
                 )
             ) == ["ventas.ver_ventas"]
+        finally:
+            MigrationExecutor(connection).migrate(despues)
+
+
+# ############################################################################
+# 10. EL PERMISO DE VER LOS PROVEEDORES — D-806
+# ############################################################################
+
+
+@pytest.mark.django_db(transaction=True)
+class TestMigracionDelPermisoDeVerProveedores:
+    def test_el_permiso_nuevo_lo_tienen_el_gerente_y_el_empleado(self):
+        """[CP-1456]"""
+        from django.db.migrations.executor import MigrationExecutor
+
+        despues = MigrationExecutor(connection).loader.graph.leaf_nodes()
+        antes = [("roles", "0004_permiso_de_reactivar_clientes")]
+        try:
+            ejecutor = MigrationExecutor(connection)
+            ejecutor.migrate(antes)
+            # Los roles como estaban. Las pruebas con transacciones reales vacían la
+            # base al terminar: si los roles iniciales no están, se cargan acá.
+            viejos = ejecutor.loader.project_state(antes).apps
+            PermisoViejo = viejos.get_model("roles", "Permiso")
+            RolViejo = viejos.get_model("roles", "Rol")
+            assert not PermisoViejo.objects.filter(nombre="proveedores.ver_proveedores").exists()
+            for pk, nombre in ((1, "Gerente"), (2, "Empleado")):
+                RolViejo.objects.get_or_create(
+                    pk=pk, defaults={"nombre_rol": nombre, "descripcion": nombre}
+                )
+            RolViejo.objects.create(nombre_rol="Cajero", descripcion="Cajero.")
+
+            # Paso 1: aplicar la migración.
+            MigrationExecutor(connection).migrate(despues)
+
+            nuevo = Permiso.objects.get(nombre="proveedores.ver_proveedores")
+            assert nuevo.descripcion == PERMISOS_DEL_SISTEMA["proveedores.ver_proveedores"]
+            assert set(nuevo.roles.values_list("nombre_rol", flat=True)) == {
+                "Gerente",
+                "Empleado",
+            }
+
+            # Paso 2: deshacerla.
+            MigrationExecutor(connection).migrate(antes)
+            assert not PermisoViejo.objects.filter(nombre="proveedores.ver_proveedores").exists()
+        finally:
+            MigrationExecutor(connection).migrate(despues)
+
+
+# ############################################################################
+# 11. LOS PERMISOS DE LAS OPERACIONES DE PROVEEDORES — D-817
+# ############################################################################
+
+
+@pytest.mark.django_db(transaction=True)
+class TestMigracionDeLosPermisosDeProveedores:
+    def test_los_permisos_nuevos_los_tiene_solo_el_gerente(self):
+        """[CP-1484]"""
+        from django.db.migrations.executor import MigrationExecutor
+
+        nuevos = [
+            "proveedores.alta_proveedor",
+            "proveedores.modificar_proveedor",
+            "proveedores.baja_proveedor",
+        ]
+        despues = MigrationExecutor(connection).loader.graph.leaf_nodes()
+        antes = [("roles", "0005_permiso_de_ver_proveedores")]
+        try:
+            ejecutor = MigrationExecutor(connection)
+            ejecutor.migrate(antes)
+            # Los roles como estaban. Las pruebas con transacciones reales vacían la
+            # base al terminar: si los roles iniciales no están, se cargan acá.
+            viejos = ejecutor.loader.project_state(antes).apps
+            PermisoViejo = viejos.get_model("roles", "Permiso")
+            RolViejo = viejos.get_model("roles", "Rol")
+            assert not PermisoViejo.objects.filter(nombre__in=nuevos).exists()
+            for pk, nombre in ((1, "Gerente"), (2, "Empleado")):
+                RolViejo.objects.get_or_create(
+                    pk=pk, defaults={"nombre_rol": nombre, "descripcion": nombre}
+                )
+            RolViejo.objects.create(nombre_rol="Cajero", descripcion="Cajero.")
+
+            # Paso 1: aplicar la migración.
+            MigrationExecutor(connection).migrate(despues)
+
+            for nombre in nuevos:
+                permiso = Permiso.objects.get(nombre=nombre)
+                assert permiso.descripcion == PERMISOS_DEL_SISTEMA[nombre], nombre
+                assert list(permiso.roles.values_list("nombre_rol", flat=True)) == [
+                    "Gerente"
+                ], nombre
+
+            # Paso 2: deshacerla.
+            MigrationExecutor(connection).migrate(antes)
+            assert not PermisoViejo.objects.filter(nombre__in=nuevos).exists()
+        finally:
+            MigrationExecutor(connection).migrate(despues)
+
+
+# ############################################################################
+# 12. LA DESCRIPCIÓN DEL PERMISO DE VER LOS PROVEEDORES — D-870
+# ############################################################################
+
+DESCRIPCION_ANTERIOR = (
+    "Permite ingresar a la lista de proveedores, ver los proveedores y su información, "
+    "realizar búsquedas mediante texto, ver y descargar el catálogo de precios de un "
+    "proveedor, ver sus pedidos y consultas pendientes, y acceder a la pestaña de consultas "
+    "de disponibilidad."
+)
+
+
+@pytest.mark.django_db(transaction=True)
+class TestMigracionDeLaDescripcionDeVerProveedores:
+    def test_la_descripcion_incluye_el_grafico_de_precios(self):
+        """[CP-1553]"""
+        from django.db.migrations.executor import MigrationExecutor
+
+        despues = MigrationExecutor(connection).loader.graph.leaf_nodes()
+        antes = [("roles", "0006_permisos_de_proveedores")]
+        try:
+            # Paso 1: antes de la migración, la descripción anterior.
+            ejecutor = MigrationExecutor(connection)
+            ejecutor.migrate(antes)
+            PermisoViejo = ejecutor.loader.project_state(antes).apps.get_model("roles", "Permiso")
+            # Las pruebas con transacciones reales vacían la base al terminar: si el
+            # permiso no está, se carga como lo dejó la migración 0005.
+            viejo, _ = PermisoViejo.objects.get_or_create(
+                nombre="proveedores.ver_proveedores",
+                defaults={"descripcion": DESCRIPCION_ANTERIOR},
+            )
+            assert viejo.descripcion == DESCRIPCION_ANTERIOR
+
+            # Paso 2: aplicarla.
+            MigrationExecutor(connection).migrate(despues)
+            nuevo = Permiso.objects.get(nombre="proveedores.ver_proveedores")
+            assert nuevo.descripcion == PERMISOS_DEL_SISTEMA["proveedores.ver_proveedores"]
+
+            # Paso 3: deshacerla.
+            MigrationExecutor(connection).migrate(antes)
+            viejo.refresh_from_db()
+            assert viejo.descripcion == DESCRIPCION_ANTERIOR
+        finally:
+            MigrationExecutor(connection).migrate(despues)
+
+
+# ############################################################################
+# 13. EL PERMISO DE REALIZAR CONSULTAS DE DISPONIBILIDAD — D-888
+# ############################################################################
+
+
+@pytest.mark.django_db(transaction=True)
+class TestMigracionDelPermisoDeRealizarConsultas:
+    def test_el_permiso_nuevo_lo_tiene_solo_el_gerente(self):
+        """[CP-1621]"""
+        from django.db.migrations.executor import MigrationExecutor
+
+        nombre = "proveedores.realizar_consulta"
+        despues = MigrationExecutor(connection).loader.graph.leaf_nodes()
+        antes = [("roles", "0007_descripcion_de_ver_proveedores")]
+        try:
+            ejecutor = MigrationExecutor(connection)
+            ejecutor.migrate(antes)
+            # Los roles como estaban. Las pruebas con transacciones reales vacían la
+            # base al terminar: si los roles iniciales no están, se cargan acá.
+            viejos = ejecutor.loader.project_state(antes).apps
+            PermisoViejo = viejos.get_model("roles", "Permiso")
+            RolViejo = viejos.get_model("roles", "Rol")
+            assert not PermisoViejo.objects.filter(nombre=nombre).exists()
+            for pk, rol in ((1, "Gerente"), (2, "Empleado")):
+                RolViejo.objects.get_or_create(
+                    pk=pk, defaults={"nombre_rol": rol, "descripcion": rol}
+                )
+            RolViejo.objects.create(nombre_rol="Cajero", descripcion="Cajero.")
+
+            # Paso 1: aplicar la migración.
+            MigrationExecutor(connection).migrate(despues)
+
+            permiso = Permiso.objects.get(nombre=nombre)
+            assert permiso.descripcion == PERMISOS_DEL_SISTEMA[nombre]
+            assert list(permiso.roles.values_list("nombre_rol", flat=True)) == ["Gerente"]
+
+            # Paso 2: deshacerla.
+            MigrationExecutor(connection).migrate(antes)
+            assert not PermisoViejo.objects.filter(nombre=nombre).exists()
         finally:
             MigrationExecutor(connection).migrate(despues)

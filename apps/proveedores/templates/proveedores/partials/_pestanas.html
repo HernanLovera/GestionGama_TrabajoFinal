@@ -1,0 +1,16 @@
+{% comment %}
+  Pestañas del modulo de proveedores. Cada una es una pantalla propia; la
+  pantalla que la incluye indica cual es la activa ("proveedores",
+  "consultas" o "grafico").
+{% endcomment %}
+<div class="pestanas" role="tablist">
+    <a class="pestana{% if activa == 'proveedores' %} activa{% endif %}"
+        role="tab" aria-selected="{% if activa == 'proveedores' %}true{% else %}false{% endif %}"
+        href="{% url 'proveedores:proveedores' %}">Proveedores</a>
+    <a class="pestana{% if activa == 'consultas' %} activa{% endif %}"
+        role="tab" aria-selected="{% if activa == 'consultas' %}true{% else %}false{% endif %}"
+        href="{% url 'proveedores:consultas' %}">Consultas de disponibilidad</a>
+    <a class="pestana{% if activa == 'grafico' %} activa{% endif %}"
+        role="tab" aria-selected="{% if activa == 'grafico' %}true{% else %}false{% endif %}"
+        href="{% url 'proveedores:grafico' %}">Gráfico precios</a>
+</div>

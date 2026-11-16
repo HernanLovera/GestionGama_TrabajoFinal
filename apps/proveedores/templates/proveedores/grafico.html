@@ -1,0 +1,109 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% comment %}
+  GRAFICO DE PRECIOS - Gestion Gama
+  ----------------------------------------------------------------------------
+  La tercera pestaña del modulo de proveedores: se busca un producto (por
+  nombre o por codigo, con recomendaciones a medida que se escribe) y se
+  compara su precio de compra en los catalogos de los proveedores activos.
+  Desde cada oferta se puede aplicar ese precio al producto.
+
+  Elegir una recomendacion pide el grafico con HTMX y deja el producto en la
+  direccion: la recarga despues de aplicar un precio vuelve al mismo grafico.
+{% endcomment %}
+
+{% block title %}Gráfico de precios - Gestion Gama{% endblock %}
+
+{% block extra_css %}
+    <link rel="stylesheet" href="{% static 'css/proveedores.css' %}">
+{% endblock %}
+
+{% block sidebar %}
+    {% include "partials/sidebar.html" %}
+{% endblock %}
+
+{% block clase_layout %}layout-contenido{% endblock %}
+
+{% block content %}
+
+<div class="barra-superior">
+    <div class="barra-izquierda">
+        <div class="pantalla-titulo">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                 stroke-width="1.5" aria-hidden="true">
+                <rect x="1" y="3" width="15" height="13"></rect>
+                <path d="M16 8h4l3 3v5h-7V8z"></path>
+                <circle cx="5.5" cy="18.5" r="2.5"></circle>
+                <circle cx="18.5" cy="18.5" r="2.5"></circle>
+            </svg>
+            <h1>Proveedores</h1>
+        </div>
+    </div>
+</div>
+
+{% include "proveedores/partials/_pestanas.html" with activa="grafico" %}
+
+{% comment %}
+  La busqueda: a medida que se escribe (o al cambiar el criterio), HTMX pide
+  las recomendaciones y las muestra en una lista desplegable debajo del
+  buscador, como el buscador de productos del alta de descuentos por plazo.
+  La lista se cierra al elegir un producto o al hacer clic fuera.
+{% endcomment %}
+<div class="panel">
+    <div class="panel-cuerpo">
+        <form class="fila-busqueda grafico-busqueda"
+              hx-get="{% url 'proveedores:sugerencias_grafico' %}"
+              hx-target="#sugerencias-grafico"
+              hx-trigger="keyup changed delay:300ms from:#f-producto, change from:#f-criterio"
+              data-sin-carga>
+            <div class="buscador-envoltorio grafico-buscador">
+                <span class="buscador-icono" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                         stroke-width="2">
+                        <circle cx="11" cy="11" r="8"></circle>
+                        <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+                    </svg>
+                </span>
+                <input type="text" id="f-producto" name="q" autocomplete="off"
+                       placeholder="Buscar producto" aria-label="Buscar producto">
+                <div id="sugerencias-grafico" class="sugerencias-producto"></div>
+            </div>
+            <div class="campo-filtro">
+                <select id="f-criterio" name="criterio" aria-label="Buscar por">
+                    <option value="nombre" selected>Nombre</option>
+                    <option value="codigo">Código</option>
+                </select>
+            </div>
+        </form>
+    </div>
+</div>
+
+{% for mensaje in messages %}
+<div class="{% if mensaje.level_tag == 'success' %}modal-exito{% else %}modal-error{% endif %}"
+     role="{% if mensaje.level_tag == 'success' %}status{% else %}alert{% endif %}">
+    <p>{{ mensaje }}</p>
+</div>
+{% endfor %}
+
+{% comment %}
+  El recuadro del grafico: se ve siempre; antes de elegir un producto invita a
+  buscar uno. HTMX reemplaza su contenido al elegir una recomendacion.
+{% endcomment %}
+<div class="panel grafico-panel" id="grafico">
+    {% include "proveedores/partials/_grafico.html" %}
+</div>
+
+<script>
+    /*
+     * Cierra las recomendaciones al hacer clic fuera del buscador, como en el
+     * alta de descuentos por plazo.
+     */
+    document.addEventListener("click", function (evento) {
+        if (evento.target.closest(".grafico-buscador")) return;
+        const sugerencias = document.getElementById("sugerencias-grafico");
+        if (sugerencias) sugerencias.innerHTML = "";
+    });
+</script>
+
+{% endblock %}

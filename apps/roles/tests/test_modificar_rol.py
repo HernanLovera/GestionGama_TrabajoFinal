@@ -418,8 +418,10 @@ class TestLaCasillaDeCadaModulo:
         contenido = respuesta.content.decode()
 
         filas = re.findall(r'<tr\b[^>]*class="fila-modulo"[^>]*>(.*?)</tr>', contenido, re.S)
-        assert len(filas) == 4
-        for modulo, fila in zip(["Clientes", "Descuentos", "Inventario", "Ventas"], filas):
+        assert len(filas) == 5
+        for modulo, fila in zip(
+            ["Clientes", "Descuentos", "Inventario", "Proveedores", "Ventas"], filas
+        ):
             etiqueta = re.search(
                 rf'<label\b[^>]*for="modulo-{modulo.lower()}"[^>]*>\s*{modulo}\s*</label>', fila
             )

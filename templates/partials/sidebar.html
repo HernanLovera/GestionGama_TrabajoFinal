@@ -114,6 +114,21 @@
             <span class="etiqueta">Pedidos</span>
         </a>
 
+        {% if user|tiene_permiso:"proveedores.ver_proveedores" %}
+        <a href="{% url 'proveedores:proveedores' %}" class="sidebar-item {% if request.resolver_match.app_name == 'proveedores' %}activo{% endif %}" data-etiqueta="Proveedores" data-sin-carga>
+            <span class="icono-caja">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                     stroke-width="1.5" aria-hidden="true">
+                    <rect x="1" y="3" width="15" height="13"></rect>
+                    <path d="M16 8h4l3 3v5h-7V8z"></path>
+                    <circle cx="5.5" cy="18.5" r="2.5"></circle>
+                    <circle cx="18.5" cy="18.5" r="2.5"></circle>
+                </svg>
+            </span>
+            <span class="etiqueta">Proveedores</span>
+        </a>
+        {% endif %}
+
         {% if user|tiene_permiso:"clientes.ver_clientes" %}
         <a href="{% url 'clientes:clientes' %}" class="sidebar-item {% if request.resolver_match.app_name == 'clientes' %}activo{% endif %}" data-etiqueta="Clientes" data-sin-carga>
             <span class="icono-caja">
@@ -152,19 +167,6 @@
         {% if user|es_gerente %}
 
         <span class="sidebar-grupo">Administracion</span>
-
-        <a href="#" class="sidebar-item" data-etiqueta="Proveedores">
-            <span class="icono-caja">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                     stroke-width="1.5" aria-hidden="true">
-                    <rect x="1" y="3" width="15" height="13"></rect>
-                    <path d="M16 8h4l3 3v5h-7V8z"></path>
-                    <circle cx="5.5" cy="18.5" r="2.5"></circle>
-                    <circle cx="18.5" cy="18.5" r="2.5"></circle>
-                </svg>
-            </span>
-            <span class="etiqueta">Proveedores</span>
-        </a>
 
         <a href="#" class="sidebar-item" data-etiqueta="Informes de venta">
             <span class="icono-caja">

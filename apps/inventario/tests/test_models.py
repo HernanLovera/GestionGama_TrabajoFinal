@@ -37,6 +37,7 @@ from apps.inventario.models import (
 from apps.ventas.models import ItemReserva, OrdenPago, Reserva, Venta
 from apps.ventas.tests.test_registro import en_otra_conexion
 from apps.usuarios.tests.ayudantes import crear_usuario
+from apps.proveedores.models import Consulta, Proveedor
 from apps.roles.models import Rol
 
 pytestmark = pytest.mark.django_db
@@ -1855,12 +1856,21 @@ class TestIntegracionConOtrosModulos:
         with pytest.raises(ValidationError):
             paquete.dar_baja()
 
-    @pytest.mark.skip(reason="Pendiente: módulo de proveedores no implementado (DEP-02).")
     def test_baja_con_consulta_pendiente(self, paquete):
         """[CP-107]"""
-        # Preparación: registrar una consulta de disponibilidad pendiente con el paquete (CU-32).
+        # Preparación: una consulta de disponibilidad pendiente con el paquete,
+        # registrada con su operación (CU-32). Sus correos salen después de
+        # guardarla, en segundo plano: la prueba no los necesita.
+        proveedor = Proveedor.crear("Distribuidora Pérez S.R.L.", "ventas@perez.com.ar", "", "")
+        Consulta.consultar(
+            crear_usuario(roles=Rol.objects.filter(pk=1)),
+            [proveedor],
+            [(paquete, 20)],
+            "Necesitamos reponer stock.",
+        )
         with pytest.raises(ValidationError):
             paquete.dar_baja()
+        assert Producto.objects.get(pk=paquete.pk).baja is False
 
     def test_baja_con_reserva_pendiente(self, paquete):
         """[CP-108]"""
@@ -2678,3 +2688,88 @@ class TestNumerosFueraDeRangoModelo:
         assert (paquete.precio_compra, paquete.umbral_minimo) == (Decimal("1000.00"), 10)
         assert (formula.iva, formula.ganancia) == (21, 103)
         assert ProductoEmpaquetado.objects.count() == 1
+
+
+# ############################################################################
+# APLICAR UN PRECIO DE COMPRA DESDE EL GRÁFICO DE PRECIOS — CU-40, CO-46, D-879
+# ############################################################################
+
+
+@pytest.mark.django_db
+class TestAplicarPrecioDeCompra:
+    def test_solo_el_precio(self, paquete):
+        """[CP-1548]"""
+        devuelto = paquete.aplicar_precio_compra(Decimal("705.31"))
+
+        paquete.refresh_from_db()
+        assert devuelto.pk == paquete.pk
+        assert paquete.precio_compra == Decimal("705.31")
+        assert paquete.precio_venta == Decimal("1579.89")  # 705,31 × 2,24
+        assert paquete.nombre == "Caja de tornillos 6x40"
+
+    def test_el_fraccionado_se_recalcula(self, paquete_fraccionable, fraccionado):
+        """[CP-1549]"""
+        paquete_fraccionable.aplicar_precio_compra(Decimal("900.00"))
+
+        paquete_fraccionable.refresh_from_db()
+        fraccionado.refresh_from_db()
+        assert paquete_fraccionable.precio_venta == Decimal("2016.00")  # 900 × 2,24
+        assert fraccionado.precio_venta == Decimal("20.16")  # 2016 / 100
+        assert fraccionado.nombre == "Caja de clavos 2 pulgadas - a granel"
+
+    def test_con_el_nombre(self, paquete, paquete_fraccionable, fraccionado):
+        """[CP-1550]"""
+        paquete_fraccionable.aplicar_precio_compra(
+            Decimal("900.00"), nombre="Caja de clavos punta paris 2 pulgadas"
+        )
+        paquete.aplicar_precio_compra(Decimal("705.31"), nombre="Tornillos 6x40 x100")
+
+        paquete_fraccionable.refresh_from_db()
+        fraccionado.refresh_from_db()
+        paquete.refresh_from_db()
+        assert paquete_fraccionable.nombre == "Caja de clavos punta paris 2 pulgadas"
+        assert fraccionado.nombre == "Caja de clavos punta paris 2 pulgadas - a granel"
+        assert fraccionado.precio_venta == Decimal("20.16")
+        assert (paquete.nombre, paquete.precio_compra) == ("Tornillos 6x40 x100", Decimal("705.31"))
+
+    def test_un_producto_dado_de_baja(self, paquete):
+        """[CP-1551]"""
+        # Otro usuario lo da de baja después de que se leyó el producto.
+        ProductoEmpaquetado.objects.get(pk=paquete.pk).dar_baja()
+
+        with pytest.raises(ValidationError) as error:
+            paquete.aplicar_precio_compra(Decimal("705.31"), nombre="Otro nombre")
+
+        assert error.value.messages == ["No se puede modificar: el producto está dado de baja."]
+        guardado = ProductoEmpaquetado.objects.get(pk=paquete.pk)
+        assert (guardado.precio_compra, guardado.nombre) == (
+            Decimal("1000.00"),
+            "Caja de tornillos 6x40",
+        )
+
+    def test_si_algo_falla_no_cambia_nada(
+        self, formula, paquete, paquete_fraccionable, fraccionado
+    ):
+        """[CP-1552]"""
+        # Paso 1: con la fórmula vigente, el precio de venta superaría el máximo.
+        FormulaCalculo.objects.filter(pk=formula.pk).update(ganancia=2147483647)
+        with pytest.raises(ValidationError) as error:
+            paquete.aplicar_precio_compra(Decimal("99999999.99"), nombre="Otro nombre")
+        assert "precio_compra" in error.value.message_dict
+        FormulaCalculo.objects.filter(pk=formula.pk).update(ganancia=103)
+
+        # Paso 2: el nombre del fraccionado superaría los 100 caracteres.
+        with pytest.raises(ValidationError):
+            paquete_fraccionable.aplicar_precio_compra(Decimal("900.00"), nombre="n" * 95)
+
+        paquete.refresh_from_db()
+        paquete_fraccionable.refresh_from_db()
+        fraccionado.refresh_from_db()
+        assert (paquete.precio_compra, paquete.nombre) == (
+            Decimal("1000.00"),
+            "Caja de tornillos 6x40",
+        )
+        assert paquete_fraccionable.precio_compra == Decimal("1000.00")
+        assert paquete_fraccionable.nombre == "Caja de clavos 2 pulgadas"
+        assert fraccionado.nombre == "Caja de clavos 2 pulgadas - a granel"
+        assert fraccionado.precio_venta == Decimal("22.40")

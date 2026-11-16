@@ -1,0 +1,68 @@
+{% comment %}
+  CATALOGO DE PRECIOS DE UN PROVEEDOR - Gestion Gama
+  ----------------------------------------------------------------------------
+  El catalogo mas reciente del proveedor: el archivo con su fecha y hora, la
+  cantidad de productos y la lista (codigo, nombre y precio de compra), por
+  codigo. "Descargar" baja el archivo original; sin catalogo, solo se avisa.
+  La lista va completa, con barra de desplazamiento.
+{% endcomment %}
+
+<div class="modal-fondo">
+    <div class="modal-caja modal-caja-catalogo" role="dialog" aria-modal="true"
+         aria-labelledby="titulo-catalogo">
+        <div class="modal-contenido">
+
+            <div class="modal-encabezado">
+                <h2 class="modal-titulo" id="titulo-catalogo">{{ proveedor.nombre_proveedor }}</h2>
+                <button type="button" class="modal-cerrar" onclick="cerrarModal()"
+                        aria-label="Cerrar">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                         stroke-width="2" aria-hidden="true">
+                        <line x1="18" y1="6" x2="6" y2="18"></line>
+                        <line x1="6" y1="6" x2="18" y2="18"></line>
+                    </svg>
+                </button>
+            </div>
+
+            {% if archivo %}
+            <p class="catalogo-datos">
+                Catálogo: {{ archivo.nombre_archivo }}, subido el
+                {{ archivo.fecha_subida|date:"d/m/Y" }} a las {{ archivo.fecha_subida|date:"H:i" }}
+            </p>
+            <p class="catalogo-cantidad">{{ items|length }} producto{{ items|length|pluralize }}</p>
+
+            <div class="tabla-envoltorio catalogo-lista">
+                <table class="tabla">
+                    <thead>
+                        <tr>
+                            <th>Código</th>
+                            <th>Nombre</th>
+                            <th class="num">Precio de compra</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for item in items %}
+                        <tr>
+                            <td>{{ item.cod_producto }}</td>
+                            <td>{{ item.nombre_producto|default:"—" }}</td>
+                            <td class="num">$ {{ item.precio_compra|floatformat:"2g" }}</td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+            {% else %}
+            <p class="catalogo-datos">El proveedor todavía no tiene un catálogo.</p>
+            {% endif %}
+
+            <div class="modal-acciones">
+                {% if archivo %}
+                <a href="{% url 'proveedores:descargar_catalogo' proveedor.pk %}"
+                   class="btn btn-primario" data-sin-carga>Descargar</a>
+                {% endif %}
+                <button type="button" class="btn btn-secundario" onclick="cerrarModal()">Cerrar</button>
+            </div>
+
+        </div>
+    </div>
+</div>
