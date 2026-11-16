@@ -7,3 +7,4 @@ redis==8.1.0
 requests==2.34.2
 django-celery-beat==2.9.0
 gunicorn==23.0.0
+openpyxl==3.1.5

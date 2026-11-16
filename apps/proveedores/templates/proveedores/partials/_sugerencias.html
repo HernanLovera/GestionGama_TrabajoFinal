@@ -1,0 +1,25 @@
+{% comment %}
+  Las recomendaciones de la busqueda del grafico, en la lista desplegable
+  (como el buscador de productos del alta de descuentos por plazo): hasta 10
+  productos. Elegir uno pide su grafico, deja el producto en la direccion y
+  cierra la lista.
+{% endcomment %}
+{% for producto in sugerencias %}
+<button type="button" class="sugerencia-item"
+        hx-get="{% url 'proveedores:grafico' %}?producto={{ producto.pk }}"
+        hx-target="#grafico" hx-swap="innerHTML" hx-push-url="true"
+        hx-on::after-request="document.getElementById('sugerencias-grafico').innerHTML = ''"
+        data-sin-carga>
+    <span class="item-nombre">{{ producto.nombre }}</span>
+    <span class="item-separador">&ndash;</span>
+    <span class="item-codigo">{{ producto.cod_producto }}</span>
+</button>
+{% empty %}
+<div class="sugerencia-vacia">
+    {% if termino %}
+        No se encontraron productos que coincidan con la búsqueda.
+    {% else %}
+        Escriba el nombre o el código del producto.
+    {% endif %}
+</div>
+{% endfor %}

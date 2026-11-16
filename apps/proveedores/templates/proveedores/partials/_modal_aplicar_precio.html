@@ -1,0 +1,54 @@
+{% load l10n %}
+{% comment %}
+  CONFIRMAR UN PRECIO DEL GRAFICO - Gestion Gama
+  ----------------------------------------------------------------------------
+  La confirmacion de aplicar el precio de una oferta: los precios de compra
+  actual y nuevo, el precio de venta nuevo (y el del fraccionado) y la
+  casilla para cambiar tambien el nombre, o el aviso de por que no se puede.
+  Viajan ocultos solo la oferta, el producto y el precio que se mostro: el
+  precio y el nombre que se aplican los lee el servidor del catalogo.
+{% endcomment %}
+<div class="modal-fondo">
+    <div class="modal-caja" role="dialog" aria-modal="true" aria-labelledby="titulo-aplicar">
+        <div class="modal-contenido">
+            <div class="modal-encabezado">
+                <h2 class="modal-titulo" id="titulo-aplicar">Aplicar precio de compra</h2>
+            </div>
+            <form hx-post="{% url 'proveedores:aplicar_precio' %}"
+                  hx-target="#modal-contenedor" hx-swap="innerHTML" data-sin-carga>
+                {% csrf_token %}
+                <input type="hidden" name="item" value="{{ oferta.pk }}">
+                <input type="hidden" name="producto" value="{{ producto.pk }}">
+                <input type="hidden" name="precio_confirmado" value="{{ oferta.precio_compra|unlocalize }}">
+
+                <p class="modal-mensaje">¿Está seguro de que quiere aplicar el precio de compra de
+                    {{ oferta.catalogo.proveedor.nombre_proveedor }} a {{ producto.nombre }}
+                    ({{ producto.cod_producto }})?</p>
+                <ul class="modal-lista">
+                    <li>Precio de compra actual: $ {{ producto.precio_compra|floatformat:"2g" }}</li>
+                    <li>Precio de compra nuevo: $ {{ oferta.precio_compra|floatformat:"2g" }}</li>
+                    <li>Precio de venta nuevo: $ {{ venta_nueva|floatformat:"2g" }}</li>
+                    {% if fraccionado_nuevo is not None %}
+                    <li>Precio de venta nuevo del fraccionado: $ {{ fraccionado_nuevo|floatformat:"2g" }}</li>
+                    {% endif %}
+                </ul>
+
+                {% if aviso_nombre %}
+                <p class="grafico-aviso-nombre">{{ aviso_nombre }}</p>
+                {% else %}
+                <label class="grafico-casilla">
+                    <input type="checkbox" name="modificar_nombre">
+                    Modificar también el nombre del producto
+                </label>
+                <p class="grafico-nombres">Nombre actual: {{ producto.nombre }}<br>
+                    Nombre en el catálogo: {{ oferta.nombre_producto }}</p>
+                {% endif %}
+
+                <div class="modal-acciones">
+                    <button type="submit" class="btn btn-primario">Aceptar</button>
+                    <button type="button" class="btn btn-secundario" onclick="cerrarModal()">Cancelar</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>

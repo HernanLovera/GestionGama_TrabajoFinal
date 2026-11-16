@@ -1,0 +1,102 @@
+{% comment %}
+  CONSULTA DE DISPONIBILIDAD: LOS PROVEEDORES - Gestion Gama
+  ----------------------------------------------------------------------------
+  A la izquierda, una casilla por cada proveedor activo; a la derecha, los
+  seleccionados. Marcar o desmarcar una casilla los actualiza en la pantalla,
+  sin pedirle nada al servidor: lo que se envia son las casillas marcadas.
+
+  "Aceptar" controla lo elegido y abre la ventana de los productos; si hay un
+  error, vuelve esta ventana con el error y lo que sirve, marcado. "Cancelar"
+  cierra sin registrar nada.
+{% endcomment %}
+
+<div class="modal-fondo">
+    <div class="modal-caja modal-caja-consulta" role="dialog" aria-modal="true"
+         aria-labelledby="titulo-consulta">
+        <div class="modal-contenido">
+
+            <div class="modal-encabezado">
+                <h2 class="modal-titulo" id="titulo-consulta">Consulta de disponibilidad</h2>
+                <button type="button" class="modal-cerrar" onclick="cerrarModal()"
+                        aria-label="Cerrar">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                         stroke-width="2" aria-hidden="true">
+                        <line x1="18" y1="6" x2="6" y2="18"></line>
+                        <line x1="6" y1="6" x2="18" y2="18"></line>
+                    </svg>
+                </button>
+            </div>
+            <p class="consulta-subtitulo">Seleccione los proveedores a consultar</p>
+
+            <form hx-post="{% url 'proveedores:productos_consulta' %}"
+                  hx-target="#modal-contenedor"
+                  hx-swap="innerHTML"
+                  data-sin-carga>
+                {% csrf_token %}
+
+                {% if errores %}
+                <div class="modal-error" role="alert">
+                    {% for error in errores %}<p>{{ error }}</p>{% endfor %}
+                </div>
+                {% endif %}
+
+                <div class="selector-proveedores">
+                    <div class="columna-proveedores">
+                        <h3 class="columna-titulo">Proveedores</h3>
+                        <div class="columna-lista">
+                            {% for proveedor in activos %}
+                            <label class="opcion-proveedor">
+                                <input type="checkbox" name="proveedores" value="{{ proveedor.pk }}"{% if proveedor.pk in elegidos %} checked{% endif %}
+                                       data-nombre="{{ proveedor.nombre_proveedor }}"
+                                       onchange="actualizarSeleccionados()">
+                                <span>{{ proveedor.nombre_proveedor }}</span>
+                            </label>
+                            {% empty %}
+                            <p class="columna-vacia">No hay proveedores activos.</p>
+                            {% endfor %}
+                        </div>
+                    </div>
+
+                    <div class="flecha-seleccion" aria-hidden="true">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                            <line x1="5" y1="12" x2="19" y2="12"></line>
+                            <polyline points="12 5 19 12 12 19"></polyline>
+                        </svg>
+                    </div>
+
+                    <div class="columna-proveedores">
+                        <h3 class="columna-titulo">Seleccionados</h3>
+                        <ul class="columna-lista" id="seleccionados-consulta">
+                            {% for proveedor in activos %}
+                            {% if proveedor.pk in elegidos %}<li>{{ proveedor.nombre_proveedor }}</li>{% endif %}
+                            {% endfor %}
+                        </ul>
+                    </div>
+                </div>
+
+                <div class="modal-acciones">
+                    <button type="submit" class="btn btn-primario">Aceptar</button>
+                    <button type="button" class="btn btn-secundario" onclick="cerrarModal()">Cancelar</button>
+                </div>
+            </form>
+
+        </div>
+    </div>
+</div>
+
+<script>
+    /**
+     * Muestra a la derecha los proveedores marcados, en el orden de la lista.
+     * Es solo de la pantalla: lo que se envia son las casillas marcadas.
+     */
+    function actualizarSeleccionados() {
+        const lista = document.getElementById("seleccionados-consulta");
+        if (!lista) return;
+        lista.innerHTML = "";
+        document.querySelectorAll('input[name="proveedores"]:checked').forEach(function (casilla) {
+            const item = document.createElement("li");
+            item.textContent = casilla.dataset.nombre;
+            lista.appendChild(item);
+        });
+    }
+</script>

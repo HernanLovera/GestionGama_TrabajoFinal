@@ -441,3 +441,32 @@ class TestFiltrosAlterados:
         enlaces = re.findall(r'href="([^"]*page=2[^"]*)"', pagina(respuesta))
         assert enlaces
         assert not any("activos" in enlace for enlace in enlaces)
+
+
+# ############################################################################
+# LA DIRECCIÓN DE LA PANTALLA — D-859
+# ############################################################################
+
+
+class TestLaDireccionDeLaPantalla:
+    @pytest.mark.parametrize(
+        "pestana, alta",
+        [("plazo", "descuentos:agregar_plazo"), ("expiracion", "descuentos:agregar_expiracion")],
+    )
+    def test_los_botones_de_los_filtros_no_cambian_la_direccion(self, db, pestana, alta):
+        """[CP-1536]"""
+        gerente = Client()
+        gerente.force_login(crear_usuario(roles=Rol.objects.filter(pk=1)))
+        contenido = pagina(gerente.get(reverse("descuentos:descuentos"), {"pestana": pestana}))
+
+        formulario = re.search(r'<form\b[^>]*id="form-filtros".*?</form>', contenido, re.S)
+        assert formulario, "la pantalla no tiene el formulario de los filtros"
+        # El formulario lleva los filtros a la dirección (hx-push-url="true"), y lo
+        # que está adentro lo hereda: cada elemento que hace un pedido tiene que
+        # decir que no cambia la dirección, o la recarga después de una operación
+        # abriría su ventana como página suelta.
+        adentro = formulario.group(0).split(">", 1)[1]
+        pedidos = re.findall(r"<[a-z]+\b[^>]*\bhx-(?:get|post)=[^>]*>", adentro)
+        assert any(reverse(alta) in elemento for elemento in pedidos)
+        for elemento in pedidos:
+            assert 'hx-push-url="false"' in elemento, elemento

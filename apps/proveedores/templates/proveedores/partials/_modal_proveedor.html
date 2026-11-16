@@ -1,0 +1,132 @@
+{% comment %}
+  ALTA Y MODIFICACION DE PROVEEDOR - Gestion Gama (CU-28, CU-29)
+  ----------------------------------------------------------------------------
+  La misma ventana para las dos operaciones: el alta muestra todos los datos y
+  la modificacion, los modificables (sin el correo), con la informacion actual.
+  Las dos ofrecen el catalogo de precios, opcional (.xlsx o .csv, hasta 5 MB).
+
+  Al presionar "Aceptar" se validan los datos y el catalogo y se pide la
+  confirmacion; recien al confirmar se guarda. "Cancelar" cierra la ventana sin
+  guardar. El formulario envia el archivo (multipart/form-data).
+{% endcomment %}
+
+<div class="modal-fondo">
+    <div class="modal-caja modal-caja-proveedor" role="dialog" aria-modal="true"
+         aria-labelledby="titulo-proveedor">
+        <div class="modal-contenido">
+
+            <div class="modal-encabezado">
+                <h2 class="modal-titulo" id="titulo-proveedor">{{ titulo }}</h2>
+                <button type="button" class="modal-cerrar" onclick="cerrarModal()"
+                        aria-label="Cerrar">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                         stroke-width="2" aria-hidden="true">
+                        <line x1="18" y1="6" x2="6" y2="18"></line>
+                        <line x1="6" y1="6" x2="18" y2="18"></line>
+                    </svg>
+                </button>
+            </div>
+
+            <form hx-post="{{ url_confirmar }}"
+                  hx-target="#modal-contenedor"
+                  hx-swap="innerHTML"
+                  hx-encoding="multipart/form-data"
+                  data-sin-carga>
+                {% csrf_token %}
+
+                {% for campo in form %}
+                {% if campo.name != "archivo_excel" and campo.name != "catalogo_temporal" %}
+                <div class="modal-campo modal-campo-ancho">
+                    <label for="{{ campo.id_for_label }}">{{ campo.label }}:</label>
+                    <input type="text" name="{{ campo.html_name }}" id="{{ campo.id_for_label }}"
+                           value="{{ campo.value|default_if_none:'' }}"
+                           autocomplete="off" {% if forloop.first %}autofocus{% endif %}>
+                </div>
+                {% endif %}
+                {% endfor %}
+
+                {% comment %}
+                  El catalogo: un recuadro para arrastrar el archivo o elegirlo.
+                  Tiene cuatro estados (vacio, con el mouse encima o arrastrando,
+                  con el archivo cargado y con error) que maneja
+                  static/js/catalogo.js; el control de la extension y del tamano
+                  en el navegador es solo una ayuda: el servidor lo controla
+                  siempre. Un solo archivo: el campo no acepta varios.
+                {% endcomment %}
+                <div class="modal-campo modal-campo-ancho campo-catalogo">
+                    <label for="id_archivo_excel">{{ form.archivo_excel.label }}:</label>
+                    <div class="zona-catalogo{% if form.archivo_excel.errors %} con-error{% endif %}"
+                         data-zona-catalogo>
+                        <input type="file" name="archivo_excel" id="id_archivo_excel"
+                               accept=".xlsx,.csv" class="zona-catalogo-campo">
+                        <div class="zona-catalogo-vacia">
+                            <span class="zona-catalogo-icono" aria-hidden="true">
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                                     stroke-width="1.6">
+                                    <path d="M12 16V4M7 9l5-5 5 5"></path>
+                                    <path d="M4 16v3a1 1 0 001 1h14a1 1 0 001-1v-3"></path>
+                                </svg>
+                            </span>
+                            <p class="zona-catalogo-texto">
+                                Arrastre el archivo aquí o
+                                <span class="zona-catalogo-enlace">haga clic para seleccionarlo</span>
+                            </p>
+                            <p class="zona-catalogo-ayuda">Solo .xlsx o .csv · máximo 5 MB</p>
+                            <p class="zona-catalogo-error" data-error-catalogo></p>
+                        </div>
+                        <div class="zona-catalogo-cargada">
+                            <span class="zona-catalogo-tipo" data-tipo-catalogo></span>
+                            <div class="zona-catalogo-datos">
+                                <span class="zona-catalogo-nombre" data-nombre-catalogo></span>
+                                <span class="zona-catalogo-tamano" data-tamano-catalogo></span>
+                            </div>
+                            <button type="button" class="btn-icono eliminar zona-catalogo-quitar"
+                                    data-quitar-catalogo aria-label="Quitar el archivo">
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                                     stroke-width="2" aria-hidden="true">
+                                    <line x1="18" y1="6" x2="6" y2="18"></line>
+                                    <line x1="6" y1="6" x2="18" y2="18"></line>
+                                </svg>
+                            </button>
+                        </div>
+                    </div>
+                    {% if es_modificacion %}
+                    <p class="catalogo-actual">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                             stroke-width="1.6" aria-hidden="true">
+                            <path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"></path>
+                            <polyline points="14 2 14 8 20 8"></polyline>
+                        </svg>
+                        {% if catalogo_actual %}
+                            {# La coma va con el nombre: así el texto se lee igual, con o sin el resaltado. #}
+                            <span>Catálogo actual:
+                                <strong class="catalogo-actual-nombre">{{ catalogo_actual.nombre_archivo }},</strong>
+                                subido el {{ catalogo_actual.fecha_subida|date:"d/m/Y" }} a las
+                                {{ catalogo_actual.fecha_subida|date:"H:i" }}</span>
+                        {% else %}
+                            <span>Sin catálogo</span>
+                        {% endif %}
+                    </p>
+                    {% endif %}
+                </div>
+
+                {% if form.errors %}
+                <div class="modal-error" role="alert">
+                    {% for campo, errores in form.errors.items %}
+                        {% for error in errores %}
+                            <p>{{ error }}</p>
+                        {% endfor %}
+                    {% endfor %}
+                </div>
+                {% endif %}
+
+                <div class="modal-acciones">
+                    <button type="submit" class="btn btn-primario">Aceptar</button>
+                    <button type="button" class="btn btn-secundario"
+                            onclick="cerrarModal()">Cancelar</button>
+                </div>
+            </form>
+
+        </div>
+    </div>
+</div>

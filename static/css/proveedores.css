@@ -1,0 +1,556 @@
+/* ===========================================================================
+   GESTION DE PROVEEDORES - Gestion Gama
+   ---------------------------------------------------------------------------
+   Solo lo propio de estas pantallas: la barra superior, las pestanas, el panel
+   de busqueda, la tabla y la fila que se despliega son los de todas las
+   pantallas (pantallas.css).
+   =========================================================================== */
+
+/* Los botones de la barra van a la derecha de la busqueda, como en la imagen
+   de la pantalla. */
+.acciones-proveedores {
+    display: flex;
+    gap: 10px;
+    margin-left: auto;
+    align-self: flex-end;
+    flex-wrap: wrap;
+}
+
+/* El telefono se lee mejor con todos los digitos del mismo ancho. */
+.tabla-proveedores .mono {
+    font-family: "Consolas", "Courier New", monospace;
+    font-variant-numeric: tabular-nums;
+}
+
+/* Toda la fila del proveedor despliega el detalle al hacer clic, como en
+   usuarios; al abrirse, la flecha rota y la fila se marca con el acento. */
+.fila-proveedor {
+    cursor: pointer;
+    user-select: none;
+}
+
+.fila-proveedor.abierta .flecha-expandir {
+    transform: rotate(90deg);
+    color: var(--acento);
+}
+
+.fila-proveedor:hover .flecha-expandir {
+    color: var(--acento);
+}
+
+.fila-proveedor.abierta {
+    background: var(--input-bg);
+    box-shadow: inset 3px 0 0 var(--acento);
+}
+
+/* ---------------------------------------------------------------------------
+   ESTADOS DEL PROVEEDOR
+
+   Activo en verde e inactivo (dado de baja) en gris, con las mismas etiquetas
+   de las otras pantallas.
+   --------------------------------------------------------------------------- */
+.tag-activo {
+    color: var(--estado-exitosa);
+    border-color: var(--estado-exitosa);
+    background: rgba(0, 0, 0, 0.15);
+}
+
+.tag-inactivo {
+    color: var(--texto-secundario);
+    border-color: var(--input-border-hover);
+    background: rgba(0, 0, 0, 0.15);
+}
+
+/* ---------------------------------------------------------------------------
+   CAMPO DEL CATALOGO
+
+   El recuadro para arrastrar el archivo o elegirlo, con los cuatro estados de
+   la imagen del autor: vacio (borde punteado), con el mouse encima o
+   arrastrando (borde del acento), con el archivo cargado (su nombre, su tamano
+   y la X para quitarlo) y con error (borde y mensaje de error). El campo del
+   archivo queda oculto: el recuadro lo abre.
+   --------------------------------------------------------------------------- */
+.zona-catalogo {
+    position: relative;
+    border: 1px dashed var(--input-border);
+    background: var(--input-bg);
+    padding: 24px 16px;
+    text-align: center;
+    cursor: pointer;
+    transition: border-color 0.15s, background 0.15s;
+}
+
+.zona-catalogo-campo {
+    display: none;
+}
+
+.zona-catalogo:hover,
+.zona-catalogo.arrastrando {
+    border-style: solid;
+    border-color: var(--acento);
+}
+
+.zona-catalogo-icono {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 42px;
+    height: 42px;
+    border: 1px solid var(--input-border);
+    color: var(--acento);
+    margin-bottom: 10px;
+}
+
+.zona-catalogo-icono svg {
+    width: 20px;
+    height: 20px;
+}
+
+.zona-catalogo-texto {
+    margin: 0 0 6px;
+}
+
+.zona-catalogo-enlace {
+    color: var(--acento);
+}
+
+.zona-catalogo-ayuda {
+    margin: 0;
+    font-size: 0.75rem;
+    color: var(--texto-secundario);
+}
+
+.zona-catalogo-error {
+    margin: 8px 0 0;
+    color: var(--error-texto);
+}
+
+.zona-catalogo.con-error {
+    border-color: var(--error-border);
+    background: var(--error-bg);
+}
+
+/* Con el archivo cargado se ve su ficha en lugar del recuadro vacio. */
+.zona-catalogo-cargada {
+    display: none;
+    align-items: center;
+    gap: 14px;
+    text-align: left;
+}
+
+.zona-catalogo.cargada {
+    cursor: default;
+    border-style: solid;
+    border-left: 3px solid var(--acento);
+}
+
+.zona-catalogo.cargada .zona-catalogo-vacia {
+    display: none;
+}
+
+.zona-catalogo.cargada .zona-catalogo-cargada {
+    display: flex;
+}
+
+.zona-catalogo-tipo {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 46px;
+    height: 46px;
+    border: 1px solid var(--error-texto);
+    color: var(--error-texto);
+    font-size: 0.7rem;
+    font-weight: 600;
+}
+
+.zona-catalogo-datos {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    min-width: 0;
+}
+
+.zona-catalogo-nombre {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.zona-catalogo-tamano {
+    font-family: "Consolas", "Courier New", monospace;
+    font-size: 0.75rem;
+    color: var(--texto-secundario);
+}
+
+.catalogo-actual {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 10px 0 0;
+    font-size: 0.72rem;
+    color: var(--texto-secundario);
+}
+
+.catalogo-actual svg {
+    width: 14px;
+    height: 14px;
+    flex-shrink: 0;
+}
+
+.catalogo-actual-nombre {
+    font-weight: 600;
+    color: var(--input-texto);
+}
+
+/* ---------------------------------------------------------------------------
+   VENTANA DE ALTA Y MODIFICACION DEL PROVEEDOR
+
+   Como la imagen del autor: mas ancha, las etiquetas en una columna de ancho
+   fijo (asi "Direccion (opcional):" entra en una linea) con cada campo al
+   lado, y el catalogo con su etiqueta arriba y el recuadro a todo el ancho.
+   --------------------------------------------------------------------------- */
+.modal-caja-proveedor {
+    max-width: 620px;
+}
+
+.modal-caja-proveedor .modal-campo-ancho label {
+    min-width: 180px;
+}
+
+.modal-caja-proveedor .campo-catalogo {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+}
+
+.modal-caja-proveedor .campo-catalogo label {
+    min-width: 0;
+}
+
+/* "Procesar correos" debajo de "Consulta de disponibilidad", con el mismo ancho. */
+.acciones-columna {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+/* ---------------------------------------------------------------------------
+   Ventana del catalogo de precios: la lista completa, con barra de
+   desplazamiento para los catalogos grandes.
+   --------------------------------------------------------------------------- */
+.modal-caja-catalogo {
+    max-width: 760px;
+}
+
+.catalogo-cantidad {
+    margin: 0 0 0.75rem;
+    color: var(--texto-secundario);
+}
+
+.catalogo-lista {
+    max-height: 55vh;
+    overflow-y: auto;
+}
+
+/* ---------------------------------------------------------------------------
+   Pestaña del gráfico de precios: el buscador (las recomendaciones usan la
+   lista desplegable de modales.css), el recuadro del gráfico, las
+   insignias de la mejor y la peor oferta y una fila por oferta, con su barra
+   (el precio más alto es el 100 %).
+   --------------------------------------------------------------------------- */
+.grafico-busqueda {
+    display: flex;
+    gap: 0.75rem;
+    align-items: center;
+}
+
+.grafico-buscador {
+    flex: 1;
+    max-width: 480px;
+}
+
+.grafico-panel {
+    margin-top: 1rem;
+}
+
+.grafico-aviso,
+.grafico-aviso-nombre {
+    color: var(--texto-secundario);
+}
+
+.grafico-encabezado {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.75rem;
+    margin: 1rem 0;
+}
+
+.grafico-viendo {
+    margin: 0;
+    color: var(--texto-secundario);
+}
+
+.grafico-insignia {
+    padding: 0.3rem 0.7rem;
+    border: 1px solid var(--linea);
+    border-radius: 4px;
+    font-size: 0.85rem;
+}
+
+.grafico-mejor {
+    border-color: var(--estado-exitosa);
+    color: var(--estado-exitosa);
+}
+
+.grafico-peor {
+    border-color: var(--error-border);
+    background: var(--error-bg);
+    color: var(--error-texto);
+}
+
+.grafico-lista {
+    border: 1px solid var(--card-border);
+    border-radius: 4px;
+    background: var(--card-bg);
+}
+
+.grafico-fila {
+    display: grid;
+    grid-template-columns: 9rem 16rem 1fr 7rem auto;
+    align-items: center;
+    gap: 1rem;
+    padding: 0.75rem 1rem;
+    border-bottom: 1px solid var(--linea);
+}
+
+.grafico-fila:last-child {
+    border-bottom: none;
+}
+
+.grafico-proveedor {
+    font-weight: 600;
+}
+
+.grafico-producto {
+    color: var(--texto-secundario);
+}
+
+.grafico-barra {
+    height: 1.4rem;
+}
+
+.grafico-relleno {
+    height: 100%;
+    border: 1px solid var(--acento);
+    background: linear-gradient(90deg, var(--acento-oscuro), var(--acento));
+}
+
+.grafico-precio {
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+}
+
+.grafico-casilla {
+    display: flex;
+    gap: 0.5rem;
+    align-items: center;
+    margin-top: 1rem;
+}
+
+.grafico-nombres {
+    color: var(--texto-secundario);
+}
+
+@media (max-width: 900px) {
+    .grafico-fila {
+        grid-template-columns: 1fr;
+        gap: 0.4rem;
+    }
+}
+
+/* ===========================================================================
+   CONSULTAS DE DISPONIBILIDAD
+   =========================================================================== */
+
+/* El filtro del estado, a la derecha de la busqueda, como en la imagen. */
+.filtro-estado-consulta {
+    margin-left: auto;
+    min-width: 200px;
+}
+
+.tabla-consultas .mono,
+.tabla-productos-consulta .mono {
+    font-family: "Consolas", "Courier New", monospace;
+    font-variant-numeric: tabular-nums;
+}
+
+.sin-respuesta {
+    color: var(--texto-secundario);
+}
+
+/* Pendiente en el acento, finalizada en verde y erronea con el color de los
+   errores. */
+.tag-consulta-pendiente {
+    color: var(--acento);
+    border-color: var(--acento);
+    background: rgba(0, 0, 0, 0.15);
+}
+
+.tag-consulta-finalizada {
+    color: var(--estado-exitosa);
+    border-color: var(--estado-exitosa);
+    background: rgba(0, 0, 0, 0.15);
+}
+
+.tag-consulta-erronea {
+    color: var(--error-texto);
+    border-color: var(--error-border);
+    background: var(--error-bg);
+}
+
+/* ---------------------------------------------------------------------------
+   VENTANAS DE LA CONSULTA NUEVA
+   --------------------------------------------------------------------------- */
+.modal-caja-consulta {
+    max-width: 640px;
+}
+
+.consulta-subtitulo,
+.consulta-pregunta {
+    margin: 0 0 14px;
+    font-size: 0.75rem;
+    color: var(--texto-secundario);
+}
+
+.consulta-pregunta {
+    color: var(--input-texto);
+}
+
+/* Los proveedores: dos columnas con una flecha en el medio. */
+.selector-proveedores {
+    display: grid;
+    grid-template-columns: 1fr auto 1fr;
+    gap: 12px;
+    align-items: stretch;
+}
+
+.columna-titulo {
+    margin: 0 0 6px;
+    font-size: 0.68rem;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--texto-secundario);
+}
+
+.columna-lista {
+    height: 220px;
+    margin: 0;
+    padding: 6px 0;
+    overflow-y: auto;
+    list-style: none;
+    border: 1px solid var(--input-border);
+    background: var(--input-bg);
+}
+
+.columna-lista li,
+.opcion-proveedor {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 11px;
+    font-size: 0.72rem;
+    color: var(--input-texto);
+}
+
+.opcion-proveedor {
+    cursor: pointer;
+}
+
+.opcion-proveedor:hover {
+    background: var(--card-bg-solido);
+}
+
+.columna-vacia {
+    padding: 12px 11px;
+    font-size: 0.68rem;
+    font-style: italic;
+    color: var(--texto-secundario);
+}
+
+.flecha-seleccion {
+    display: flex;
+    align-items: center;
+    color: var(--acento);
+}
+
+.flecha-seleccion svg {
+    width: 22px;
+    height: 22px;
+}
+
+/* Los productos: la tabla tiene su propio desplazamiento, para que los
+   botones queden siempre a la vista. */
+.buscador-consulta {
+    position: relative;
+    margin-bottom: 12px;
+}
+
+.tabla-productos-consulta {
+    max-height: 240px;
+    overflow-y: auto;
+    border: 1px solid var(--input-border);
+}
+
+.tabla-productos-consulta .fila-vacia td {
+    padding: 16px;
+    text-align: center;
+    font-size: 0.68rem;
+    font-style: italic;
+    color: var(--texto-secundario);
+}
+
+.campo-cantidad {
+    width: 90px;
+    text-align: center;
+}
+
+.fila-error {
+    margin: 4px 0 0;
+    font-size: 0.65rem;
+    color: var(--error-texto);
+}
+
+.campo-mensaje-consulta {
+    margin-top: 12px;
+    flex-direction: column;
+    align-items: stretch;
+}
+
+.campo-mensaje-consulta textarea {
+    width: 100%;
+    resize: vertical;
+}
+
+.contador-mensaje {
+    align-self: flex-end;
+    font-size: 0.62rem;
+    color: var(--texto-secundario);
+}
+
+/* La confirmacion: los proveedores, los productos y el mensaje. */
+.consulta-detalle ul {
+    margin: 0 0 12px;
+    padding-left: 18px;
+    font-size: 0.72rem;
+    color: var(--input-texto);
+}
+
+.consulta-mensaje {
+    margin: 0 0 12px;
+    font-size: 0.72rem;
+    color: var(--input-texto);
+    white-space: pre-wrap;
+}

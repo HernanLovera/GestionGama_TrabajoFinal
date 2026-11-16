@@ -1,0 +1,180 @@
+{% load permisos %}
+{% comment %}
+  TABLA DE PROVEEDORES - Gestion Gama (CU-31)
+  ----------------------------------------------------------------------------
+  Todos los proveedores, los activos y los dados de baja: el estado lo indica.
+  La flecha despliega una segunda fila con la direccion y el telefono, tal
+  como se guardaron ("—" si estan vacios).
+
+  Ver el catalogo abre la ventana del catalogo de precios del proveedor (tambien
+  de uno dado de baja); ver los pedidos pendientes todavia no hace nada (paso 11). Modificar y dar de baja aparecen solo con su permiso y solo en los
+  proveedores activos: uno dado de baja no se opera.
+
+  El id "tabla-proveedores" es el destino de los intercambios de HTMX y debe
+  venir en la respuesta, porque el reemplazo se hace con hx-swap="outerHTML".
+{% endcomment %}
+
+<div class="panel" id="tabla-proveedores">
+    <div class="tabla-envoltorio">
+        <table class="tabla tabla-proveedores">
+            <thead>
+                <tr>
+                    <th>Nombre</th>
+                    <th>Correo</th>
+                    <th class="centro">Catálogo</th>
+                    <th class="centro">Pedido pendiente</th>
+                    <th>Estado</th>
+                    <th class="acciones">Acciones</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for proveedor in proveedores %}
+                <tr class="fila-proveedor" data-proveedor="{{ proveedor.pk }}">
+                    <td class="col-nombre">
+                        <span class="flecha-expandir" aria-hidden="true">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                                 stroke-width="2.5">
+                                <path d="M9 18l6-6-6-6"></path>
+                            </svg>
+                        </span>{{ proveedor.nombre_proveedor }}
+                    </td>
+                    <td class="col-correo">{{ proveedor.correo_proveedor }}</td>
+                    <td class="centro">
+                        <button type="button" class="btn-lista-productos"
+                                aria-label="Ver el catálogo de {{ proveedor.nombre_proveedor }}"
+                                hx-get="{% url 'proveedores:ver_catalogo' proveedor.pk %}"
+                                hx-target="#modal-contenedor" hx-swap="innerHTML"
+                                hx-push-url="false" data-sin-carga>
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                                 stroke-width="1.6" aria-hidden="true">
+                                <path d="M2 4h7a3 3 0 013 3v13a2 2 0 00-2-2H2z"></path>
+                                <path d="M22 4h-7a3 3 0 00-3 3v13a2 2 0 012-2h8z"></path>
+                            </svg>
+                            <span>Ver catálogo</span>
+                        </button>
+                    </td>
+                    <td class="centro">
+                        <button type="button" class="btn-lista-productos">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                                 stroke-width="1.6" aria-hidden="true">
+                                <circle cx="12" cy="12" r="10"></circle>
+                                <polyline points="12 6 12 12 16 14"></polyline>
+                            </svg>
+                            <span>Ver pedidos pendientes</span>
+                        </button>
+                    </td>
+                    <td>
+                        {% if proveedor.baja %}
+                            <span class="tag tag-inactivo">Inactivo</span>
+                        {% else %}
+                            <span class="tag tag-activo">Activo</span>
+                        {% endif %}
+                    </td>
+                    <td class="acciones">
+                        {% if not proveedor.baja %}
+                        <div class="botones-apilados">
+                            {% if user|tiene_permiso:"proveedores.modificar_proveedor" %}
+                            <button type="button" class="btn-icono editar"
+                                    hx-get="{% url 'proveedores:editar_proveedor' proveedor.pk %}"
+                                    hx-target="#modal-contenedor"
+                                    hx-swap="innerHTML"
+                                    data-sin-carga
+                                    aria-label="Modificar a {{ proveedor.nombre_proveedor }}">
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                                     stroke-width="1.5" aria-hidden="true">
+                                    <path d="M11 4H4a2 2 0 00-2 2v14a2 2 0 002 2h14a2 2 0 002-2v-7"></path>
+                                    <path d="M18.5 2.5a2.12 2.12 0 013 3L12 15l-4 1 1-4 9.5-9.5z"></path>
+                                </svg>
+                            </button>
+                            {% endif %}
+
+                            {% if user|tiene_permiso:"proveedores.baja_proveedor" %}
+                            <button type="button" class="btn-icono eliminar"
+                                    hx-get="{% url 'proveedores:baja_proveedor' proveedor.pk %}"
+                                    hx-target="#modal-contenedor"
+                                    hx-swap="innerHTML"
+                                    data-sin-carga
+                                    aria-label="Dar de baja a {{ proveedor.nombre_proveedor }}">
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                                     stroke-width="1.5" aria-hidden="true">
+                                    <path d="M3 6h18M8 6V4a1 1 0 011-1h6a1 1 0 011 1v2m3 0v14a2 2 0 01-2 2H7a2 2 0 01-2-2V6"></path>
+                                </svg>
+                            </button>
+                            {% endif %}
+                        </div>
+                        {% endif %}
+                    </td>
+                </tr>
+                <tr class="fila-detalle" data-detalle-proveedor="{{ proveedor.pk }}">
+                    <td colspan="6">
+                        <div class="detalle-cuerpo">
+                            <div class="detalle-campo">
+                                <span class="etiqueta">Dirección</span>
+                                <span class="valor">{{ proveedor.direccion_proveedor|default:"—" }}</span>
+                            </div>
+                            <div class="detalle-campo">
+                                <span class="etiqueta">Teléfono</span>
+                                <span class="valor mono">{{ proveedor.telefono_proveedor|default:"—" }}</span>
+                            </div>
+                        </div>
+                    </td>
+                </tr>
+                {% empty %}
+                <tr>
+                    <td colspan="6">
+                        <div class="estado-vacio">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                                 stroke-width="1.5" aria-hidden="true">
+                                <rect x="1" y="3" width="15" height="13"></rect>
+                                <path d="M16 8h4l3 3v5h-7V8z"></path>
+                                <circle cx="5.5" cy="18.5" r="2.5"></circle>
+                                <circle cx="18.5" cy="18.5" r="2.5"></circle>
+                            </svg>
+                            <p>No se encontraron proveedores.</p>
+                        </div>
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+
+    {% if pagina.paginator.num_pages > 1 %}
+    <div class="tabla-pie">
+        <div class="paginacion">
+            {% if pagina.has_previous %}
+                <a class="pagina" aria-label="Pagina anterior"
+                   href="?page={{ pagina.previous_page_number }}{% if querystring %}&amp;{{ querystring }}{% endif %}"
+                   hx-get="?page={{ pagina.previous_page_number }}{% if querystring %}&amp;{{ querystring }}{% endif %}"
+                   hx-target="#tabla-proveedores" hx-swap="outerHTML"
+                   hx-push-url="true" data-sin-carga>&lsaquo;</a>
+            {% else %}
+                <button type="button" class="pagina" disabled aria-label="Pagina anterior">&lsaquo;</button>
+            {% endif %}
+
+            {% for numero in rango_paginas %}
+                {% if numero == elipsis %}
+                    <button type="button" class="pagina" disabled>{{ numero }}</button>
+                {% else %}
+                    <a class="pagina{% if numero == pagina.number %} activa{% endif %}"
+                       {% if numero == pagina.number %}aria-current="page"{% endif %}
+                       href="?page={{ numero }}{% if querystring %}&amp;{{ querystring }}{% endif %}"
+                       hx-get="?page={{ numero }}{% if querystring %}&amp;{{ querystring }}{% endif %}"
+                       hx-target="#tabla-proveedores" hx-swap="outerHTML"
+                       hx-push-url="true" data-sin-carga>{{ numero }}</a>
+                {% endif %}
+            {% endfor %}
+
+            {% if pagina.has_next %}
+                <a class="pagina" aria-label="Pagina siguiente"
+                   href="?page={{ pagina.next_page_number }}{% if querystring %}&amp;{{ querystring }}{% endif %}"
+                   hx-get="?page={{ pagina.next_page_number }}{% if querystring %}&amp;{{ querystring }}{% endif %}"
+                   hx-target="#tabla-proveedores" hx-swap="outerHTML"
+                   hx-push-url="true" data-sin-carga>&rsaquo;</a>
+            {% else %}
+                <button type="button" class="pagina" disabled aria-label="Pagina siguiente">&rsaquo;</button>
+            {% endif %}
+        </div>
+    </div>
+    {% endif %}
+</div>

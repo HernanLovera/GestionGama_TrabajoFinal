@@ -1,0 +1,448 @@
+"""
+Pruebas de la pantalla de proveedores: la lista, la búsqueda por nombre, las
+pestañas y los botones (CU-31, RF-09) — Gestión Gama.
+
+Pruebas de integración: cada una pide la pantalla con el cliente de pruebas de
+Django, como lo haría el navegador, y verifica lo que recibe el usuario (la
+página) y la lista de proveedores que la pantalla muestra.
+
+Fuentes: CU-31, RF-09, RF-20, RF-21, la imagen de la pantalla aportada por el
+autor y las decisiones del autor D-798 a D-808.
+
+Los nombres de la URL (proveedores:proveedores, y las de las otras dos
+pestañas), del parámetro de la búsqueda (q) y de la página (page) y de los
+datos que la pantalla entrega a la plantilla (proveedores, total_resultados)
+son los de D-808. Las pestañas de las consultas de disponibilidad y del gráfico
+de precios llevan a pantallas de los pasos 7 y 12: sus casos fallan hasta
+entonces (D-799).
+
+Los permisos no se simulan: se usan usuarios con distintos roles. El empleado
+tiene el permiso de ver los proveedores; "cajero" representa un rol sin ese
+permiso. Los proveedores se crean con las operaciones del modelo.
+"""
+
+import html
+import re
+
+import pytest
+from django.test import Client
+from django.urls import reverse
+
+from apps.comun.operaciones import operacion_realizada
+from apps.proveedores.models import Proveedor
+from apps.roles.models import Rol
+from apps.usuarios.tests.ayudantes import crear_usuario, rol_sin_permiso
+
+URL = "proveedores:proveedores"
+URL_CONSULTAS = "proveedores:consultas"
+URL_GRAFICO = "proveedores:grafico"
+
+
+# ---------------------------------------------------------------------------- ayudas
+
+
+def pedir(cliente, **parametros):
+    """La pantalla completa, como al entrar desde el menú."""
+    return cliente.get(reverse(URL), parametros)
+
+
+def buscar(cliente, **parametros):
+    """Solo la tabla, como al buscar desde la pantalla (pedido de HTMX)."""
+    return cliente.get(reverse(URL), parametros, HTTP_HX_REQUEST="true")
+
+
+def pagina(respuesta):
+    """El HTML que recibe el usuario, en minúsculas."""
+    assert respuesta.status_code == 200
+    return respuesta.content.decode().lower()
+
+
+def texto(respuesta):
+    """El texto visible (sin etiquetas), en minúsculas y con los espacios unificados."""
+    sin_etiquetas = re.sub(r"<[^>]+>", " ", pagina(respuesta))
+    return re.sub(r"\s+", " ", html.unescape(sin_etiquetas))
+
+
+def sin_menu(contenido):
+    """La página sin el menú lateral: lo propio de la pantalla."""
+    return re.sub(r"<aside\b.*?</aside>", "", contenido, flags=re.S)
+
+
+def menu(contenido):
+    """El menú lateral de la página."""
+    encontrado = re.search(r"<aside\b.*?</aside>", contenido, re.S)
+    return encontrado.group(0) if encontrado else ""
+
+
+def nombres(respuesta):
+    """Los nombres de los proveedores que muestra la pantalla (la página actual), en orden."""
+    return [proveedor.nombre_proveedor for proveedor in respuesta.context["proveedores"]]
+
+
+def pestana(contenido, url, rotulo):
+    """La pestaña (el enlace) con esa dirección y ese rótulo, o None."""
+    encontrada = re.search(
+        rf'<a\b[^>]*href="{re.escape(url)}"[^>]*>\s*{re.escape(rotulo)}\s*</a>', contenido
+    )
+    return encontrada.group(0) if encontrada else None
+
+
+def fila(contenido, correo):
+    """La fila de la tabla del proveedor con ese correo (el correo solo está en su fila)."""
+    return next(f for f in re.findall(r"<tr\b.*?</tr>", contenido, re.S) if correo in f)
+
+
+def visible(fragmento):
+    """El texto visible de un pedazo de la página, con los espacios unificados."""
+    return re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", " ", fragmento))).strip()
+
+
+def registrar(nombre, correo, direccion="", telefono=""):
+    return Proveedor.crear(nombre, correo, direccion, telefono)
+
+
+# ---------------------------------------------------------------------------- fixtures
+
+
+@pytest.fixture
+def usuario(db):
+    """Empleado activo. Sin contraseña: la sesión se inicia directamente."""
+    return crear_usuario(roles=Rol.objects.filter(pk=2), correo_usuario="empleado@gama.com")
+
+
+@pytest.fixture
+def cliente(client, usuario):
+    """Cliente de pruebas con una sesión iniciada por un empleado."""
+    client.force_login(usuario)
+    return client
+
+
+@pytest.fixture
+def cliente_sin_permiso(db):
+    """Cliente de pruebas con una sesión iniciada por un rol sin el permiso de ver proveedores."""
+    otro = Client()
+    otro.force_login(
+        crear_usuario(
+            roles=[rol_sin_permiso("proveedores.ver_proveedores")],
+            correo_usuario="cajero@gama.com",
+        )
+    )
+    return otro
+
+
+@pytest.fixture
+def anuncios():
+    """Oyente de prueba en el anuncio de operaciones."""
+    recibidos = []
+
+    def oyente(sender, signal, **datos):
+        recibidos.append(datos)
+
+    operacion_realizada.connect(oyente)
+    yield recibidos
+    operacion_realizada.disconnect(oyente)
+
+
+@pytest.fixture
+def proveedores(db):
+    """
+    Proveedores de prueba:
+      Bulonera Norte              bulonera@norte.com   (sin dirección ni teléfono)   activo
+      Distribuidora Pérez S.R.L.  ventas@perez.com.ar  Av. San Martín 1234, 3874123456 activo
+      Ferretera Gómez             pedidos@gomez.com    Rivadavia 88, 3758498877   dado de baja
+      Pinturas del Litoral        info@litoral.com     Belgrano 50, 543758421100123  activo
+    """
+    gomez = registrar("Ferretera Gómez", "pedidos@gomez.com", "Rivadavia 88", "3758498877")
+    registrar("Pinturas del Litoral", "info@litoral.com", "Belgrano 50", "543758421100123")
+    registrar("Bulonera Norte", "bulonera@norte.com")
+    registrar(
+        "Distribuidora Pérez S.R.L.",
+        "ventas@perez.com.ar",
+        "Av. San Martín 1234",
+        "3874123456",
+    )
+    gomez.dar_baja()
+
+
+TODOS = [
+    "Bulonera Norte",
+    "Distribuidora Pérez S.R.L.",
+    "Ferretera Gómez",
+    "Pinturas del Litoral",
+]
+
+
+# ############################################################################
+# 1. ACCESO Y BOTÓN DEL MENÚ — CU-31 (precondición), RF-20, RF-21, D-806, D-807
+# ############################################################################
+
+
+class TestAccesoProveedores:
+    def test_sin_sesion_se_pide_iniciar_sesion(self, client, db):
+        """[CP-1439]"""
+        respuesta = client.get(reverse(URL))
+
+        assert respuesta.status_code == 302
+        assert respuesta.url.startswith(reverse("usuarios:login"))
+
+    def test_sin_el_permiso_de_ver_los_proveedores(self, cliente_sin_permiso, proveedores):
+        """[CP-1440]"""
+        contenido = pagina(pedir(cliente_sin_permiso))
+
+        assert "no tiene acceso" in contenido
+        assert "bulonera" not in contenido and "pérez" not in contenido
+
+    @pytest.mark.parametrize("con_permiso", [True, False])
+    def test_boton_del_menu_segun_el_permiso(self, cliente, cliente_sin_permiso, con_permiso):
+        """[CP-1441] pasos 1 y 2"""
+        contenido = menu(pagina(pedir(cliente if con_permiso else cliente_sin_permiso)))
+
+        assert ('data-etiqueta="proveedores"' in contenido) is con_permiso
+        if con_permiso:
+            boton = re.search(r'<a [^>]*data-etiqueta="proveedores"[^>]*>', contenido).group(0)
+            assert f'href="{reverse(URL)}"' in boton
+            assert re.search(r'class="[^"]*\bactivo\b', boton)
+
+    def test_el_boton_esta_en_la_seccion_operacion(self, client, db):
+        """[CP-1441] paso 3"""
+        client.force_login(crear_usuario(roles=Rol.objects.filter(pk=1)))  # el gerente
+
+        contenido = menu(pagina(pedir(client)))
+
+        operacion = contenido.index(">operacion<")
+        administracion = contenido.index(">administracion<")
+        boton = contenido.index('data-etiqueta="proveedores"')
+        assert operacion < boton < administracion
+
+
+# ############################################################################
+# 2. PESTAÑAS, BARRA Y BOTONES — imagen del autor, D-798, D-799, D-803
+# ############################################################################
+
+
+class TestLaPantalla:
+    def test_pestana_proveedores_activa(self, cliente, proveedores):
+        """[CP-1442]"""
+        contenido = sin_menu(pagina(pedir(cliente)))
+
+        actual = pestana(contenido, reverse(URL), "proveedores")
+        assert actual is not None
+        assert re.search(r'class="[^"]*\bactiva\b', actual)
+        assert 'aria-selected="true"' in actual
+
+    def test_pestana_consultas_de_disponibilidad(self, cliente, proveedores):
+        """[CP-1443]"""
+        contenido = sin_menu(pagina(pedir(cliente)))
+
+        otra = pestana(contenido, reverse(URL_CONSULTAS), "consultas de disponibilidad")
+        assert otra is not None
+        assert 'aria-selected="false"' in otra
+
+    def test_pestana_grafico_de_precios(self, cliente, proveedores):
+        """[CP-1444]"""
+        contenido = sin_menu(pagina(pedir(cliente)))
+
+        otra = pestana(contenido, reverse(URL_GRAFICO), "gráfico precios")
+        assert otra is not None
+        assert 'aria-selected="false"' in otra
+
+    def test_barra_y_columnas(self, cliente, proveedores):
+        """[CP-1445]"""
+        respuesta = pedir(cliente)
+        contenido = pagina(respuesta)
+        visible = texto(respuesta)
+
+        assert 'placeholder="buscar proveedor"' in contenido
+        # "Consulta de disponibilidad" depende del permiso de realizar consultas (CP-1589, D-888).
+        encabezado = re.search(r"<thead>.*?</thead>", contenido, re.S).group(0)
+        columnas = re.findall(r"<th[^>]*>\s*(.*?)\s*</th>", encabezado, re.S)
+        assert [re.sub(r"<[^>]+>|\s+", " ", c).strip() for c in columnas] == [
+            "nombre",
+            "correo",
+            "catálogo",
+            "pedido pendiente",
+            "estado",
+            "acciones",
+        ]
+        assert "4 proveedores" in visible
+
+    def test_botones_de_cada_proveedor(self, cliente, proveedores):
+        """[CP-1446]"""
+        contenido = pagina(pedir(cliente))
+
+        activos = {
+            "bulonera@norte.com": "bulonera norte",
+            "ventas@perez.com.ar": "distribuidora pérez s.r.l.",
+            "info@litoral.com": "pinturas del litoral",
+        }
+        for correo, nombre in activos.items():
+            suya = fila(contenido, correo)
+            assert re.search(r"<button[^>]*>.*?ver catálogo.*?</button>", suya, re.S), nombre
+            assert re.search(r"<button[^>]*>.*?ver pedidos pendientes.*?</button>", suya, re.S)
+
+
+# ############################################################################
+# 3. LISTA DE PROVEEDORES — CU-31, RF-09, D-800, D-801, D-802
+# ############################################################################
+
+
+class TestListaProveedores:
+    def test_todos_ordenados_por_nombre(self, cliente, proveedores):
+        """[CP-1447]"""
+        assert nombres(pedir(cliente)) == TODOS
+
+    def test_datos_de_cada_proveedor(self, cliente, proveedores):
+        """[CP-1448]"""
+        contenido = pagina(pedir(cliente))
+
+        perez = visible(fila(contenido, "ventas@perez.com.ar"))
+        gomez = visible(fila(contenido, "pedidos@gomez.com"))
+        assert perez.startswith("distribuidora pérez s.r.l. ventas@perez.com.ar")
+        assert re.search(r"\bactivo\b", perez) and "inactivo" not in perez
+        assert gomez.startswith("ferretera gómez pedidos@gomez.com")
+        assert re.search(r"\binactivo\b", gomez)
+        # el detalle que se despliega, con los datos tal como se guardaron
+        todo = visible(contenido)
+        assert "dirección av. san martín 1234 teléfono 3874123456" in todo
+        assert "dirección rivadavia 88 teléfono 3758498877" in todo
+        assert "dirección belgrano 50 teléfono 543758421100123" in todo
+
+    def test_detalle_sin_direccion_ni_telefono(self, cliente, db):
+        """[CP-1448] paso 2"""
+        registrar("Bulonera Norte", "bulonera@norte.com")
+
+        assert "dirección — teléfono —" in texto(pedir(cliente))
+
+    def test_paginacion_y_total(self, cliente, db):
+        """[CP-1449]"""
+        letras = "ABCDEFGHIJKLMNOP"
+        for letra in letras:
+            registrar(f"Proveedor {letra}", f"{letra.lower()}@proveedor.com")
+
+        primera, segunda = pedir(cliente), pedir(cliente, page=2)
+
+        assert len(nombres(primera)) == 15
+        assert len(nombres(segunda)) == 1
+        assert set(nombres(primera)) | set(nombres(segunda)) == {
+            f"Proveedor {letra}" for letra in letras
+        }
+        assert primera.context["total_resultados"] == 16
+        assert "16 proveedores" in texto(primera)
+
+    @pytest.mark.parametrize("pedido", [buscar, pedir], ids=["al_buscar", "pantalla_completa"])
+    def test_total_en_singular(self, cliente, proveedores, pedido):
+        """[CP-1450]"""
+        contenido = texto(pedido(cliente, q="bulonera"))
+
+        assert "1 proveedor" in contenido
+        assert "1 proveedores" not in contenido
+
+    def test_sin_resultados(self, cliente, proveedores):
+        """[CP-1451]"""
+        respuesta = buscar(cliente, q="xyz")
+
+        assert nombres(respuesta) == []
+        assert respuesta.context["total_resultados"] == 0
+        assert "no se encontraron proveedores." in texto(respuesta)
+
+
+# ############################################################################
+# 4. BÚSQUEDA POR NOMBRE — CU-31, RF-09, D-804, D-805
+# ############################################################################
+
+
+class TestBusquedaProveedores:
+    @pytest.mark.parametrize(
+        "busqueda, esperados",
+        [
+            ("pérez", ["Distribuidora Pérez S.R.L."]),
+            ("PÉREZ", ["Distribuidora Pérez S.R.L."]),  # sin distinguir mayúsculas
+            ("era", ["Bulonera Norte", "Ferretera Gómez"]),  # contiene el texto, y los inactivos
+            ("perez", []),  # las tildes se distinguen
+            ("  pinturas  ", ["Pinturas del Litoral"]),  # sin los espacios de los extremos
+            ("", TODOS),  # sin texto no restringe
+        ],
+    )
+    def test_buscar_por_nombre(self, cliente, proveedores, busqueda, esperados):
+        """[CP-1452]"""
+        assert nombres(buscar(cliente, q=busqueda)) == esperados
+
+    def test_busqueda_sin_boton(self, cliente, proveedores):
+        """[CP-1453]"""
+        contenido = pagina(pedir(cliente))
+        respuesta = buscar(cliente, q="bulonera")
+
+        assert 'name="q"' in contenido  # la barra de búsqueda
+        assert not re.search(r"<button[^>]*>\s*buscar\s*</button>", contenido)
+        assert 'data-etiqueta="proveedores"' not in pagina(respuesta)  # solo la tabla
+        # el contador del encabezado, marcado para reemplazar al de la pantalla
+        contador = re.search(
+            r'<span [^>]*id="contador-proveedores"[^>]*>(.*?)</span>', pagina(respuesta), re.S
+        )
+        assert contador, "la respuesta no trae el contador del encabezado"
+        assert 'hx-swap-oob="true"' in contador.group(0)
+        assert contador.group(1).split() == ["1", "proveedor"]
+        assert nombres(respuesta) == ["Bulonera Norte"]
+
+    def test_las_consultas_no_se_anuncian(self, cliente, proveedores, anuncios):
+        """[CP-1454]"""
+        pedir(cliente)
+        buscar(cliente, q="pérez")
+
+        assert anuncios == []
+
+
+# ############################################################################
+# 5. DATOS ENVIADOS CONTROLADOS CON FORMULARIOS — D-805
+# ############################################################################
+
+
+class TestBusquedaAlterada:
+    def test_una_busqueda_que_no_se_puede_validar(self, cliente, proveedores):
+        """[CP-1455] paso 1"""
+        respuesta = buscar(cliente, q="bulo\x00nera")
+
+        assert respuesta.status_code == 200
+        assert nombres(respuesta) == TODOS
+
+    def test_los_enlaces_de_las_paginas_llevan_lo_validado(self, cliente, db):
+        """[CP-1455] paso 2"""
+        for numero in range(16):
+            registrar(f"Gómez {numero:02d}", f"gomez{numero}@proveedor.com")
+
+        respuesta = buscar(cliente, q="  gómez  ")
+
+        assert len(nombres(respuesta)) == 15
+        enlaces = [
+            html.unescape(enlace)
+            for enlace in re.findall(r'href="([^"]*page=2[^"]*)"', pagina(respuesta))
+        ]
+        assert enlaces
+        for enlace in enlaces:
+            assert "q=g%c3%b3mez" in enlace
+            assert "+" not in enlace and "%20" not in enlace
+
+
+# ############################################################################
+# 6. LA DIRECCIÓN DE LA PANTALLA — D-858
+# ############################################################################
+
+
+class TestLaDireccionDeLaPantalla:
+    def test_los_botones_de_la_busqueda_no_cambian_la_direccion(self, db):
+        """[CP-1535]"""
+        gerente = Client()
+        gerente.force_login(crear_usuario(roles=Rol.objects.filter(pk=1)))
+        contenido = pagina(gerente.get(reverse(URL)))
+
+        formulario = re.search(r'<form\b[^>]*id="form-busqueda".*?</form>', contenido, re.S)
+        assert formulario, "la pantalla no tiene el formulario de la búsqueda"
+        # El formulario lleva la búsqueda a la dirección (hx-push-url="true"), y lo
+        # que está adentro lo hereda: cada elemento que hace un pedido tiene que
+        # decir que no cambia la dirección, o la recarga después de una operación
+        # abriría su ventana como página suelta.
+        adentro = formulario.group(0).split(">", 1)[1]
+        pedidos = re.findall(r"<[a-z]+\b[^>]*\bhx-(?:get|post)=[^>]*>", adentro)
+        assert any("proveedores/agregar/" in elemento for elemento in pedidos)
+        for elemento in pedidos:
+            assert 'hx-push-url="false"' in elemento, elemento

@@ -1,0 +1,122 @@
+{% comment %}
+  CONSULTA DE DISPONIBILIDAD: LOS PRODUCTOS - Gestion Gama
+  ----------------------------------------------------------------------------
+  El buscador sugiere los productos empaquetados activos por nombre o codigo;
+  al elegir una sugerencia, el sistema la agrega a la lista (con la cantidad
+  en 1) o informa por que no. En la lista se escriben las cantidades; quitar
+  un producto es solo de la pantalla. Debajo, el mensaje para los
+  proveedores, con su contador.
+
+  Los proveedores elegidos viajan ocultos. "Aceptar" controla todo y pide la
+  confirmacion; si hay errores, vuelve esta ventana con cada uno en su lugar.
+  "Cancelar" cierra sin registrar nada.
+{% endcomment %}
+
+<div class="modal-fondo">
+    <div class="modal-caja modal-caja-consulta" role="dialog" aria-modal="true"
+         aria-labelledby="titulo-productos-consulta">
+        <div class="modal-contenido">
+
+            <div class="modal-encabezado">
+                <h2 class="modal-titulo" id="titulo-productos-consulta">Consulta de disponibilidad</h2>
+                <button type="button" class="modal-cerrar" onclick="cerrarModal()"
+                        aria-label="Cerrar">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                         stroke-width="2" aria-hidden="true">
+                        <line x1="18" y1="6" x2="6" y2="18"></line>
+                        <line x1="6" y1="6" x2="18" y2="18"></line>
+                    </svg>
+                </button>
+            </div>
+            <p class="consulta-subtitulo">Seleccione los productos de la consulta y sus cantidades</p>
+
+            <form id="form-productos-consulta"
+                  hx-post="{% url 'proveedores:confirmar_consulta' %}"
+                  hx-target="#modal-contenedor"
+                  hx-swap="innerHTML"
+                  data-sin-carga>
+                {% csrf_token %}
+                {% for proveedor in proveedores %}
+                <input type="hidden" name="proveedores" value="{{ proveedor.pk }}">
+                {% endfor %}
+
+                {% comment %}
+                  Las sugerencias van dentro del envoltorio del buscador para
+                  alinearse con el campo; se superponen a la lista.
+                {% endcomment %}
+                <div class="buscador-envoltorio buscador-consulta">
+                    <span class="buscador-icono" aria-hidden="true">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                            <circle cx="11" cy="11" r="8"></circle>
+                            <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+                        </svg>
+                    </span>
+                    <input type="text" id="buscar-producto-consulta" name="busqueda"
+                           placeholder="Buscar producto por nombre o código..."
+                           autocomplete="off" aria-label="Buscar producto"
+                           hx-get="{% url 'proveedores:buscar_producto_consulta' %}"
+                           hx-trigger="keyup changed delay:300ms"
+                           hx-target="#sugerencias-consulta"
+                           hx-swap="innerHTML"
+                           data-sin-carga>
+                    <div id="sugerencias-consulta" class="sugerencias-producto"></div>
+                </div>
+
+                {% include "proveedores/partials/_lista_productos_consulta.html" %}
+
+                <div class="modal-campo modal-campo-ancho campo-mensaje-consulta">
+                    <label for="id_mensaje">Mensaje para los proveedores:</label>
+                    <textarea name="mensaje" id="id_mensaje" maxlength="200" rows="3"
+                              oninput="contarMensajeConsulta(this)">{{ mensaje }}</textarea>
+                    <span class="contador-mensaje" id="contador-mensaje">{{ mensaje|length }}/200</span>
+                    {% if error_mensaje %}<p class="fila-error">{{ error_mensaje }}</p>{% endif %}
+                </div>
+
+                <div class="modal-acciones">
+                    <button type="submit" class="btn btn-primario">Aceptar</button>
+                    <button type="button" class="btn btn-secundario" onclick="cerrarModal()">Cancelar</button>
+                </div>
+            </form>
+
+        </div>
+    </div>
+</div>
+
+<script>
+    /**
+     * Quita un producto de la lista (por ejemplo, si se agrego por error).
+     * Solo borra su fila: con ella se van su producto y su cantidad, asi que
+     * ya no se envian.
+     *
+     * @param {HTMLElement} boton  El boton de quitar de la fila.
+     */
+    function quitarProductoConsulta(boton) {
+        const cuerpo = boton.closest("tbody");
+        boton.closest("tr").remove();
+        if (!cuerpo.querySelector("tr")) {
+            const fila = document.createElement("tr");
+            fila.className = "fila-vacia";
+            const celda = document.createElement("td");
+            celda.colSpan = 4;
+            celda.textContent = "Todavía no se agregó ningún producto.";
+            fila.appendChild(celda);
+            cuerpo.appendChild(fila);
+        }
+    }
+
+    /** Actualiza el contador del mensaje (hasta 200 caracteres). */
+    function contarMensajeConsulta(campo) {
+        const contador = document.getElementById("contador-mensaje");
+        if (contador) contador.textContent = campo.value.length + "/200";
+    }
+
+    /*
+     * Cierra las sugerencias al hacer clic fuera del buscador, para que no
+     * tapen la lista de productos.
+     */
+    document.addEventListener("click", function (evento) {
+        if (evento.target.closest(".buscador-consulta")) return;
+        const sugerencias = document.getElementById("sugerencias-consulta");
+        if (sugerencias) sugerencias.innerHTML = "";
+    });
+</script>

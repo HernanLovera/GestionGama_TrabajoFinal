@@ -1264,6 +1264,37 @@ class ProductoEmpaquetado(Producto):
             self.refresh_from_db()
             raise
 
+    def aplicar_precio_compra(self, precio_compra, nombre=None):
+        """
+        Aplica un precio de compra elegido en el gráfico de precios de los
+        proveedores: cambia el precio de compra y, al guardar, se recalculan el
+        precio de venta del paquete y el de su fraccionado. Con un nombre,
+        cambia también el nombre del paquete y el de su fraccionado
+        ("<nombre> - a granel"). Devuelve el producto.
+
+        Como la modificación, se hace con el producto bloqueado y releído: un
+        producto dado de baja mientras tanto no se modifica. Si algo falla, no
+        queda nada modificado y el objeto vuelve a coincidir con la base.
+        """
+        try:
+            with transaction.atomic():
+                list(Producto.objects.select_for_update().filter(pk=self.pk))
+                self.refresh_from_db()
+                if self.baja:
+                    raise ValidationError("No se puede modificar: el producto está dado de baja.")
+                self.precio_compra = precio_compra
+                if nombre is not None:
+                    self.nombre = nombre
+                self.save()
+                if nombre is not None and self.es_fraccionable:
+                    fraccionado = ProductoFraccionado.objects.get(producto_origen=self)
+                    fraccionado.nombre = f"{nombre}{ProductoFraccionado.SUFIJO_NOMBRE}"
+                    fraccionado.save()
+        except Exception:  # validación o falla al guardar
+            self.refresh_from_db()
+            raise
+        return self
+
     def modificar_umbral(self, umbral_minimo):
         """
         Modificación del umbral mínimo. save() valida el valor (entero mayor o

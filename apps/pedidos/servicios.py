@@ -7,7 +7,8 @@ docs/pruebas/Dependencias_externas_inventario.md.
 
 Provisorio: mientras el módulo no exista, no puede haber pedidos registrados,
 así que producto_en_pedido_pendiente responde que el producto no participa de
-ninguno. Así la baja de un producto funciona en el sistema real.
+ninguno y pedidos_pendientes_del_proveedor, que el proveedor no tiene ninguno.
+Así la baja de un producto y la de un proveedor funcionan en el sistema real.
 """
 
 
@@ -28,3 +29,20 @@ def producto_en_pedido_pendiente(producto):
     porque todavía no hay pedidos registrados.
     """
     return False
+
+
+def pedidos_pendientes_del_proveedor(proveedor):
+    """
+    Los códigos de los pedidos de mercancía pendientes de un proveedor.
+
+    Lo usa proveedores antes de dar de baja un proveedor: no se da de baja un
+    proveedor con pedidos pendientes, que se informan. Lo usará también la
+    consulta de los pendientes del proveedor.
+
+    Recibe: el proveedor.
+    Devuelve: la lista de los códigos de sus pedidos pendientes.
+
+    Provisorio hasta implementar el módulo de pedidos: devuelve siempre la
+    lista vacía, porque todavía no hay pedidos registrados.
+    """
+    return []
