@@ -187,7 +187,7 @@ class TestAdminRoles:
         assert [filtro.field_path for filtro in respuesta.context["cl"].filter_specs] == ["baja"]
 
     def test_el_admin_no_da_de_baja_el_rol_de_empleado(self, navegador_admin, cajero, revocar):
-        """[CP-1125]"""
+        """[CP-1064] paso 2"""
         empleado = Rol.objects.get(pk=2)
         respuesta = navegador_admin.post(
             pagina(Rol, "changelist"),

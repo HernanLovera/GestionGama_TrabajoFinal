@@ -11,6 +11,7 @@ from apps.usuarios.servicios import tiene_permiso
 
 from ..forms import FiltroReservasForm, FiltroVentasForm
 from ..models import Reserva, Venta
+from ..servicios import cancelar_reservas_vencidas
 
 VENTAS_RESERVAS_POR_PAGINA = 15
 PLANTILLA_COMPLETA = "ventas/ventas.html"
@@ -130,9 +131,12 @@ def mostrar_reservas(request):
     (un valor escrito a mano que no es una opción), no se muestra ninguna
     reserva, en lugar de dar error.
 
+    Antes cancela las reservas vencidas: aparecen anuladas.
+
     Si la petición viene de HTMX, devuelve solo la lista y el contador.
     La vista que la llama ya controló la sesión y el permiso de ver las ventas.
     """
+    cancelar_reservas_vencidas()
     form = FiltroReservasForm(request.GET)
 
     consulta = Reserva.objects.select_related("cliente").annotate(cantidad_items=Count("items"))

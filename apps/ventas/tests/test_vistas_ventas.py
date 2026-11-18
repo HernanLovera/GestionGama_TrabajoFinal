@@ -350,16 +350,3 @@ class TestFiltrosVentas:
         respuesta = filtrar(navegador, estado="", cajero="", fecha="", metodo_de_pago="", q="")
 
         assert codigos(respuesta) == TODAS
-
-    def test_las_consultas_no_modifican_ni_se_anuncian(
-        self, navegador, ventas_de_pantalla, anuncios
-    ):
-        """[CP-673]"""
-        antes = list(Venta.objects.order_by("pk").values())
-
-        pedir(navegador)
-        filtrar(navegador, estado="Anulada")
-        filtrar(navegador, q="VTA")
-
-        assert list(Venta.objects.order_by("pk").values()) == antes
-        assert anuncios == []

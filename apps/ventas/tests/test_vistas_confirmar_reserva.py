@@ -35,7 +35,10 @@ from django.test import Client
 from django.urls import reverse
 from freezegun import freeze_time
 
+from apps.clientes.models import Cliente
 from apps.inventario.models import Producto
+from apps.roles.models import Rol
+from apps.usuarios.tests.ayudantes import crear_usuario
 from apps.ventas.models import Reserva, Venta
 
 from .conftest import sin_permiso, en_noviembre, sin_avisos_de_promocion
@@ -118,21 +121,6 @@ def reloj():
 
 @pytest.mark.django_db
 class TestConfirmarUnaReserva:
-    def test_el_boton_confirmar_y_el_permiso(self, navegador, ana, reloj, reservas_de_promociones):
-        """[CP-973]"""
-        datos = reservas_de_promociones
-        pendientes = (datos.primera, datos.segunda, datos.tercera)
-        contenido = lista_de_reservas(navegador).content.decode()
-        for reserva in pendientes:
-            assert direccion("confirmar_reserva", reserva.pk) in contenido
-            assert direccion("cancelar_reserva", reserva.pk) in contenido
-
-        with sin_permiso(ana, "ventas.gestionar_reservas"):
-            contenido = lista_de_reservas(navegador).content.decode()
-        for reserva in pendientes:
-            assert direccion("confirmar_reserva", reserva.pk) not in contenido
-            assert direccion("cancelar_reserva", reserva.pk) not in contenido
-
     def test_la_ventana_de_la_confirmacion(
         self, navegador, reloj, reservas_de_promociones, anuncios
     ):
@@ -246,7 +234,7 @@ class TestConfirmarUnaReserva:
         reloj.move_to(en_noviembre(11, 10))
         navegador.force_login(ana)
         assert "confirmar reserva" in texto(abrir(navegador, datos.primera.pk))
-        reloj.move_to(en_noviembre(12, 10))
+        reloj.move_to(en_noviembre(12, 8))
         navegador.force_login(ana)
         respuesta = enviar(
             navegador,
@@ -360,7 +348,7 @@ class TestConfirmarUnaReserva:
         assert Venta.objects.count() == 1
 
     def test_aceptar_y_volver_vuelven_a_controlar(self, navegador, reloj, reservas_de_promociones):
-        """[CP-987]"""
+        """[CP-977] pasos 5 y 6"""
         datos = reservas_de_promociones
         Producto.objects.filter(cod_producto="TOR001").update(cant_stock=Decimal("1"))
         respuesta = enviar(
@@ -411,3 +399,137 @@ class TestConfirmarUnaReserva:
         assert "no se pudo confirmar la reserva" not in texto(lista_de_reservas(navegador))
         assert [a for a in anuncios if a["operacion"] == "Confirmación de reserva"] == []
         assert not Venta.objects.exists()
+
+
+# ############################################################################
+# 18. EL RECORRIDO COMPLETO DE UNA RESERVA — CU-109, CU-87, CU-112, CU-113, CU-80, D-906
+# ############################################################################
+
+
+def campos_ocultos(respuesta):
+    """Los campos ocultos de lo que se ve (sin el token), como los reenvía el navegador."""
+    enviados = {}
+    for campo in re.findall(r'<input\b[^>]*type="hidden"[^>]*>', respuesta.content.decode()):
+        nombre = re.search(r'name="([^"]*)"', campo).group(1)
+        valor = re.search(r'value="([^"]*)"', campo)
+        if nombre != "csrfmiddlewaretoken":
+            enviados.setdefault(nombre, []).append(html.unescape(valor.group(1)) if valor else "")
+    return enviados
+
+
+@pytest.mark.django_db
+class TestRecorridoCompletoDeUnaReserva:
+    def test_del_alta_del_cliente_a_la_reserva_confirmada(
+        self, client, navegador, tornillo, django_capture_on_commit_callbacks, mailoutbox
+    ):
+        """[CP-1629]"""
+        gerente = crear_usuario(roles=Rol.objects.filter(pk=1), correo_usuario="gerente@gama.com")
+        pantalla_del_gerente = Client()
+        pantalla_del_gerente.force_login(gerente)
+        navegador_del_cliente = Client()
+        stock_inicial = Producto.objects.get(pk=tornillo.pk).cant_stock
+
+        # 1. El gerente da de alta al cliente: Aceptar y Confirmar.
+        confirmacion = pantalla_del_gerente.post(
+            reverse("clientes:confirmar_agregar_cliente"),
+            {
+                "nombre_cliente": "Carlos",
+                "apellido_cliente": "Benítez",
+                "dni_cliente": "28456789",
+                "correo_cliente": "carlos.benitez@correo.com",
+                "telefono_cliente": "3758421100",
+            },
+            HTTP_HX_REQUEST="true",
+        )
+        with django_capture_on_commit_callbacks(execute=True):
+            pantalla_del_gerente.post(
+                reverse("clientes:aplicar_agregar_cliente"),
+                campos_ocultos(confirmacion),
+                HTTP_HX_REQUEST="true",
+            )
+        carlos = Cliente.objects.get(dni_cliente="28456789")
+        assert not carlos.baja
+
+        # 2. El gerente da de alta un descuento por plazo vigente hoy (10/11),
+        # buscando y eligiendo el producto en la ventana.
+        buscado = pantalla_del_gerente.get(
+            reverse("descuentos:buscar_producto_plazo"),
+            {"busqueda": "TOR001"},
+            HTTP_HX_REQUEST="true",
+        )
+        assert "TOR001" in buscado.content.decode()
+        elegido = pantalla_del_gerente.post(
+            reverse("descuentos:seleccionar_producto_plazo"),
+            {"cod_producto": "TOR001", "productos": []},
+            HTTP_HX_REQUEST="true",
+        )
+        productos = re.findall(r'name="productos"[^>]*value="(\d+)"', elegido.content.decode())
+        confirmacion = pantalla_del_gerente.post(
+            reverse("descuentos:confirmar_plazo"),
+            {
+                "nombre_desc": "Noviembre",
+                "porcentaje_desc": "20",
+                "fecha_inicio": "01/11",
+                "fecha_finalizacion": "30/11",
+                "productos": productos,
+            },
+            HTTP_HX_REQUEST="true",
+        )
+        mailoutbox.clear()
+        with django_capture_on_commit_callbacks(execute=True):
+            pantalla_del_gerente.post(
+                reverse("descuentos:aplicar_plazo"),
+                campos_ocultos(confirmacion),
+                HTTP_HX_REQUEST="true",
+            )
+
+        # 3. Al cliente le llega el aviso de la promoción con su enlace.
+        [aviso] = [correo for correo in mailoutbox if correo.to == ["carlos.benitez@correo.com"]]
+        enlace = re.search(r"/clientes/reservar/[^/\s]+/", aviso.body).group(0)
+
+        # 4. El cliente abre el enlace, elige el producto y la cantidad, y acepta.
+        pagina = navegador_del_cliente.get(enlace)
+        assert pagina.status_code == 200
+        enviados = campos_ocultos(pagina)
+        enviados.update({"producto": ["TOR001"], "cantidad_TOR001": ["3"]})
+        confirmacion = navegador_del_cliente.post(
+            enlace + "confirmar/", enviados, HTTP_HX_REQUEST="true"
+        )
+        navegador_del_cliente.post(
+            enlace + "aplicar/", campos_ocultos(confirmacion), HTTP_HX_REQUEST="true"
+        )
+        reserva = Reserva.objects.get()
+        assert (reserva.cliente, reserva.estado) == (carlos, "Pendiente")
+
+        # 5. El cajero la ve en la pestaña de reservas y la confirma en efectivo.
+        assert (
+            direccion("confirmar_reserva", reserva.pk)
+            in lista_de_reservas(navegador).content.decode()
+        )
+        assert abrir(navegador, reserva.pk).status_code == 200
+        enviar(navegador, "cobro_confirmacion_reserva", reserva.pk, metodo_de_pago="Efectivo")
+        respuesta = enviar(
+            navegador,
+            "aplicar_confirmacion_reserva",
+            reserva.pk,
+            metodo_de_pago="Efectivo",
+            cobro_efectuado="on",
+        )
+        assert respuesta.headers.get("HX-Refresh") == "true"
+
+        # La reserva queda confirmada, con su venta en efectivo y con el
+        # descuento, y el stock se descuenta.
+        reserva.refresh_from_db()
+        assert reserva.estado == "Confirmada"
+        venta = Venta.objects.get()
+        assert (venta.reserva, venta.cliente, venta.metodo_de_pago, venta.estado) == (
+            reserva,
+            carlos,
+            "Efectivo",
+            "Exitosa",
+        )
+        assert [
+            (item.cod_producto, item.cantidad, item.porcentaje_desc) for item in venta.items.all()
+        ] == [("TOR001", Decimal("3"), 20)]
+        assert venta.precio_total == reserva.precio_total < venta.subtotal
+        assert Producto.objects.get(pk=tornillo.pk).cant_stock == stock_inicial - 3

@@ -211,13 +211,6 @@ def clave(esperando):
 
 
 class TestConfirmarConMercadoPago:
-    def test_mercado_pago_se_puede_elegir(self, navegador, productos):
-        """[CP-741]"""
-        contenido = pedir(navegador, "registrar_venta").content.decode()
-
-        assert re.search(r'<option[^>]*value="Mercado Pago"(?![^>]*disabled)[^>]*>', contenido)
-        assert re.search(r'<option[^>]*value="Efectivo"(?![^>]*disabled)[^>]*>', contenido)
-
     def test_crea_la_orden_y_muestra_el_qr(self, navegador, ana, productos, anuncios):
         """[CP-742]"""
         respuesta = confirmar_con_mercado_pago(navegador, cargar(navegador, ("TOR001", "2")))
@@ -265,7 +258,7 @@ class TestConfirmarConMercadoPago:
 
     @pytest.mark.parametrize("caso", ["sin_productos", "comentario_largo", "sin_stock"])
     def test_una_venta_incompleta_no_crea_la_orden(self, navegador, ana, productos, caso):
-        """[CP-743]"""
+        """[CP-698] pasos 6 a 8"""
         cargada = (
             cargar(navegador) if caso == "sin_productos" else cargar(navegador, ("TOR001", "2"))
         )

@@ -39,12 +39,12 @@
             {# Datos del paquete de origen #}
             <p class="fraccionar-resumen">
                 El producto <strong class="nombre">"{{ paquete.nombre }}"</strong> posee
-                {% if paquete.cant_stock == 1 %}
+                {% if form.disponibles == 1 %}
                 <strong>1 paquete</strong> disponible
                 {% else %}
-                <strong>{{ paquete.cant_stock_texto }} paquetes</strong> disponibles
+                <strong>{{ form.disponibles }} paquetes</strong> disponibles
                 {% endif %}
-                para fraccionar. Cada paquete contiene
+                para fraccionar{% if form.en_reserva %} ({{ form.en_reserva }} en reserva){% endif %}. Cada paquete contiene
                 <strong>{{ paquete.cant_paquete_texto }}</strong>.
             </p>
 

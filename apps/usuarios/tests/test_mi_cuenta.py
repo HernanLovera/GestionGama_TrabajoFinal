@@ -282,7 +282,7 @@ class TestLaConsulta:
         assert not re.search(r"<button\b[^>]*>\s*Cerrar\s*</button>", crudo)
 
     def test_la_consulta_sin_roles(self, client, benitez):
-        """[CP-1266]"""
+        """[CP-1265] paso 2"""
         client.force_login(benitez)
         crudo = consulta(client).content.decode()
 

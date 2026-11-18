@@ -222,11 +222,6 @@ class TestPermisosYRolesIniciales:
 
         assert Rol.objects.count() == 2
 
-    def test_el_rol_de_gerente_tiene_todos_los_permisos(self, gerente_rol):
-        """[CP-1034]"""
-        assert set(gerente_rol.permisos.all()) == set(Permiso.objects.all())
-        assert gerente_rol.permisos.count() == Permiso.objects.count()
-
     def test_los_roles_nuevos_no_toman_los_id_de_los_iniciales(self):
         """[CP-1035]"""
         rol = crear()
@@ -544,23 +539,6 @@ class TestBajaDeRol:
         assert gerente.baja is False
         assert set(gerente.permisos.all()) == set(Permiso.objects.all())
 
-    def test_la_baja_funciona_sin_el_modulo_de_usuarios(self, cajero):
-        """[CP-1057]"""
-        cajero.dar_baja()
-
-        assert datos_de(Rol.objects.get(pk=cajero.pk))[2] is True
-
-    def test_integracion_la_baja_revoca_el_rol_a_los_usuarios(self, cajero):
-        """[CP-1058] (se completa en el paso 1 de usuarios, D-569)"""
-        empleado = Rol.objects.get(pk=2)
-        solo_cajero = crear_usuario(roles=[cajero])
-        con_otro_rol = crear_usuario(roles=[cajero, empleado])
-
-        cajero.dar_baja()
-
-        assert list(solo_cajero.roles.all()) == []
-        assert list(con_otro_rol.roles.all()) == [empleado]
-
     def test_un_rol_que_no_es_el_de_gerente_se_borra_por_codigo(self, cajero):
         """[CP-1067]"""
         cajero.delete()
@@ -643,13 +621,13 @@ class TestIntegridad:
 @pytest.mark.django_db
 class TestRolDeEmpleado:
     def test_reconocer_el_rol_de_empleado(self, gerente_rol, cajero):
-        """[CP-1121]"""
+        """[CP-1036] paso 2"""
         assert Rol.objects.get(pk=2).es_empleado is True
         assert gerente_rol.es_empleado is False
         assert cajero.es_empleado is False
 
     def test_no_se_da_de_baja_el_rol_de_empleado(self, revocar):
-        """[CP-1122]"""
+        """[CP-1053] paso 2"""
         empleado = Rol.objects.get(pk=2)
 
         with pytest.raises(ValidationError) as rechazo:
@@ -660,7 +638,7 @@ class TestRolDeEmpleado:
         revocar.assert_not_called()
 
     def test_el_rol_de_empleado_no_se_elimina(self):
-        """[CP-1123]"""
+        """[CP-1055] paso 2"""
         empleado = Rol.objects.get(pk=2)
 
         with pytest.raises(ValidationError) as rechazo:

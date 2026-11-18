@@ -29,6 +29,7 @@ from unittest.mock import patch
 import pytest
 from django.test import Client
 from django.urls import reverse
+from freezegun import freeze_time
 
 from apps.ventas.models import Reserva
 
@@ -131,6 +132,8 @@ def reposicion():
 # ############################################################################
 
 
+# Dentro de las 48 horas de las reservas pendientes (04/11 10:00 y 05/11 11:00).
+@freeze_time(en_noviembre(5, 12))
 class TestPestanaReservas:
     def test_la_pestana_reservas(self, navegador, reservas_de_pantalla, ventas_de_pantalla):
         """[CP-661]"""
@@ -210,7 +213,7 @@ class TestPestanaReservas:
             ),
             (
                 "rva-00000001",
-                "03/11/2026 10:00",
+                "04/11/2026 10:00",
                 "juan pérez",
                 "$ 358,40",
                 "pendiente",
@@ -264,7 +267,7 @@ class TestPestanaReservas:
             assert "no se encontraron reservas." in texto(respuesta)
 
     def test_columna_acciones(self, navegador, reservas_de_pantalla):
-        """[CP-781]"""
+        """[CP-781] paso 1"""
         respuesta = pedir(navegador)
         renglones = dict(zip(codigos(respuesta), filas(respuesta)))
 
@@ -273,7 +276,7 @@ class TestPestanaReservas:
             textos = [visible(boton) for boton in botones]
             assert "confirmar" in textos and "cancelar reserva" in textos, codigo
             # "Confirmar" pide su ventana (paso 10c, CP-974); "Cancelar reserva",
-            # la suya (CP-797).
+            # la suya (CP-798).
             for boton in botones:
                 if visible(boton) == "confirmar":
                     assert "/confirmar/" in boton, boton

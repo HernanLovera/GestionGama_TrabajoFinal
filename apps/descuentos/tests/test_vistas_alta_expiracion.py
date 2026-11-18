@@ -37,14 +37,19 @@ Puntos de contacto simulados (D-43: solo en las fronteras):
   - base de datos: para simular una falla inesperada, el guardado lanza DatabaseError.
 """
 
+from datetime import date
+from decimal import Decimal
 from unittest.mock import patch
 
 import pytest
+from django.core import mail
 from django.db import DatabaseError
 from django.urls import reverse
+from freezegun import freeze_time
 
+from apps.clientes.models import Cliente
 from apps.comun.operaciones import operacion_realizada
-from apps.descuentos.models import DescPorExpiracion
+from apps.descuentos.models import DescPorExpiracion, Descuento
 from apps.inventario.models import ProductoEmpaquetado
 from apps.usuarios.tests.ayudantes import crear_usuario, rol_sin_permiso
 from apps.roles.models import Rol
@@ -411,3 +416,112 @@ class TestAltaExpiracion:
             assert not producto.lotes.exists()
         assert recarga(latex)
         assert lleva_a(cemento, paquete_expirable_por_peso.producto_fraccionado)
+
+
+# ############################################################################
+# 25. CAJA BLANCA DEL ALTA AUTOMÁTICA POR EXPIRACIÓN — D-914
+# ############################################################################
+
+
+class TestCajaBlancaAltaAutomatica:
+    def test_al_registrar_otro_le_creo_un_descuento(self, cliente, paquete_expirable, anuncios):
+        """[CP-1645]"""
+        crear = DescPorExpiracion.crear
+
+        def con_un_alta_en_el_medio(*args, **kwargs):
+            # Entre la validación del formulario y el registro, otro usuario le crea uno.
+            crear("Creado mientras tanto", 10, 5, kwargs["producto"])
+            return crear(*args, **kwargs)
+
+        with patch.object(DescPorExpiracion, "crear", side_effect=con_un_alta_en_el_medio):
+            respuesta = enviar(cliente, URL_CONFIRMAR, paquete_expirable, formulario())
+
+        assert not recarga(respuesta)
+        assert respuesta.context["form"].non_field_errors()
+        nombres = list(DescPorExpiracion.objects.values_list("nombre_desc", flat=True))
+        assert nombres == ["Creado mientras tanto"]
+        assert anuncios == []
+
+
+# ############################################################################
+# 26. RECORRIDO COMPLETO DE LOS CASOS DE USO — CU-90, D-949
+# ############################################################################
+
+
+class TestRecorridoCompletoDelAltaExpiracion:
+    @freeze_time("2026-11-10 13:00:00")
+    def test_recorrido_completo_del_alta_de_un_descuento_por_expiracion(
+        self, cliente, usuario, datos_paquete, anuncios, django_capture_on_commit_callbacks
+    ):
+        """[CP-1707]"""
+        from apps.inventario.tests.test_vistas_alta_producto import formulario as alta
+
+        Cliente.crear("Carlos", "Benítez", "28456789", "carlos.benitez@correo.com", "3758421100")
+        datos = alta(
+            datos_paquete,
+            nombre="Latex interior 4 L",
+            cod_producto="LAT004",
+            es_expirable=True,
+            cant_paquete=1,
+            cant_stock=30,
+        )
+
+        # 1. El alta del producto expirable con stock lleva a la carga de sus lotes.
+        respuesta = cliente.post(
+            reverse("inventario:aplicar_agregar"), datos, HTTP_HX_REQUEST="true"
+        )
+        latex = ProductoEmpaquetado.objects.get(cod_producto="LAT004")
+        carga = reverse("inventario:cargar_lotes", args=[latex.pk])
+        assert respuesta.status_code == 302 and respuesta.url == carga
+
+        # 2. Cargar los dos lotes y confirmar: sigue la ventana del descuento.
+        cliente.get(carga, HTTP_HX_REQUEST="true")
+        for cantidad, fecha in (("10", "2026-11-15"), ("20", "2026-12-30")):
+            cliente.post(
+                reverse("inventario:agregar_lote", args=[latex.pk]),
+                {"cantidad": cantidad, "fecha": fecha},
+                HTTP_HX_REQUEST="true",
+            )
+        confirmada = cliente.post(
+            reverse("inventario:aplicar_lotes", args=[latex.pk]), HTTP_HX_REQUEST="true"
+        )
+        assert sorted(latex.lotes.values_list("fecha_expiracion", "cant_unidades")) == [
+            (date(2026, 11, 15), Decimal("10")),
+            (date(2026, 12, 30), Decimal("20")),
+        ]
+        assert confirmada.status_code == 302 and confirmada.url == reverse(
+            URL_VENTANA, args=[latex.pk]
+        )
+        assert set(ventana(cliente, latex).context["form"].fields) == CAMPOS
+
+        # 3. Confirmar el descuento: queda registrado con los lotes, activo y notificado.
+        with django_capture_on_commit_callbacks(execute=True):
+            creado = enviar(
+                cliente,
+                URL_CONFIRMAR,
+                latex,
+                {
+                    "nombre_desc": "Vencimiento latex",
+                    "porcentaje_desc": "25",
+                    "dias_anticipacion": "10",
+                },
+            )
+        assert recarga(creado)
+        descuento = DescPorExpiracion.objects.get(producto=latex)
+        assert (
+            descuento.nombre_desc,
+            descuento.porcentaje_desc,
+            descuento.dias_anticipacion,
+            descuento.estado_desc,
+        ) == ("Vencimiento latex", 25, 10, Descuento.EstadoDescuento.ACTIVO)
+        assert descuento.producto.lotes.count() == 2
+        assert [
+            (a["usuario"], a["exito"])
+            for a in anuncios
+            if a["operacion"] == "Alta de descuento por expiración"
+        ] == [(usuario, True)]
+        assert [correo.to for correo in mail.outbox] == [["carlos.benitez@correo.com"]]
+        contenido = inventario(cliente)
+        assert "registrado con éxito" in contenido
+        assert "cargados con éxito" in contenido
+        assert "&quot;vencimiento latex&quot; creado con éxito" in contenido

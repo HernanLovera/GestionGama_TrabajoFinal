@@ -438,7 +438,7 @@ class TestFiltrosInventario:
         estados = {valor for valor, _ in contexto["estados"]}
         assert estados == {"Sin stock", "Stock bajo", "Stock ideal"}
 
-    def test_al_filtrar_se_actualizan_las_opciones_de_subcategoria(self, cliente, catalogo):
+    def test_al_filtrar_se_actualizan_los_desplegables_y_el_contador(self, cliente, catalogo):
         """[CP-172]"""
         respuesta = cliente.get(
             reverse(URL), {"categoria": catalogo["herramientas"].pk}, HTTP_HX_REQUEST="true"
@@ -448,6 +448,32 @@ class TestFiltrosInventario:
         assert "neumáticas" in contenido  # sin productos: solo aparece en el desplegable
         assert "eléctricas" not in contenido  # dada de baja: no se ofrece
         assert codigos(respuesta) == {"TOR001", "TOR001F", "MAN001", "MAR001"}
+        # Los desplegables de categoría, la grilla de marca, modelo, estado y tamaño y
+        # el contador llegan marcados para que HTMX reemplace, por su id, a los que ya
+        # están en la pantalla.
+        assert re.search(r'id="filtro-categorias"[^>]*hx-swap-oob="true"', contenido)
+        assert re.search(r'id="filtro-atributos"[^>]*hx-swap-oob="true"', contenido)
+        assert re.search(
+            r'id="contador-productos"[^>]*hx-swap-oob="true"[^>]*>\s*4 productos\s*<', contenido
+        )
+
+        # Con una marca elegida: ofrece las activas (Stanley no está en ningún producto
+        # de la lista filtrada, así que solo puede venir de las opciones), no las dadas
+        # de baja, y conserva la elegida.
+        bahco = catalogo["bahco"]
+        contenido = pagina(cliente.get(reverse(URL), {"marca": bahco.pk}, HTTP_HX_REQUEST="true"))
+        for clave in ("stanley", "x100", "grande"):
+            opcion = rf'<option value="{catalogo[clave].pk}"[^>]*>{clave}<'
+            assert re.search(opcion, contenido)
+        for nombre in ("vieja", "z900", "gigante"):
+            assert nombre not in contenido
+        assert re.search(rf'<option value="{bahco.pk}"\s+selected>bahco<', contenido)
+
+        # El contador con un solo producto.
+        contenido = pagina(cliente.get(reverse(URL), {"q": "martillo"}, HTTP_HX_REQUEST="true"))
+        assert re.search(
+            r'id="contador-productos"[^>]*hx-swap-oob="true"[^>]*>\s*1 producto\s*<', contenido
+        )
 
     @pytest.mark.parametrize(
         "filtros, esperados",
@@ -490,47 +516,6 @@ class TestFiltrosInventario:
         parametros = {clave: catalogo[valor].pk for clave, valor in filtros.items()}
 
         assert codigos(pedir(cliente, **parametros)) == esperados
-
-    @pytest.mark.parametrize(
-        "filtros, contador",
-        [({"categoria": "herramientas"}, "4 productos"), ({"q": "martillo"}, "1 producto")],
-    )
-    def test_al_filtrar_se_reemplazan_los_desplegables_y_el_contador(
-        self, cliente, catalogo, filtros, contador
-    ):
-        """[CP-176]"""
-        parametros = {
-            clave: catalogo[valor].pk if clave == "categoria" else valor
-            for clave, valor in filtros.items()
-        }
-
-        contenido = pagina(cliente.get(reverse(URL), parametros, HTTP_HX_REQUEST="true"))
-
-        # Los desplegables de categoría y el contador llegan marcados para que HTMX
-        # reemplace, por su id, a los que ya están en la pantalla.
-        assert re.search(r'id="filtro-categorias"[^>]*hx-swap-oob="true"', contenido)
-        assert re.search(
-            rf'id="contador-productos"[^>]*hx-swap-oob="true"[^>]*>\s*{contador}\s*<', contenido
-        )
-
-    def test_al_filtrar_se_reemplazan_marca_modelo_y_tamano(self, cliente, catalogo):
-        """[CP-179]"""
-        bahco = catalogo["bahco"]
-
-        contenido = pagina(cliente.get(reverse(URL), {"marca": bahco.pk}, HTTP_HX_REQUEST="true"))
-
-        # La grilla de marca, modelo, estado y tamaño llega marcada para que HTMX
-        # reemplace, por su id, a la que ya está en la pantalla.
-        assert re.search(r'id="filtro-atributos"[^>]*hx-swap-oob="true"', contenido)
-        # Ofrece las activas (Stanley no está en ningún producto de la lista filtrada,
-        # así que solo puede venir de las opciones) y no las dadas de baja.
-        for clave in ("stanley", "x100", "grande"):
-            opcion = rf'<option value="{catalogo[clave].pk}"[^>]*>{clave}<'
-            assert re.search(opcion, contenido)
-        for nombre in ("vieja", "z900", "gigante"):
-            assert nombre not in contenido
-        # Conserva la marca elegida.
-        assert re.search(rf'<option value="{bahco.pk}"\s+selected>bahco<', contenido)
 
     def test_la_pantalla_vuelve_a_filtrar_cuando_cambian_las_clasificaciones(
         self, cliente, catalogo

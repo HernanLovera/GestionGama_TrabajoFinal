@@ -18,8 +18,10 @@ página de Google es una dirección de prueba y sus datos, los que pone cada cas
 import html
 import re
 from types import SimpleNamespace
+from unittest.mock import patch
 
 import pytest
+from django.test import Client
 from django.urls import reverse
 
 from apps.comun.operaciones import operacion_realizada
@@ -500,3 +502,166 @@ class TestRegistrarseConGoogle:
         assert va_a(client.post(reverse(URL_CANCELAR)), URL_INVENTARIO)
 
         assert not Usuario.objects.filter(correo_usuario="maria.lopez@gmail.com").exists()
+
+
+# ############################################################################
+# 18. EL RECORRIDO COMPLETO DEL REGISTRO CON GOOGLE — CU-48, CU-42, CU-49, D-905
+# ############################################################################
+
+
+@pytest.mark.django_db
+class TestRecorridoCompletoDelRegistroConGoogle:
+    def test_del_registro_con_google_al_inicio_de_sesion(
+        self, client, gerente, google, mailoutbox, django_capture_on_commit_callbacks
+    ):
+        """[CP-1628]"""
+        persona = client
+        pantalla_del_gerente = Client()
+        pantalla_del_gerente.force_login(gerente)
+
+        # 1. La persona se registra con Google: completa sus datos y acepta.
+        assert va_a(ir_y_volver(persona, google, URL_REGISTRARSE, MARIA), URL_FORMULARIO)
+        ventana = persona.post(reverse(URL_CONFIRMAR), DATOS_FORMULARIO, HTTP_HX_REQUEST="true")
+        with django_capture_on_commit_callbacks(execute=True):
+            persona.post(reverse(URL_APLICAR), copia(ventana), HTTP_HX_REQUEST="true")
+        cuenta = Usuario.objects.get(id_google_usuario="google-maria")
+        assert cuenta.estado == "Pendiente"
+        assert [correo.to for correo in mailoutbox] == [["ricardo@gama.com"]]
+
+        # 2. Mientras el gerente no la autoriza, no puede entrar.
+        persona.logout()
+        ir_y_volver(persona, google, URL_INICIAR, MARIA)
+        assert not con_sesion(persona)
+
+        # 3. El gerente ve la solicitud en la pantalla de usuarios y la confirma.
+        confirmar = reverse("usuarios:confirmar_solicitud", args=[cuenta.pk])
+        aplicar = reverse("usuarios:aplicar_confirmar_solicitud", args=[cuenta.pk])
+        assert confirmar in texto(pantalla_del_gerente.get(reverse("usuarios:usuarios")))
+        ventana = pantalla_del_gerente.get(confirmar, HTTP_HX_REQUEST="true")
+        assert aplicar in texto(ventana)
+        mailoutbox.clear()
+        with django_capture_on_commit_callbacks(execute=True):
+            pantalla_del_gerente.post(aplicar, HTTP_HX_REQUEST="true")
+        cuenta.refresh_from_db()
+        assert cuenta.estado == "Activo"
+        assert [correo.to for correo in mailoutbox] == [["maria.lopez@gmail.com"]]
+
+        # 4. Ahora inicia sesión con Google y llega a su primera pantalla.
+        respuesta = ir_y_volver(persona, google, URL_INICIAR, MARIA)
+        assert con_sesion(persona)
+        assert int(persona.session["_auth_user_id"]) == cuenta.pk
+        assert persona.get(respuesta.url).status_code == 200
+
+
+# ############################################################################
+# 19. CAJA BLANCA DE LAS OPERACIONES — D-924
+# ############################################################################
+
+
+class TestCajaBlancaRegistroConGoogle:
+    def test_aceptar_con_datos_que_ya_no_valen(
+        self, client, gerente, google, anuncios, mailoutbox, django_capture_on_commit_callbacks
+    ):
+        """[CP-1655]"""
+        ir_y_volver(client, google, URL_REGISTRARSE, MARIA)
+        ventana = client.post(reverse(URL_CONFIRMAR), DATOS_FORMULARIO, HTTP_HX_REQUEST="true")
+        assert PREGUNTA in visible(ventana)
+        crear_usuario(dni_usuario="35987654")
+
+        with django_capture_on_commit_callbacks(execute=True):
+            respuesta = client.post(reverse(URL_APLICAR), copia(ventana), HTTP_HX_REQUEST="true")
+
+        assert "HX-Redirect" not in respuesta.headers
+        assert "Ya existe una cuenta con ese DNI." in visible(respuesta)
+        assert not Usuario.objects.filter(id_google_usuario="google-maria").exists()
+        assert avisos(anuncios, SOLICITUD) == []
+        assert mailoutbox == []
+
+    def test_al_dar_de_alta_la_cuenta_de_google_ya_quedo_registrada(
+        self, client, gerente, google, anuncios, mailoutbox, django_capture_on_commit_callbacks
+    ):
+        """[CP-1656]"""
+        ir_y_volver(client, google, URL_REGISTRARSE, MARIA)
+        ventana = client.post(reverse(URL_CONFIRMAR), DATOS_FORMULARIO, HTTP_HX_REQUEST="true")
+        assert PREGUNTA in visible(ventana)
+        original = Usuario.registrar_con_google
+
+        def con_otro_registro_antes(*args, **kwargs):
+            """La misma cuenta de Google queda registrada después del control del formulario."""
+            original(
+                "google-maria",
+                "María",
+                "López",
+                "maria.lopez@gmail.com",
+                "36000111",
+                "3758000000",
+                "Belgrano 99",
+            )
+            return original(*args, **kwargs)
+
+        with patch.object(Usuario, "registrar_con_google", side_effect=con_otro_registro_antes):
+            with django_capture_on_commit_callbacks(execute=True):
+                respuesta = client.post(
+                    reverse(URL_APLICAR), copia(ventana), HTTP_HX_REQUEST="true"
+                )
+
+        assert "HX-Redirect" not in respuesta.headers
+        assert YA_GOOGLE in visible(respuesta)
+        assert list(
+            Usuario.objects.filter(id_google_usuario="google-maria").values_list(
+                "dni_usuario", flat=True
+            )
+        ) == ["36000111"]
+        assert avisos(anuncios, SOLICITUD) == []
+        assert mailoutbox == []
+
+
+# ############################################################################
+# 20. RECORRIDO COMPLETO DE LOS CASOS DE USO — CU-48, D-948
+# ############################################################################
+
+
+@pytest.mark.django_db
+class TestRecorridoCompletoDelRegistroConGoogleCU48:
+    def test_recorrido_completo_del_registro_con_google(
+        self, client, gerente, google, anuncios, mailoutbox, django_capture_on_commit_callbacks
+    ):
+        """[CP-1702]"""
+        # 1. Ir a Google y volver: el formulario con los datos de Google.
+        assert va_a(ir_y_volver(client, google, URL_REGISTRARSE, MARIA), URL_FORMULARIO)
+        formulario = client.get(reverse(URL_FORMULARIO))
+        contenido = texto(formulario)
+        assert re.search(r'<input\b[^>]*name="nombre_usuario"[^>]*value="María"', contenido)
+        assert re.search(r'<input\b[^>]*name="apellido_usuario"[^>]*value="López"', contenido)
+        assert "maria.lopez@gmail.com" in visible(formulario)
+        assert 'name="correo_usuario"' not in contenido
+        for campo in ("dni_usuario", "telefono_usuario", "direccion_usuario"):
+            assert f'name="{campo}"' in contenido, campo
+        assert 'type="password"' not in contenido
+
+        # 2. Completar los datos y "Aceptar": la confirmación con los datos.
+        ventana = client.post(reverse(URL_CONFIRMAR), DATOS_FORMULARIO, HTTP_HX_REQUEST="true")
+        for dato in ("María José", "35987654", "3758456677", "Belgrano 1234"):
+            assert dato in visible(ventana), dato
+        assert not Usuario.objects.filter(correo_usuario="maria.lopez@gmail.com").exists()
+
+        # 3. "Aceptar": la cuenta pendiente, vinculada a Google, y el aviso al gerente.
+        with django_capture_on_commit_callbacks(execute=True):
+            respuesta = client.post(reverse(URL_APLICAR), copia(ventana), HTTP_HX_REQUEST="true")
+        cuenta = Usuario.objects.get(id_google_usuario="google-maria")
+        assert (cuenta.nombre_usuario, cuenta.correo_usuario, cuenta.estado) == (
+            "María José",
+            "maria.lopez@gmail.com",
+            "Pendiente",
+        )
+        assert not cuenta.has_usable_password()
+        assert list(cuenta.roles.all()) == [Rol.objects.get(pk=2)]
+        destino = respuesta.headers.get("HX-Redirect")
+        assert destino is not None and destino.startswith(reverse(URL_LOGIN))
+        assert "pendiente" in visible(client.get(destino)).lower()
+        assert [correo.to for correo in mailoutbox] == [["ricardo@gama.com"]]
+        assert [(solo, exito) for _, solo, exito in avisos(anuncios, SOLICITUD)] == [(True, True)]
+
+        # 4. Mientras el gerente no confirma el registro, no puede iniciar sesión.
+        ir_y_volver(client, google, URL_INICIAR, MARIA)
+        assert not con_sesion(client)

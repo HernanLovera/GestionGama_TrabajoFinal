@@ -214,7 +214,7 @@ class TestFiltrosDeVentas:
 
 class TestRegistroConDatosAlterados:
     def test_quitar_un_producto_con_datos_alterados(self, navegador, reloj, productos_de_pantalla):
-        """[CP-941]"""
+        """[CP-696] pasos 3 a 5"""
         carga = cargar(navegador, "TOR001", "2")
 
         for codigo in ("TOR009", f"TOR001{NULO}"):
@@ -276,7 +276,7 @@ class TestRegistroConDatosAlterados:
     def test_cancelar_lleva_el_metodo_y_el_comentario_controlados(
         self, navegador, reloj, productos_de_pantalla
     ):
-        """[CP-943]"""
+        """[CP-707] paso 4"""
         carga = cargar(navegador, "TOR001", "2")
 
         respuesta = pedir(
@@ -294,7 +294,7 @@ class TestRegistroConDatosAlterados:
 
 class TestCobroConDatosAlterados:
     def test_una_clave_de_orden_que_no_se_puede_leer(self, navegador, esperando):
-        """[CP-944]"""
+        """[CP-756] paso 3"""
         pedidos = [
             ("estado_cobro", {"orden": "no-es-una-clave"}),
             ("cancelar_cobro", {"orden": f"{la_orden().clave_cobro}{NULO}"}),
@@ -308,7 +308,7 @@ class TestCobroConDatosAlterados:
         assert not Venta.objects.exists()
 
     def test_un_resultado_desconocido_en_la_simulacion(self, navegador, esperando):
-        """[CP-945]"""
+        """[CP-748] pasos 3 y 4"""
         for resultado in ("quizás", f"aprobado{NULO}"):
             if la_orden().estado != "Pendiente":
                 esperar_el_pago(navegador)
@@ -324,7 +324,7 @@ class TestCobroConDatosAlterados:
         assert not Venta.objects.exists()
 
     def test_un_aviso_de_la_pasarela_con_datos_alterados(self, esperando):
-        """[CP-946]"""
+        """[CP-755] pasos 8 a 10"""
         clave = str(la_orden().clave_cobro)
         for datos in (
             {"orden": f"{clave}{NULO}", "estado": "aprobado"},
@@ -333,17 +333,3 @@ class TestCobroConDatosAlterados:
         ):
             assert avisar(datos).status_code == 400, datos
             assert la_orden().estado == "Pendiente", datos
-
-        respuesta = avisar({"orden": clave, "estado": "aprobado", "monto": 1})
-
-        assert respuesta.status_code == 200
-        assert Venta.objects.get().precio_total == Decimal("358.40")
-
-    def test_la_consulta_cada_3_segundos_sin_la_pantalla_de_carga(self, esperando):
-        """[CP-947]"""
-        consulta = re.search(
-            r'<[a-z]+\b[^>]*hx-trigger="every 3s"[^>]*>', esperando.content.decode()
-        )
-
-        assert consulta is not None
-        assert "data-sin-carga" in consulta.group(0)

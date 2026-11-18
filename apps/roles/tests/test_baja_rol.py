@@ -19,6 +19,7 @@ roles:aplicar_baja_rol, con el id del rol.
 """
 
 import html
+import importlib
 import re
 from unittest.mock import patch
 
@@ -30,6 +31,9 @@ from apps.comun.operaciones import operacion_realizada
 from apps.roles.models import Permiso, Rol
 from apps.usuarios.models import Usuario
 from apps.usuarios.tests.ayudantes import crear_usuario
+
+# El módulo de las vistas (el nombre roles del paquete es la vista de la pantalla).
+vistas = importlib.import_module("apps.roles.views.roles")
 
 URL_ROLES = "roles:roles"
 URL_BAJA = "roles:baja_rol"  # el botón Dar de baja rol: pide la confirmación
@@ -214,7 +218,7 @@ class TestLaConfirmacion:
         assert anuncios == []
 
     def test_un_rol_sin_usuarios(self, cliente, encargado):
-        """[CP-1219]"""
+        """[CP-1218] paso 3"""
         contenido = texto(confirmacion(cliente, encargado.pk))
 
         assert PREGUNTA.format("Encargado de depósito") in contenido
@@ -343,3 +347,30 @@ class TestElUsuarioQueSeQuedaSinRoles:
         assert inicio.status_code == 302
         assert inicio.url == reverse(URL_SIN_ROL)
         assert MENSAJE_SIN_ROLES in texto(perez.get(inicio.url))
+
+
+# ############################################################################
+# 10. CAJA BLANCA DE LAS OPERACIONES — D-927
+# ############################################################################
+
+
+@pytest.mark.django_db
+class TestCajaBlancaBaja:
+    def test_al_dar_de_baja_otro_ya_lo_habia_dado_de_baja(self, cliente, cajero, anuncios):
+        """[CP-1659]"""
+        assert PREGUNTA.format("Cajero") in texto(confirmacion(cliente, cajero.pk))
+        original = vistas.rol_a_dar_de_baja
+
+        def con_otra_baja_despues(request, pk):
+            """Otro da de baja el rol justo después del control de la vista."""
+            resultado = original(request, pk)
+            Rol.objects.get(pk=pk).dar_baja()
+            return resultado
+
+        with patch.object(vistas, "rol_a_dar_de_baja", side_effect=con_otra_baja_despues):
+            respuesta = aceptar(cliente, cajero.pk)
+
+        assert not recarga(respuesta)
+        assert DADO_DE_BAJA in texto(respuesta)
+        assert estado(cajero)[2] is True
+        assert anuncios == []

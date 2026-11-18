@@ -28,6 +28,8 @@ from apps.descuentos.models import DescPorExpiracion
 from apps.descuentos.servicios import repartir_en_descuentos
 from apps.inventario.models import CENTAVOS, CERO, Producto, formatear_decimal
 
+from .servicios import cancelar_reservas_vencidas, unidades_reservadas
+
 NO_NEGATIVO = MinValueValidator(CERO, "El importe no puede ser negativo.")
 CANTIDAD_POSITIVA = MinValueValidator(CENTAVOS, "La cantidad debe ser mayor a 0.")
 NO_PENDIENTE = "La orden de pago ya no está pendiente."
@@ -72,12 +74,15 @@ def siguiente_codigo(modelo, prefijo):
 class Reserva(models.Model):
     """
     Pedido de productos de un cliente, pendiente hasta que se confirma (y genera
-    una venta) o se anula. No aparta unidades: el stock se controla al
-    confirmarla.
+    una venta) o se anula. Mientras está pendiente, aparta sus unidades sin
+    sacarlas del stock: las demás operaciones no pueden usarlas. Dura
+    DURACION desde que se hizo; pasado ese tiempo, se cancela sola.
 
     Guarda su subtotal, su descuento total y su total, como la venta: el total
     es el subtotal menos el descuento.
     """
+
+    DURACION = timedelta(hours=48)
 
     class Estado(models.TextChoices):
         PENDIENTE = "Pendiente", "Pendiente"
@@ -130,22 +135,30 @@ class Reserva(models.Model):
     def cancelar(self):
         """
         Cancela la reserva: queda "Anulada", con su cliente, sus items y sus
-        importes tal como estaban. El stock y los lotes no cambian, porque la
-        reserva no aparta unidades.
+        importes tal como estaban. El stock y los lotes no cambian: sus unidades
+        quedan libres.
 
         Solo se cancela una reserva "Pendiente". La reserva queda bloqueada
         hasta el final y se vuelve a leer de la base: si otro usuario la está
         cancelando o confirmando, espera y ve lo que dejó. Si se rechaza, la
-        reserva queda con los datos de la base. Devuelve la reserva cancelada.
+        reserva queda con los datos de la base. Una reserva vencida se rechaza
+        cancelada por vencida: el rechazo se lanza al terminar la transacción,
+        para que esa cancelación quede hecha. Devuelve la reserva cancelada.
         """
+        rechazo = None
         try:
             with transaction.atomic():
                 list(type(self).objects.select_for_update().filter(pk=self.pk))
                 self.refresh_from_db()
-                self.controlar_estado()
-
-                self.estado = self.Estado.ANULADA
-                self.save(update_fields=["estado"])
+                try:
+                    self.controlar_estado()
+                except ValidationError as error:
+                    rechazo = error
+                else:
+                    self.estado = self.Estado.ANULADA
+                    self.save(update_fields=["estado"])
+            if rechazo is not None:
+                raise rechazo
         except ValidationError:
             self.refresh_from_db()
             raise
@@ -153,9 +166,14 @@ class Reserva(models.Model):
 
     def controlar_estado(self):
         """
-        Que la reserva siga pendiente y sin un cobro con Mercado Pago en curso;
-        si no, lanza el error con el mensaje. Antes vence las órdenes pasadas de
-        plazo: una orden vencida ya no traba la reserva.
+        Que la reserva siga pendiente, sin un cobro con Mercado Pago en curso y
+        sin vencer; si no, lanza el error con el mensaje. Antes vence las
+        órdenes pasadas de plazo: una orden vencida ya no traba la reserva.
+
+        Una reserva vencida se cancela, como la tarea (con su anuncio y su
+        correo al cliente), y queda anulada. El rechazo no debe deshacer esa
+        cancelación: confirmar y cobrar la controlan antes de su transacción, y
+        cancelar lanza el rechazo al terminar la suya.
         """
         if self.estado == self.Estado.ANULADA:
             raise ValidationError("La reserva ya está anulada.")
@@ -164,6 +182,12 @@ class Reserva(models.Model):
         OrdenPago.vencer_pendientes()
         if self.orden_pendiente() is not None:
             raise ValidationError("La reserva tiene un cobro con Mercado Pago en curso.")
+        if self.fecha_hora <= timezone.now() - self.DURACION:
+            cancelar_reservas_vencidas()
+            self.refresh_from_db()
+            raise ValidationError(
+                f"La reserva {self.cod_reserva} se canceló: pasaron 48 horas desde que se hizo."
+            )
 
     def orden_pendiente(self):
         """La orden de Mercado Pago pendiente de la reserva, o None."""
@@ -506,20 +530,23 @@ class Venta(models.Model):
         cargado más de una vez suma sus cantidades en el lugar de la primera
         carga.
 
-        Antes de controlar el stock elimina los lotes vencidos de los productos
-        cargados, como la tarea diaria (puede no haber corrido): esas unidades no
-        se venden. Después controla cada producto: que esté activo, que tenga
-        precio de venta, que cada cantidad sea mayor a 0 y válida para el
-        producto (con hasta dos decimales solo en un fraccionado por peso) y que
-        el total no supere el stock. Informa todos los errores juntos, cada uno
-        en el código de su producto.
+        Antes de controlar el stock cancela las reservas vencidas y elimina los
+        lotes vencidos de los productos cargados, como las tareas programadas
+        (pueden no haber corrido): esas unidades no se venden. Después controla
+        cada producto: que esté activo, que tenga precio de venta, que cada
+        cantidad sea mayor a 0 y válida para el producto (con hasta dos
+        decimales solo en un fraccionado por peso) y que el total no supere lo
+        disponible: el stock menos las unidades reservadas. Informa todos los
+        errores juntos, cada uno en el código de su producto.
 
         Devuelve la venta con su subtotal, su descuento total y su total, y la
         lista de sus items, ninguno guardado: en el orden de carga y, dentro de
         un producto, primero el de mayor porcentaje.
         """
-        # Las unidades apartadas por órdenes de Mercado Pago vencidas vuelven antes.
+        # Las unidades apartadas por órdenes de Mercado Pago vencidas vuelven antes,
+        # y las reservas vencidas se cancelan, con sus avisos.
         OrdenPago.vencer_pendientes()
+        cancelar_reservas_vencidas()
         fecha = fecha or timezone.localdate()
         por_codigo = {}
         for codigo, cantidad in cargas:
@@ -551,8 +578,22 @@ class Venta(models.Model):
                 errores[codigo] = "La cantidad de este producto debe ser entera."
             elif any(cantidad != cantidad.quantize(CENTAVOS) for cantidad in cantidades):
                 errores[codigo] = "La cantidad admite hasta dos decimales."
-            elif sum(cantidades) > producto.cant_stock:
-                errores[codigo] = f"No hay stock suficiente: hay {producto.cant_stock_texto}."
+            else:
+                reservadas = unidades_reservadas(producto)
+                disponible = producto.cant_stock - reservadas
+                if sum(cantidades) > disponible and reservadas:
+                    # Un fraccionado por peso se lee en kilos; lo demás, en unidades.
+                    if producto.es_fraccionado and por_peso:
+                        hay = f"{formatear_decimal(disponible)} kg"
+                        en_reserva = f"{formatear_decimal(reservadas)} kg"
+                    else:
+                        hay, en_reserva = str(int(disponible)), str(int(reservadas))
+                    errores[codigo] = (
+                        f"No hay stock suficiente: hay {hay} disponibles para vender y "
+                        f"{en_reserva} en reserva."
+                    )
+                elif sum(cantidades) > disponible:
+                    errores[codigo] = f"No hay stock suficiente: hay {producto.cant_stock_texto}."
         if errores:
             raise ValidationError(errores)
 

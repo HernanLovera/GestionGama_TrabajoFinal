@@ -38,9 +38,12 @@ from decimal import Decimal
 from unittest.mock import patch
 
 import pytest
+from django.core import mail
 from django.db import DatabaseError
 from django.urls import reverse
+from freezegun import freeze_time
 
+from apps.clientes.models import Cliente
 from apps.comun.operaciones import operacion_realizada
 from apps.descuentos.models import DescPorPlazo, Descuento
 from apps.inventario.models import ProductoEmpaquetado
@@ -553,3 +556,88 @@ class TestDatosControladosAltaPlazo:
         contenido = pagina(respuesta)
         assert "no existe" not in contenido
         assert "ya está en la lista" not in contenido
+
+
+# ############################################################################
+# 25. CAJA BLANCA DEL ALTA POR PLAZO — D-914
+# ############################################################################
+
+
+class TestCajaBlancaAltaPlazo:
+    def test_al_registrar_el_modelo_rechaza_un_producto(
+        self, cliente, paquete, otro_paquete, anuncios
+    ):
+        """[CP-1640]"""
+        crear = DescPorPlazo.crear
+
+        def con_una_baja_en_el_medio(*args, **kwargs):
+            # Entre la validación del formulario y el registro, otro usuario da de baja TOR002.
+            ProductoEmpaquetado.objects.filter(pk=otro_paquete.pk).update(baja=True)
+            return crear(*args, **kwargs)
+
+        with patch.object(DescPorPlazo, "crear", side_effect=con_una_baja_en_el_medio):
+            respuesta = enviar(cliente, URL_CONFIRMAR, formulario([paquete, otro_paquete]))
+
+        assert "HX-Refresh" not in respuesta.headers
+        assert "productos" in errores(respuesta)
+        assert not DescPorPlazo.objects.exists()
+        assert anuncios == []
+
+
+# ############################################################################
+# 26. RECORRIDO COMPLETO DE LOS CASOS DE USO — CU-87, D-949
+# ############################################################################
+
+
+class TestRecorridoCompletoDelAltaPlazo:
+    @freeze_time("2026-02-15 13:00:00")
+    def test_recorrido_completo_del_alta_de_un_descuento_por_plazo(
+        self, cliente, usuario, paquete, otro_paquete, anuncios, django_capture_on_commit_callbacks
+    ):
+        """[CP-1706]"""
+        Cliente.crear("Carlos", "Benítez", "28456789", "carlos.benitez@correo.com", "3758421100")
+
+        # 1. El botón de la pantalla abre el formulario, con la lista vacía.
+        assert reverse(URL_FORMULARIO) in pagina(cliente.get(reverse(URL_DESCUENTOS)))
+        formulario_vacio = cliente.get(reverse(URL_FORMULARIO), HTTP_HX_REQUEST="true")
+        assert set(formulario_vacio.context["form"].fields) == CAMPOS
+        assert lista(formulario_vacio) == []
+
+        # 2. Buscar y elegir los productos.
+        sugerencias = pagina(buscar(cliente, "tornillos"))
+        assert "tor001" in sugerencias and "tor002" in sugerencias
+        con_uno = seleccionar(cliente, "TOR001")
+        con_dos = seleccionar(cliente, "TOR002", en_la_lista=[paquete])
+        assert lista(con_uno) == [paquete.pk]
+        assert lista(con_dos) == [paquete.pk, otro_paquete.pk]
+
+        # 3. "Guardar" pide la confirmación sin registrar.
+        datos = formulario([paquete, otro_paquete])
+        assert "está seguro" in pagina(enviar(cliente, URL_GUARDAR, datos))
+        assert not DescPorPlazo.objects.exists()
+
+        # 4. "Confirmar" registra el descuento, recarga, lo anuncia y sale la promoción.
+        with django_capture_on_commit_callbacks(execute=True):
+            respuesta = enviar(cliente, URL_CONFIRMAR, datos)
+        assert respuesta.headers.get("HX-Refresh") == "true"
+        descuento = DescPorPlazo.objects.get()
+        assert (
+            descuento.nombre_desc,
+            descuento.porcentaje_desc,
+            descuento.dia_inicio,
+            descuento.mes_inicio,
+            descuento.dia_finalizacion,
+            descuento.mes_finalizacion,
+            descuento.estado_desc,
+        ) == ("Verano", 20, 1, 1, 31, 3, Descuento.EstadoDescuento.ACTIVO)
+        assert {p.pk for p in descuento.productos.all()} == {paquete.pk, otro_paquete.pk}
+        assert [
+            (a["usuario"], a["operacion"], a["exito"])
+            for a in anuncios
+            if a["operacion"] == "Alta de descuento por plazo"
+        ] == [(usuario, "Alta de descuento por plazo", True)]
+        contenido = pagina(cliente.get(reverse(URL_DESCUENTOS)))
+        mensaje, tabla = contenido.split('id="tabla-descuentos"', 1)
+        assert "creado con éxito" in mensaje
+        assert "verano" in tabla
+        assert [correo.to for correo in mail.outbox] == [["carlos.benitez@correo.com"]]

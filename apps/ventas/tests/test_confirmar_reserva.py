@@ -268,7 +268,7 @@ class TestConfirmarLaReserva:
     ):
         """[CP-968]"""
         datos = reservas_de_promociones
-        with freeze_time(en_noviembre(12, 10)), django_capture_on_commit_callbacks(execute=True):
+        with freeze_time(en_noviembre(12, 8)), django_capture_on_commit_callbacks(execute=True):
             with pytest.raises(ValidationError) as error:
                 confirmar(datos.primera, ana)
 
@@ -284,8 +284,8 @@ class TestConfirmarLaReserva:
     ):
         """[CP-969]"""
         datos = reservas_de_promociones
-        Reserva.objects.get(pk=datos.primera.pk).cancelar()
         with freeze_time(en_noviembre(10, 10)), django_capture_on_commit_callbacks(execute=True):
+            Reserva.objects.get(pk=datos.primera.pk).cancelar()
             with pytest.raises(ValidationError) as error:
                 confirmar(datos.primera, ana)
             assert error.value.messages == [ANULADA]
@@ -380,9 +380,10 @@ class TestConfirmarLaReserva:
         with freeze_time(en_noviembre(10, 10)), django_capture_on_commit_callbacks(execute=True):
             confirmar(cuarta, ana)
 
+        # El lote del 12/11 está todo reservado por RVA-00000002: salen del 15/11.
         assert lotes(datos.vencimiento) == {
-            date(2026, 11, 12): Decimal("7"),
-            date(2026, 11, 15): Decimal("20"),
+            date(2026, 11, 12): Decimal("10"),
+            date(2026, 11, 15): Decimal("17"),
             date(2026, 12, 30): Decimal("30"),
         }
         assert stock("LAT004") == Decimal("57")
@@ -428,7 +429,8 @@ class TestConfirmarLaReserva:
         """[CP-986]"""
         datos = reservas_de_promociones
         leida = Reserva.objects.get(pk=datos.primera.pk)
-        Reserva.objects.get(pk=datos.primera.pk).cancelar()
+        with freeze_time(en_noviembre(10, 10)):
+            Reserva.objects.get(pk=datos.primera.pk).cancelar()
         with freeze_time(en_noviembre(12, 10)), django_capture_on_commit_callbacks(execute=True):
             with pytest.raises(ValidationError) as error:
                 leida.confirmar(ana, "Efectivo")

@@ -455,7 +455,7 @@ def reservas_de_pantalla(ana, cliente, productos_de_pantalla):
     luis = nuevo_cliente("Luis", "Acosta", "25444555", baja=True)
     pedro = nuevo_cliente("Pedro", "Díaz", "33666777")
     primera = reservar(
-        1, cliente, en_noviembre(3, 10), "Pendiente", [(tornillo, primavera, Decimal("2"))]
+        1, cliente, en_noviembre(4, 10), "Pendiente", [(tornillo, primavera, Decimal("2"))]
     )
     segunda = reservar(
         2, maria, en_noviembre(4, 18, 30), "Confirmada", [(cemento, None, Decimal("2.5"))]

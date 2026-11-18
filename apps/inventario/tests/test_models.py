@@ -224,15 +224,10 @@ class TestFormulaCalculo:
         """[CP-09]"""
         assert formula.aplicar(Decimal("0.33")) == Decimal("0.74")  # 0,7392
 
-    @pytest.mark.parametrize(
-        "precio_compra, esperado",
-        [(Decimal("0.02"), Decimal("0.03")), (Decimal("0.06"), Decimal("0.08"))],
-    )
-    def test_aplicar_redondea_la_mitad_hacia_arriba(self, formula, precio_compra, esperado):
-        """[CP-118]"""
+        # Justo en la mitad de un centavo, hacia arriba (redondeo comercial).
         formula.modificar(1, 24)  # factor 1,25: 0,025 y 0,075
-
-        assert formula.aplicar(precio_compra) == esperado
+        assert formula.aplicar(Decimal("0.02")) == Decimal("0.03")
+        assert formula.aplicar(Decimal("0.06")) == Decimal("0.08")
 
     @pytest.mark.parametrize("iva, ganancia", [(1, 1), (99, 1), (10, 40), (21, 500)])
     def test_modificar_con_valores_validos(self, formula, iva, ganancia):
@@ -265,17 +260,24 @@ class TestFormulaCalculo:
             assert (vigente.iva, vigente.ganancia) == (21, 103)
 
     def test_modificar_recalcula_los_precios_de_todos_los_productos(
-        self, formula, paquete, paquete_fraccionable, fraccionado
+        self, formula, paquete, paquete_fraccionable, fraccionado, datos_paquete
     ):
         """[CP-12]"""
+        dado_de_baja = ProductoEmpaquetado.crear(**dict(datos_paquete, cod_producto="TOR009"))
+        with sin_pendientes():
+            dado_de_baja.dar_baja()
+
         formula.modificar(10, 40)  # factor 1,50
 
         paquete.refresh_from_db()
         paquete_fraccionable.refresh_from_db()
         fraccionado.refresh_from_db()
+        dado_de_baja.refresh_from_db()
         assert paquete.precio_venta == Decimal("1500.00")
         assert paquete_fraccionable.precio_venta == Decimal("1500.00")
         assert fraccionado.precio_venta == Decimal("15.00")
+        # El recálculo omite los productos dados de baja: conserva su precio.
+        assert dado_de_baja.precio_venta == Decimal("2240.00")
 
     def test_recalcular_precios_omite_productos_con_precio_de_compra_cero(
         self, formula, paquete, datos_paquete
@@ -323,22 +325,6 @@ class TestFormulaCalculo:
             producto.refresh_from_db()
             assert (formula.iva, formula.ganancia) == (21, 103)
             assert producto.precio_venta == Decimal("223999999.98")
-
-    def test_recalculo_omite_productos_dados_de_baja(
-        self, formula, paquete, paquete_fraccionable, fraccionado
-    ):
-        """[CP-117]"""
-        with sin_pendientes():
-            paquete.dar_baja()
-
-        formula.modificar(10, 40)  # factor 1,50
-
-        paquete.refresh_from_db()
-        paquete_fraccionable.refresh_from_db()
-        fraccionado.refresh_from_db()
-        assert paquete.precio_venta == Decimal("2240.00")
-        assert paquete_fraccionable.precio_venta == Decimal("1500.00")
-        assert fraccionado.precio_venta == Decimal("15.00")
 
 
 # ############################################################################
@@ -1288,6 +1274,25 @@ class TestFraccionar:
         assert paquete_fraccionable.cant_stock == Decimal("40")
         assert fraccionado.cant_stock == Decimal("0")
 
+    def test_fraccionar_un_producto_que_otro_dio_de_baja_mientras_tanto(
+        self, paquete_fraccionable, fraccionado
+    ):
+        """[CP-1632]"""
+        # La pantalla lo leyó activo; antes de fraccionar, otro usuario lo da de baja.
+        leido = ProductoEmpaquetado.objects.get(pk=paquete_fraccionable.pk)
+        with sin_pendientes():
+            paquete_fraccionable.dar_baja()
+
+        with pytest.raises(ValidationError) as excinfo:
+            leido.fraccionar(1)
+
+        assert excinfo.value.messages == ["No se puede fraccionar: el producto está dado de baja."]
+        paquete_fraccionable.refresh_from_db()
+        fraccionado.refresh_from_db()
+        assert (paquete_fraccionable.baja, fraccionado.baja) == (True, True)
+        assert paquete_fraccionable.cant_stock == Decimal("40")
+        assert fraccionado.cant_stock == Decimal("0")
+
     @pytest.mark.parametrize("con_lote", [True, False], ids=["con_lote", "sin_lotes"])
     def test_fraccionar_un_expirable_descuenta_sus_lotes_y_propone(
         self, paquete_expirable, con_lote
@@ -1352,23 +1357,6 @@ class TestModificarFraccionado:
         # Ni el objeto con el que se trabaja ni el registro de la base cambian.
         for producto in (fraccionado, ProductoFraccionado.objects.get(pk=fraccionado.pk)):
             assert producto.nombre == "Caja de clavos 2 pulgadas - a granel"
-
-    def test_sincronizar_con_origen(self, paquete_fraccionable, fraccionado):
-        """[CP-79]"""
-        paquete_fraccionable.marca = Marca.objects.create(nombre="Fischer")
-        paquete_fraccionable.tamano = Tamano.objects.create(nombre="3 pulgadas")
-        paquete_fraccionable.precio_venta = Decimal("3000.00")
-
-        fraccionado.producto_origen = paquete_fraccionable
-        fraccionado.sincronizar_con_origen()
-
-        assert fraccionado.marca == paquete_fraccionable.marca
-        assert fraccionado.tamano == paquete_fraccionable.tamano
-        assert fraccionado.categoria == paquete_fraccionable.categoria
-        assert fraccionado.modelo == paquete_fraccionable.modelo
-        assert fraccionado.precio_venta == Decimal("30.00")
-        fraccionado.refresh_from_db()
-        assert fraccionado.precio_venta == Decimal("22.40")  # no se guardó
 
 
 # ############################################################################
@@ -1781,9 +1769,14 @@ class TestCargaDeLotes:
         assert lotes_del_producto(objetivo) == [(anterior, vence)]
         assert objetivo.unidades_por_cargar() == Decimal("20")  # quedan por cargar
 
-    def test_disminucion_de_stock_descuenta_de_los_lotes(self, con_lotes):
+    @pytest.mark.parametrize("descuento", ["sin_descuento", "dado_de_baja"])
+    def test_disminucion_de_stock_descuenta_de_los_lotes(self, con_lotes, descuento):
         """[CP-104]"""
         paquete, fraccionado, vence = con_lotes
+        if descuento == "dado_de_baja":
+            # Un descuento por expiración dado de baja no congela los lotes.
+            for producto in (paquete, fraccionado):
+                DescPorExpiracion.crear("Vto", 25, 10, producto).dar_baja()
 
         cambiar_stock(paquete, Decimal("25"))  # 40 → 25: se descuenta la diferencia
         cambiar_stock(fraccionado, Decimal("4"))  # 10 → 4

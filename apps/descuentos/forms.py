@@ -263,7 +263,8 @@ class DescPorPlazoModificarForm(forms.Form):
         aunque el formulario ya validó todo: entre la validación y el guardado,
         otro usuario pudo dar de baja el descuento.
         """
-        for campo, mensajes in error.message_dict.items():
+        # Los errores generales quedan con la clave __all__, que no es un campo.
+        for campo, mensajes in error.update_error_dict({}).items():
             for mensaje in mensajes:
                 self.add_error(campo if campo in self.fields else None, mensaje)
 
@@ -312,7 +313,8 @@ class DescPorExpiracionForm(forms.Form):
         otro usuario pudo dar de baja el producto o el descuento, o crearle otro
         descuento al producto.
         """
-        for campo, mensajes in error.message_dict.items():
+        # Los errores generales quedan con la clave __all__, que no es un campo.
+        for campo, mensajes in error.update_error_dict({}).items():
             for mensaje in mensajes:
                 self.add_error(campo if campo in self.fields else None, mensaje)
 

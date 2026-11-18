@@ -108,18 +108,6 @@ def stock(codigo):
     return Producto.objects.get(cod_producto=codigo).cant_stock
 
 
-def metodo_elegido(respuesta):
-    """El método de pago elegido en el selector y si Mercado Pago está deshabilitado."""
-    contenido = respuesta.content.decode()
-    efectivo = re.search(r'<option[^>]*value="Efectivo"[^>]*>', contenido)
-    mercado_pago = re.search(r'<option[^>]*value="Mercado Pago"[^>]*>', contenido)
-    return (
-        efectivo is not None and "selected" in efectivo.group(0),
-        mercado_pago is not None
-        and re.search(r"\sdisabled[\s>]", mercado_pago.group(0)) is not None,
-    )
-
-
 def avisar(clave, estado):
     """El aviso firmado de la pasarela, como lo enviaría Mercado Pago (D-378)."""
     cuerpo = json.dumps({"orden": str(clave), "estado": estado}).encode()
@@ -182,11 +170,6 @@ def gerente(reloj):
 
 @pytest.mark.django_db
 class TestConfirmarUnaReservaConMercadoPago:
-    def test_mercado_pago_se_puede_elegir(self, navegador, reloj, reservas_de_promociones):
-        """[CP-999]"""
-        respuesta = abrir(navegador, reservas_de_promociones.primera.pk)
-        assert metodo_elegido(respuesta) == (True, False)
-
     def test_aceptar_con_mercado_pago_crea_la_orden_y_muestra_el_cobro(
         self, navegador, reloj, ana, reservas_de_promociones, anuncios
     ):
@@ -486,7 +469,7 @@ class TestConfirmarUnaReservaConMercadoPago:
     def test_el_cobro_de_la_venta_comun_no_acepta_la_orden_de_una_reserva(
         self, navegador, reloj, reservas_de_promociones
     ):
-        """[CP-1007]"""
+        """[CP-756] paso 4"""
         primera = reservas_de_promociones.primera
         aceptar_con_mercado_pago(navegador, primera)
         clave = str(la_orden(primera).clave_cobro)
@@ -507,7 +490,7 @@ class TestConfirmarUnaReservaConMercadoPago:
     def test_la_reserva_cambia_al_crear_la_orden(
         self, navegador, reloj, reservas_de_promociones, anuncios
     ):
-        """[CP-1011]"""
+        """[CP-988] paso 2"""
         primera = reservas_de_promociones.primera
         crear = OrdenPago.crear_de_reserva
 

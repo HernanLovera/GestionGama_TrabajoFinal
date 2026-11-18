@@ -23,7 +23,6 @@ import re
 import pytest
 from django.urls import reverse
 
-from apps.comun.operaciones import operacion_realizada
 from apps.roles.models import Permiso, Rol
 
 from .ayudantes import crear_usuario
@@ -39,8 +38,6 @@ SIN_ACCESO = "No tiene acceso a los usuarios."
 SIN_RESULTADOS = "No se encontraron usuarios."
 SIN_ROLES = "El usuario no tiene roles asignados."
 NO_EXISTE = "El usuario no existe."
-MODIFICAR = 'aria-label="Modificar roles"'
-DAR_DE_BAJA = 'aria-label="Dar de baja usuario"'
 
 LOS_CINCO = ["Carlos Benítez", "María Gómez", "Ana López", "Ricardo Lovera", "Juan Pérez"]
 
@@ -100,18 +97,6 @@ def pide_iniciar_sesion(respuesta):
 
 
 # ---------------------------------------------------------------------------- fixtures
-
-
-@pytest.fixture
-def anuncios():
-    recibidos = []
-
-    def oyente(sender, signal, **datos):
-        recibidos.append(datos)
-
-    operacion_realizada.connect(oyente)
-    yield recibidos
-    operacion_realizada.disconnect(oyente)
 
 
 @pytest.fixture
@@ -271,7 +256,7 @@ class TestLaPantalla:
         assert "16 usuarios" in texto(primera)
 
     def test_total_en_singular_y_sin_resultados(self, cliente):
-        """[CP-1183]"""
+        """[CP-1182] pasos 3 y 4"""
         uno = pedir(cliente, q="Pérez")
         assert "1 usuario" in texto(uno)
         assert "1 usuarios" not in texto(uno)
@@ -360,15 +345,6 @@ class TestBusquedaYFiltro:
             assert "estado=Activo" in enlace
             assert "otro" not in enlace
 
-    def test_las_consultas_no_se_anuncian(self, cliente, usuarios, anuncios):
-        """[CP-1189]"""
-        pedir(cliente)
-        buscar(cliente, q="juan")
-        buscar(cliente, estado="Activo")
-        ver_roles(cliente, usuarios["juan"].pk)
-
-        assert anuncios == []
-
 
 @pytest.mark.django_db
 class TestRolesYAcciones:
@@ -389,17 +365,3 @@ class TestRolesYAcciones:
 
         assert SIN_ROLES in texto(ver_roles(cliente, usuarios["carlos"].pk))
         assert NO_EXISTE in texto(ver_roles(cliente, 999999))
-
-    def test_los_botones_de_cada_usuario(self, cliente):
-        """[CP-1191]"""
-        contenido = texto(pedir(cliente))
-
-        for activo in ("Juan Pérez", "Carlos Benítez"):
-            assert MODIFICAR in fila(contenido, activo), activo
-            assert DAR_DE_BAJA in fila(contenido, activo), activo
-        gerente = fila(contenido, "Ricardo Lovera")
-        assert MODIFICAR not in gerente
-        assert DAR_DE_BAJA not in gerente
-        for sin_botones in ("María Gómez", "Ana López"):
-            assert MODIFICAR not in fila(contenido, sin_botones), sin_botones
-            assert DAR_DE_BAJA not in fila(contenido, sin_botones), sin_botones

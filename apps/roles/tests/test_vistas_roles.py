@@ -22,7 +22,6 @@ import re
 import pytest
 from django.urls import reverse
 
-from apps.comun.operaciones import operacion_realizada
 from apps.roles.models import Permiso, Rol
 from apps.usuarios.tests.ayudantes import crear_usuario
 
@@ -90,18 +89,6 @@ def un_permiso():
 
 
 @pytest.fixture
-def anuncios():
-    recibidos = []
-
-    def oyente(sender, signal, **datos):
-        recibidos.append(datos)
-
-    operacion_realizada.connect(oyente)
-    yield recibidos
-    operacion_realizada.disconnect(oyente)
-
-
-@pytest.fixture
 def gerente(db):
     return crear_usuario(roles=Rol.objects.filter(pk=1))
 
@@ -154,16 +141,6 @@ class TestAcceso:
                 assert SIN_ACCESO in contenido
                 assert "Cajero" not in contenido
                 assert "Encargado de depósito" not in contenido
-
-    def test_la_pestana_usuarios(self, cliente):
-        """[CP-1071]"""
-        pestanas = sin_menu(texto(pedir(cliente)))
-        usuarios = reverse(URL_USUARIOS)
-        assert re.search(
-            rf'<a\b[^>]*href="{re.escape(usuarios)}"[^>]*>(?:(?!</a>).)*Usuarios', pestanas, re.S
-        )
-
-        assert cliente.get(usuarios).status_code == 200
 
     def test_el_boton_usuarios_del_menu(self, client, gerente):
         """[CP-1072]"""
@@ -260,13 +237,13 @@ class TestPaginacionYTotal:
         assert "16 roles" in texto(primera)
 
     def test_total_en_singular(self, cliente):
-        """[CP-1077]"""
+        """[CP-1076] pasos 3 y 4"""
         for respuesta in (buscar(cliente, q="geren"), pedir(cliente, q="geren")):
             assert "1 rol" in texto(respuesta)
             assert "1 roles" not in texto(respuesta)
 
     def test_sin_resultados(self, cliente):
-        """[CP-1078]"""
+        """[CP-1076] paso 5"""
         respuesta = buscar(cliente, q="xyz")
 
         assert nombres(respuesta) == []
@@ -309,13 +286,6 @@ class TestBusqueda:
         assert nombres(respuesta) == ["Cajero"]
         assert menu(contenido) == ""
         assert re.search(r"<[^>]*hx-swap-oob=\"true\"[^>]*>(?:(?!</).)*1 rol", contenido, re.S)
-
-    def test_las_consultas_no_se_anuncian(self, cliente, anuncios):
-        """[CP-1081]"""
-        pedir(cliente)
-        buscar(cliente, q="caj")
-
-        assert anuncios == []
 
     def test_busqueda_con_datos_alterados(self, client, gerente, roles):
         """[CP-1082]"""

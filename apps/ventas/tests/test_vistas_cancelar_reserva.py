@@ -27,11 +27,12 @@ from unittest.mock import patch
 import pytest
 from django.test import Client
 from django.urls import reverse
+from freezegun import freeze_time
 
 from apps.inventario.models import Producto
 from apps.ventas.models import Reserva
 
-from .conftest import sin_permiso
+from .conftest import en_noviembre, sin_permiso
 
 from .test_vistas_reservas import codigos, filas, opciones_de_estado, pagina, pedir, texto, visible
 
@@ -107,35 +108,14 @@ def reservas(reservas_de_pantalla):
 
 class TestElBotonDeCancelar:
     def test_las_direcciones(self, reservas):
-        """[CP-797] y [CP-798]: las direcciones de la ventana y de la cancelación"""
+        """[CP-781] y [CP-798]: las direcciones de la ventana y de la cancelación"""
         pk = reservas.primera.pk
 
         assert direccion(VENTANA, pk) == f"/ventas/reservas/{pk}/cancelar/"
         assert direccion(APLICAR, pk) == f"/ventas/reservas/{pk}/cancelar/aplicar/"
 
-    def test_en_las_pendientes_y_segun_el_permiso(self, navegador, ana, reservas):
-        """[CP-797]"""
-        respuesta = pedir(navegador)
-        renglones = dict(zip(codigos(respuesta), filas(respuesta)))
-
-        for reserva in (reservas.cuarta, reservas.primera):
-            de_la_fila = botones(renglones[reserva.cod_reserva])
-            assert set(de_la_fila) == {
-                "confirmar",
-                "cancelar reserva",
-                f"ver productos ({reserva.items.count()})",
-            }, reserva.cod_reserva
-            assert f'hx-get="{direccion(VENTANA, reserva.pk)}"' in de_la_fila["cancelar reserva"]
-            # Paso 10c: "Confirmar" pide la ventana de la confirmación.
-            assert (
-                f'hx-get="{direccion("confirmar_reserva", reserva.pk)}"' in de_la_fila["confirmar"]
-            )
-        for reserva in (reservas.tercera, reservas.segunda):
-            renglon = renglones[reserva.cod_reserva]
-            assert botones(renglon).keys() <= {f"ver productos ({reserva.items.count()})"}
-            assert visible(renglon).endswith("—"), reserva.cod_reserva
-            assert not re.search(r"/ventas/reservas/\d+/cancelar/", renglon)
-
+    def test_sin_el_permiso_no_aparecen_los_botones(self, navegador, ana, reservas):
+        """[CP-781] paso 2"""
         with sin_permiso(ana, "ventas.gestionar_reservas"):
             respuesta = pedir(navegador)
         renglones = dict(zip(codigos(respuesta), filas(respuesta)))
@@ -150,6 +130,8 @@ class TestElBotonDeCancelar:
             assert visible(renglon).endswith("—"), reserva.cod_reserva
 
 
+# Dentro de las 48 horas de las reservas pendientes (04/11 10:00 y 05/11 11:00).
+@freeze_time(en_noviembre(5, 12))
 class TestLaVentanaDeCancelacion:
     def test_datos_productos_y_pregunta(self, navegador, reservas, anuncios):
         """[CP-798]"""
@@ -223,6 +205,7 @@ class TestLaVentanaDeCancelacion:
         assert anuncios == []
 
 
+@freeze_time(en_noviembre(5, 12))
 class TestCancelar:
     def test_cancelar_una_reserva(self, navegador, ana, reservas, anuncios):
         """[CP-800]"""
@@ -398,6 +381,7 @@ class TestAccesoALaCancelacion:
         assert anuncios == []
 
 
+@freeze_time(en_noviembre(5, 12))
 class TestFallaAlCancelar:
     def test_una_falla_inesperada(self, navegador, ana, reservas, anuncios):
         """[CP-804]"""

@@ -583,6 +583,8 @@ class TestMejorDescuento:
             (Decimal("551.14"), 15, Decimal("1049.37")),  # 1234,55 × 0,85 = 1049,3675
             (Decimal("446.49"), 15, Decimal("850.12")),  # 1000,14 × 0,85 = 850,119
             (Decimal("625.00"), 10, Decimal("1260.00")),  # 1400,00 × 0,90
+            # 2240,09 × 0,50 = 1120,045: la mitad sube a 1120,05 (redondeo comercial).
+            (Decimal("1000.04"), 50, Decimal("1120.05")),
         ],
     )
     def test_precio_con_descuento(self, datos_paquete, precio_compra, porcentaje, esperado):
@@ -591,17 +593,6 @@ class TestMejorDescuento:
         DescPorPlazo.crear([producto], "Plazo", porcentaje, 1, 1, 31, 12)
 
         assert Descuento.precio_con_descuento(producto, HOY) == esperado
-
-    def test_redondeo_comercial(self, datos_paquete):
-        """[CP-337]"""
-        # 2240,09 × 0,50 = 1120,045: la mitad sube a 1120,05 (no queda en 1120,04).
-        producto = ProductoEmpaquetado.crear(
-            **dict(datos_paquete, precio_compra=Decimal("1000.04"))
-        )
-        DescPorPlazo.crear([producto], "Plazo", 50, 1, 1, 31, 12)
-
-        assert producto.precio_venta == Decimal("2240.09")
-        assert Descuento.precio_con_descuento(producto, HOY) == Decimal("1120.05")
 
     def test_precio_rebajado_con_el_porcentaje_del_descuento(
         self, datos_paquete, desc_expiracion, paquete_expirable
@@ -662,25 +653,6 @@ class TestDescuentoDadoDeBajaYLotes:
 
         descuento.refresh_from_db()
         assert (descuento.baja, descuento.estado_desc) == (True, estado)
-
-    def test_un_descuento_nuevo_usa_los_lotes_del_producto(
-        self, desc_expiracion, paquete_expirable
-    ):
-        """[CP-510]"""
-        paquete_expirable.cargar_lotes([(Decimal("10"), en(3)), (Decimal("20"), en(60))], fecha=HOY)
-        desc_expiracion.dar_baja()
-
-        with (
-            patch(NOTIFICAR_PROMOCION) as notificar,
-            freeze_time("2026-10-18 12:00:00"),
-        ):
-            nuevo = DescPorExpiracion.crear("Vencimiento latex nuevo", 15, 5, paquete_expirable)
-
-        nuevo.refresh_from_db()
-        assert nuevo.estado_desc == "Activo"  # el lote de 10 vence en 3 días
-        assert [llamada.args[0].pk for llamada in notificar.call_args_list] == [nuevo.pk]
-        assert Descuento.porcentaje_vigente(paquete_expirable, HOY) == 15
-        assert paquete_expirable.unidades_por_cargar() == Decimal("0")
 
 
 # ############################################################################
@@ -772,3 +744,84 @@ class TestCrearConLotesDelProducto:
         ]
         assert estados == ["Activo", "Inactivo", "Inactivo"]
         assert [llamada.args[0].pk for llamada in notificar.call_args_list] == [activo.pk]
+
+    def test_un_producto_que_ya_tuvo_un_descuento_dado_de_baja(
+        self, desc_expiracion, paquete_expirable
+    ):
+        """[CP-1324] paso 4"""
+        paquete_expirable.cargar_lotes([(Decimal("10"), en(3)), (Decimal("20"), en(60))], fecha=HOY)
+        desc_expiracion.dar_baja()
+
+        with (
+            patch(NOTIFICAR_PROMOCION) as notificar,
+            freeze_time("2026-10-18 12:00:00"),
+        ):
+            nuevo = DescPorExpiracion.crear("Vencimiento latex nuevo", 15, 5, paquete_expirable)
+
+        nuevo.refresh_from_db()
+        assert nuevo.estado_desc == "Activo"  # el lote de 10 vence en 3 días
+        assert [llamada.args[0].pk for llamada in notificar.call_args_list] == [nuevo.pk]
+        assert Descuento.porcentaje_vigente(paquete_expirable, HOY) == 15
+        assert paquete_expirable.unidades_por_cargar() == Decimal("0")
+
+
+# ############################################################################
+# 32. CAJA BLANCA: UN DESCUENTO DADO DE BAJA MIENTRAS TANTO — D-914, D-915
+# ############################################################################
+
+
+class TestDadoDeBajaMientrasTanto:
+    @pytest.mark.parametrize("operacion", ["modificar", "activar", "desactivar"])
+    def test_un_plazo_dado_de_baja_mientras_tanto(self, desc_plazo, operacion):
+        """[CP-1636]"""
+        if operacion == "activar":
+            DescPorPlazo.objects.filter(pk=desc_plazo.pk).update(estado_desc="Inactivo")
+        # La pantalla lo leyó; antes de guardar, otro usuario lo da de baja.
+        leido = DescPorPlazo.objects.get(pk=desc_plazo.pk)
+        DescPorPlazo.objects.get(pk=desc_plazo.pk).dar_baja()
+
+        with pytest.raises(ValidationError) as excinfo:
+            if operacion == "modificar":
+                leido.modificar("Verano 2027", 25)
+            else:
+                getattr(leido, operacion)()
+
+        assert excinfo.value.messages == ["El descuento está dado de baja."]
+        guardado = DescPorPlazo.objects.get(pk=desc_plazo.pk)
+        assert guardado.baja is True
+        assert (guardado.nombre_desc, guardado.porcentaje_desc) == ("Verano", 20)
+
+    def test_un_vencimiento_dado_de_baja_mientras_tanto(self, desc_expiracion):
+        """[CP-1637]"""
+        leido = DescPorExpiracion.objects.get(pk=desc_expiracion.pk)
+        DescPorExpiracion.objects.get(pk=desc_expiracion.pk).dar_baja()
+
+        with pytest.raises(ValidationError) as excinfo:
+            leido.modificar("Vencimiento latex 2027", 30, 12)
+
+        assert excinfo.value.messages == ["El descuento está dado de baja."]
+        guardado = DescPorExpiracion.objects.get(pk=desc_expiracion.pk)
+        assert guardado.baja is True
+        datos = (guardado.nombre_desc, guardado.porcentaje_desc, guardado.dias_anticipacion)
+        assert datos == ("Vencimiento latex", 25, 10)
+
+    @pytest.mark.parametrize("tipo", ["plazo", "expiracion"])
+    def test_la_baja_conserva_lo_que_otro_modifico_mientras_tanto(
+        self, desc_plazo, desc_expiracion, tipo
+    ):
+        """[CP-1638]"""
+        modelo, original = (
+            (DescPorPlazo, desc_plazo) if tipo == "plazo" else (DescPorExpiracion, desc_expiracion)
+        )
+        leido = modelo.objects.get(pk=original.pk)
+        otro = modelo.objects.get(pk=original.pk)
+        if tipo == "plazo":
+            otro.modificar("Nuevo nombre", 30)
+        else:
+            otro.modificar("Nuevo nombre", 30, 12)
+
+        leido.dar_baja()
+
+        guardado = modelo.objects.get(pk=original.pk)
+        assert guardado.baja is True
+        assert (guardado.nombre_desc, guardado.porcentaje_desc) == ("Nuevo nombre", 30)

@@ -262,3 +262,47 @@ class TestPantallaConReservaPendiente:
         assert respuesta.headers.get("HX-Refresh") == "true"
         assert NO_DESACTIVA in texto_de_la_lista(empleado)
         assert DescPorPlazo.objects.get(pk=datos["verano"].pk).estado_desc == "Activo"
+
+
+# ############################################################################
+# 25. CAJA BLANCA DE LA BAJA CON RESERVAS PENDIENTES — D-914
+# ############################################################################
+
+
+@pytest.mark.django_db
+class TestCajaBlancaBajaConReservas:
+    def test_al_confirmar_la_baja_de_un_plazo_aparecio_una_reserva(self, empleado, datos, anuncios):
+        """[CP-1646]"""
+        Reserva.objects.filter(cod_reserva="RVA-00000001").update(estado=Reserva.Estado.ANULADA)
+        verano = datos["verano"]
+        ventana = empleado.get(
+            reverse("descuentos:baja_plazo", args=[verano.pk]), HTTP_HX_REQUEST="true"
+        )
+        assert NO_BAJA not in ventana.content.decode()
+
+        # Mientras la confirmación está abierta, se hace una reserva con Verano.
+        tornillos = ProductoEmpaquetado.objects.get(cod_producto="TOR001")
+        guardar_reserva(5, datos["carlos"], tornillos, verano, "1")
+        respuesta = empleado.post(
+            reverse("descuentos:aplicar_baja_plazo", args=[verano.pk]), HTTP_HX_REQUEST="true"
+        )
+
+        assert respuesta.headers.get("HX-Refresh") == "true"
+        lista = texto_de_la_lista(empleado)
+        assert NO_BAJA in lista
+        assert "No se pudo dar de baja el descuento" not in lista
+        assert DescPorPlazo.objects.get(pk=verano.pk).baja is False
+        assert [a for a in anuncios if a.get("exito") is False] == []
+
+    def test_pedir_la_baja_de_un_vencimiento_abre_el_aviso(self, empleado, datos):
+        """[CP-1647]"""
+        vencimiento = datos["vencimiento"]
+
+        respuesta = empleado.get(
+            reverse("descuentos:baja_expiracion", args=[vencimiento.pk]), HTTP_HX_REQUEST="true"
+        )
+
+        contenido = respuesta.content.decode()
+        assert NO_BAJA in contenido
+        assert reverse("descuentos:aplicar_baja_expiracion", args=[vencimiento.pk]) not in contenido
+        assert DescPorExpiracion.objects.get(pk=vencimiento.pk).baja is False

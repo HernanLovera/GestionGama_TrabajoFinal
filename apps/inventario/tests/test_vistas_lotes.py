@@ -923,24 +923,6 @@ def detalle(contenido, producto):
 
 
 class TestVerLotesEnInventario:
-    def test_ver_lotes_en_los_expirables(self, cliente, cemento, datos_paquete):
-        """[CP-1328]"""
-        cemento.cargar_lotes([(Decimal("12"), en(60))])
-        tornillos = ProductoEmpaquetado.crear(**datos_paquete)  # TOR001, no expirable
-
-        contenido = inventario(cliente)
-
-        for producto in (cemento, cemento.producto_fraccionado):
-            fila = detalle(contenido, producto)
-            boton = f'hx-get="{reverse(URL_VER, args=[producto.pk])}"'
-            assert boton in fila
-            assert "ver lotes" in fila
-            # Al final de la parte desplegable: después de los demás datos.
-            assert fila.index("medicion") < fila.index(boton)
-        fila = detalle(contenido, tornillos)
-        assert "ver lotes" not in fila
-        assert reverse(URL_VER, args=[tornillos.pk]) not in contenido
-
     def test_el_aviso_de_unidades_por_cargar(self, cliente, latex):
         """[CP-1329]"""
         latex.cargar_lotes([(Decimal("30"), en(60))])

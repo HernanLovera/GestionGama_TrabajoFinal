@@ -669,3 +669,49 @@ class TestFallaAlAnular:
         assert "no se pudo anular la venta. intente nuevamente." in la_lista(navegador)
         assert leer(ventas.primera).estado == "Exitosa"
         assert resumen(anuncios) == [(ana, "Anulación de venta", "VTA-00000001", False)]
+
+
+# ############################################################################
+# 20. RECORRIDO COMPLETO DE LOS CASOS DE USO — CU-77, D-951
+# ############################################################################
+
+
+class TestRecorridoCompletoDeLaAnulacion:
+    def test_recorrido_completo_de_la_anulacion_de_una_venta(
+        self, navegador, ana, ventas, anuncios
+    ):
+        """[CP-1704]"""
+        primera = ventas.primera
+        items = list(primera.items.values())
+
+        # 1. El botón de la lista abre la ventana con el detalle y la razón.
+        assert (
+            direccion(VENTANA, primera.pk)
+            in navegador.get(reverse("ventas:ventas")).content.decode()
+        )
+        ventana = abrir(navegador, primera.pk)
+        assert es_la_ventana_de_anulacion(ventana)
+        visible = texto(ventana)
+        assert "vta-00000001" in visible and "tor001" in visible
+        for razon in ("devolución", "mercadería defectuosa", "otro"):
+            assert razon in visible, razon
+
+        # 2. La razón y la nota: se pide la confirmación, la venta sigue igual.
+        notas = "Tornillos oxidados"
+        assert es_la_confirmacion(aceptar(navegador, primera.pk, "Mercadería defectuosa", notas))
+        assert leer(primera).estado == "Exitosa"
+
+        # 3. Confirmar: la venta anulada, la ganancia, la pérdida y el anuncio.
+        respuesta = aplicar(navegador, primera.pk, "Mercadería defectuosa", notas)
+        assert respuesta.headers.get("HX-Refresh") == "true"
+        venta = leer(primera)
+        assert (venta.estado, venta.razon_anulacion, venta.notas_anulacion) == (
+            "Anulada",
+            "Mercadería defectuosa",
+            "Tornillos oxidados",
+        )
+        assert (venta.ganancia, venta.perdida) == (0, Decimal("200.00"))
+        assert list(venta.items.values()) == items
+        assert stock("TOR001") == 35
+        assert resumen(anuncios) == [(ana, "Anulación de venta", "VTA-00000001", True)]
+        assert "venta vta-00000001 anulada con éxito." in la_lista(navegador)
