@@ -19,11 +19,13 @@ carpeta temporal, no a media/.
 """
 
 import html
+import imaplib
 import re
 from decimal import Decimal
 from unittest.mock import patch
 
 import pytest
+from django.core.cache import cache
 from django.db import DatabaseError
 from django.test import Client
 from django.urls import reverse
@@ -38,10 +40,12 @@ from apps.inventario.models import (
     Tamano,
 )
 from apps.proveedores.models import ItemCatalogoPrecios, Proveedor
+from apps.proveedores.tasks import revisar_catalogos_por_correo
 from apps.roles.models import Rol
 from apps.usuarios.tests.ayudantes import crear_usuario, rol_sin_permiso
 
 from .catalogos import xlsx
+from .test_buzon import CasillaSimulada, correo
 
 URL_PROVEEDORES = "proveedores:proveedores"
 URL_GRAFICO = "proveedores:grafico"
@@ -702,3 +706,89 @@ class TestAplicarElPrecio:
         ]
         pantalla = texto(cliente.get(reverse(URL_GRAFICO), {"producto": martillo.pk}))
         assert "no se pudo aplicar el precio de compra." in pantalla
+
+
+# ############################################################################
+# 27. EL RECORRIDO COMPLETO DE UN CATÁLOGO — CU-27, CU-28, CU-38 a CU-40, D-907
+# ############################################################################
+
+
+@pytest.mark.django_db
+class TestRecorridoCompletoDeUnCatalogo:
+    def test_del_catalogo_por_correo_al_precio_aplicado(self, settings, monkeypatch, martillo):
+        """[CP-1630]"""
+        gerente = crear_usuario(roles=Rol.objects.filter(pk=1), correo_usuario="gerente@gama.com")
+        pantalla = Client()
+        pantalla.force_login(gerente)
+
+        # 1. El gerente da de alta a los dos proveedores, sin catálogo.
+        for nombre, correo_proveedor in (
+            ("Distribuidora Pérez", "ventas@perez.com.ar"),
+            ("López Herramientas", "contacto@lopez.com"),
+        ):
+            confirmacion = pantalla.post(
+                reverse("proveedores:confirmar_agregar_proveedor"),
+                {
+                    "nombre_proveedor": nombre,
+                    "correo_proveedor": correo_proveedor,
+                    "direccion_proveedor": "",
+                    "telefono_proveedor": "",
+                },
+                HTTP_HX_REQUEST="true",
+            )
+            pantalla.post(
+                reverse("proveedores:aplicar_agregar_proveedor"),
+                ocultos(confirmacion),
+                HTTP_HX_REQUEST="true",
+            )
+        assert Proveedor.objects.filter(baja=False).count() == 2
+
+        # 2. Los dos mandan su catálogo por correo a la casilla de los catálogos.
+        settings.CATALOGOS_IMAP_HOST = "imap.gama.com"
+        settings.CATALOGOS_IMAP_PUERTO = 993
+        settings.CATALOGOS_IMAP_USUARIO = "catalogos@gama.com"
+        settings.CATALOGOS_IMAP_CONTRASENA = "clave-de-aplicacion"
+        cache.delete("proveedores:revisando_catalogos")
+        casilla = CasillaSimulada(
+            correo(
+                "Distribuidora Pérez <ventas@perez.com.ar>",
+                adjuntos=[
+                    ("perez.xlsx", xlsx([("MAR001", "Martillo carpintero", 1050.32)]).read())
+                ],
+            ),
+            correo(
+                "contacto@lopez.com",
+                adjuntos=[("lopez.xlsx", xlsx([("MAR001", "Martillo 27 mm", 705.31)]).read())],
+            ),
+        )
+        monkeypatch.setattr(imaplib, "IMAP4_SSL", casilla)
+
+        # 3. La revisión programada se ejecuta, como la ejecuta Celery.
+        revisar_catalogos_por_correo()
+        assert casilla.sin_leer() == []
+
+        # 4. En la pestaña del gráfico se busca el producto y se elige.
+        busqueda = pantalla.get(
+            reverse(URL_SUGERENCIAS),
+            {"q": "martillo", "criterio": "nombre"},
+            HTTP_HX_REQUEST="true",
+        )
+        assert f"?producto={martillo.pk}" in busqueda.content.decode()
+        respuesta = grafico(pantalla, martillo.pk)
+        assert sorted((fila[0], fila[3]) for fila in filas(respuesta)) == [
+            ("distribuidora pérez", "$ 1.050,32"),
+            ("lópez herramientas", "$ 705,31"),
+        ]
+
+        # 5. Aplica el precio de la mejor oferta: lo confirma y acepta.
+        fila_de_lopez = pagina(respuesta).split('class="grafico-fila"')[1:]
+        [fila_de_lopez] = [fila for fila in fila_de_lopez if "lópez herramientas" in fila]
+        pedido = html.unescape(re.search(r'hx-get="([^"]+)"', fila_de_lopez).group(1))
+        assert pedido.startswith(reverse(URL_CONFIRMAR))
+        confirmacion = pantalla.get(pedido, HTTP_HX_REQUEST="true")
+        respuesta = aplicar(pantalla, ocultos(confirmacion))
+        assert recarga(respuesta)
+
+        # El inventario queda con el precio de compra del catálogo recibido.
+        martillo.refresh_from_db()
+        assert martillo.precio_compra == Decimal("705.31")

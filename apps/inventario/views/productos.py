@@ -459,7 +459,8 @@ def validar_operacion_fraccionar(request, pk):
     """
     Controla lo que comparten los pedidos del fraccionamiento: que el usuario
     tenga el permiso de fraccionar, que el producto exista y esté activo, que
-    sea un empaquetado fraccionable y que tenga paquetes en stock.
+    sea un empaquetado fraccionable y que tenga paquetes disponibles (en stock
+    y sin reservar).
 
     Devuelve el paquete y None, o None y la respuesta que informa por qué no se
     puede seguir (el modal del fraccionamiento con el aviso).
@@ -475,7 +476,14 @@ def validar_operacion_fraccionar(request, pk):
         elif producto.cant_stock < 1:
             aviso = "No hay paquetes disponibles para fraccionar."
         else:
-            return producto, None
+            # Lo disponible y lo reservado los calcula el formulario.
+            form = FraccionarForm(paquete=producto)
+            if form.disponibles < 1:
+                aviso = (
+                    f"No hay paquetes disponibles para fraccionar ({form.en_reserva} en reserva)."
+                )
+            else:
+                return producto, None
     return None, render(request, PLANTILLA_FRACCIONAR, {"aviso": aviso})
 
 

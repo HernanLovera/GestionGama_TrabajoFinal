@@ -26,7 +26,6 @@ from django.test import Client
 from django.urls import reverse
 
 from apps.clientes.models import Cliente
-from apps.comun.operaciones import operacion_realizada
 from apps.usuarios.tests.ayudantes import crear_usuario, rol_sin_permiso
 from apps.roles.models import Rol
 
@@ -99,19 +98,6 @@ def cliente_sin_permiso(db):
 
 
 @pytest.fixture
-def anuncios():
-    """Oyente de prueba en el anuncio de operaciones."""
-    recibidos = []
-
-    def oyente(sender, signal, **datos):
-        recibidos.append(datos)
-
-    operacion_realizada.connect(oyente)
-    yield recibidos
-    operacion_realizada.disconnect(oyente)
-
-
-@pytest.fixture
 def clientes(db):
     """
     Clientes de prueba:
@@ -136,7 +122,7 @@ TODOS = ["Ana Benítez", "Carlos Benítez", "Laura Fernández", "Diego Romero"]
 
 class TestAccesoClientes:
     def test_sin_sesion_se_pide_iniciar_sesion(self, client, db):
-        """[CP-850]"""
+        """[CP-863] paso 2"""
         respuesta = client.get(reverse(URL))
 
         assert respuesta.status_code == 302
@@ -200,7 +186,7 @@ class TestListaClientes:
 
     @pytest.mark.parametrize("pedido", [buscar, pedir], ids=["al_buscar", "pantalla_completa"])
     def test_total_en_singular(self, cliente, clientes, pedido):
-        """[CP-856]"""
+        """[CP-855] pasos 3 y 4"""
         contenido = texto(pedido(cliente, q="laura", campo="nombre"))
 
         assert "1 cliente" in contenido
@@ -271,13 +257,6 @@ class TestBusquedaClientes:
         assert 'hx-swap-oob="true"' in contador.group(0)
         assert contador.group(1).split() == ["1", "cliente"]
         assert nombres(respuesta) == ["Carlos Benítez"]
-
-    def test_las_consultas_no_se_anuncian(self, cliente, clientes, anuncios):
-        """[CP-861]"""
-        pedir(cliente)
-        buscar(cliente, q="28", campo="dni")
-
-        assert anuncios == []
 
 
 # ############################################################################

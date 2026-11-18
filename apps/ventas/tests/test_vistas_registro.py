@@ -616,7 +616,7 @@ class TestRegistrarUnaVenta:
         ids=["quitar", "confirmar", "volver", "cancelar", "numero", "infinito", "nan"],
     )
     def test_lo_cargado_roto_en_cada_operacion(self, navegador, productos, operacion, cargas):
-        """[CP-710]"""
+        """[CP-697] pasos 2 y 3"""
         respuesta = pedir(
             navegador,
             operacion,
@@ -801,7 +801,7 @@ class TestNumerosFueraDeRangoVenta:
 
     @pytest.mark.parametrize("cantidad", ["1000000", GIGANTE], ids=["un_millon", "gigante"])
     def test_lo_cargado_alterado_fuera_de_rango(self, navegador, productos, cantidad):
-        """[CP-1312]"""
+        """[CP-697] paso 4"""
         respuesta = pedir(
             navegador,
             "agregar_producto",
@@ -812,3 +812,66 @@ class TestNumerosFueraDeRangoVenta:
 
         assert "no se pudo leer la venta en curso. cárguela de nuevo." in texto(respuesta)
         assert cargadas(respuesta) == []
+
+
+# ############################################################################
+# 20. RECORRIDO COMPLETO DE LOS CASOS DE USO — CU-76, D-951
+# ############################################################################
+
+
+class TestRecorridoCompletoDelRegistro:
+    def test_recorrido_completo_del_registro_de_una_venta(
+        self, navegador, ana, productos, anuncios
+    ):
+        """[CP-1703]"""
+        # 1. El botón de la pantalla abre la ventana vacía.
+        assert (
+            reverse("ventas:registrar_venta")
+            in navegador.get(reverse("ventas:ventas")).content.decode()
+        )
+        assert cargadas(pedir(navegador, "registrar_venta")) == []
+
+        # 2. Agregar los productos: cada uno con el descuento que le corresponde.
+        cargada = cargar(navegador, ("TOR001", "2"), ("LAT001", "8"))
+        visible = texto(cargada)
+        assert "tor001 2 $ 224,00 20 % $ 358,40" in visible
+        assert "lat001 6 $ 224,00 30 % $ 940,80" in visible
+        assert all(importe in visible for importe in ("$ 2.240,00", "$ 492,80", "$ 1.747,20"))
+
+        # 3. Confirmar en efectivo: el comprobante y la casilla del cobro, sin registrar.
+        confirmacion = confirmar(navegador, cargada)
+        assert "el cobro fue efectuado" in texto(confirmacion)
+        assert "$ 1.747,20" in texto(confirmacion)
+        assert not Venta.objects.exists()
+
+        # 4. Confirmar el cobro: la venta, el stock, los lotes, la ganancia y el anuncio.
+        respuesta = cobrar(navegador, confirmacion)
+        assert respuesta.headers.get("HX-Refresh") == "true"
+        venta = Venta.objects.get()
+        assert (venta.cod_venta, venta.estado, venta.metodo_de_pago, venta.usuario) == (
+            "VTA-00000001",
+            "Exitosa",
+            "Efectivo",
+            ana,
+        )
+        assert (venta.subtotal, venta.descuento_total, venta.precio_total) == (
+            Decimal("2240.00"),
+            Decimal("492.80"),
+            Decimal("1747.20"),
+        )
+        assert venta.fecha_hora == momento(27, 10, 30)
+        assert sorted(
+            (item.cod_producto, item.cantidad, item.porcentaje_desc) for item in venta.items.all()
+        ) == [("LAT001", 2, 0), ("LAT001", 6, 30), ("TOR001", 2, 20)]
+        assert (stock("TOR001"), stock("LAT001")) == (38, 8)
+        latex = Producto.objects.get(cod_producto="LAT001")
+        assert {
+            lote.fecha_expiracion: lote.cant_unidades
+            for lote in latex.lotes.all()
+            if lote.cant_unidades
+        } == {date(2026, 12, 6): Decimal("8")}
+        assert venta.ganancia == Decimal("747.20")  # 1747,20 − 10 × 100,00
+        assert [(a["usuario"], a["operacion"], a["exito"]) for a in anuncios] == [
+            (ana, "Registro de venta", True)
+        ]
+        assert "vta-00000001 registrada con éxito" in texto(navegador.get(reverse("ventas:ventas")))

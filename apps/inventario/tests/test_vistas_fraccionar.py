@@ -778,3 +778,123 @@ class TestDatosControladosFraccionar:
         assert "está seguro" not in pagina(respuesta)
         assert stocks(paquete, fraccionado) == (Decimal("40"), Decimal("0"))
         assert anuncios == []
+
+
+# ############################################################################
+# 27. CAJA BLANCA DEL FRACCIONAMIENTO — D-910, D-911
+# ############################################################################
+
+
+PENDIENTES = (
+    "apps.inventario.models.producto_en_pedido_pendiente",  # DEP-01
+    "apps.inventario.models.producto_en_consulta_pendiente",  # DEP-02
+    "apps.inventario.models.producto_en_reserva_pendiente",  # DEP-03
+)
+
+
+class TestCajaBlancaFraccionar:
+    def test_el_modelo_rechaza_la_cantidad_al_confirmar(
+        self, cliente, fraccionado, anuncios, reposicion
+    ):
+        """[CP-1631]"""
+        paquete = fraccionado.producto_origen
+        fraccionar = ProductoEmpaquetado.fraccionar
+
+        def con_una_venta_en_el_medio(producto, cantidad):
+            # Entre el control de la pantalla y el fraccionamiento, una venta deja 1 paquete.
+            ProductoEmpaquetado.objects.filter(pk=producto.pk).update(cant_stock=Decimal("1"))
+            return fraccionar(producto, cantidad)
+
+        with patch.object(ProductoEmpaquetado, "fraccionar", con_una_venta_en_el_medio):
+            respuesta = enviar(cliente, URL_CONFIRMAR, paquete, "2")
+
+        assert "HX-Refresh" not in respuesta.headers
+        assert errores(respuesta) == {
+            CAMPO: ["La cantidad a fraccionar supera el stock disponible."]
+        }
+        assert stocks(paquete, fraccionado) == (Decimal("1"), Decimal("0"))
+        assert anuncios == []
+        reposicion.assert_not_called()
+
+    def test_el_producto_se_dio_de_baja_al_confirmar(
+        self, cliente, fraccionado, anuncios, reposicion
+    ):
+        """[CP-1633]"""
+        paquete = fraccionado.producto_origen
+        fraccionar = ProductoEmpaquetado.fraccionar
+
+        def con_una_baja_en_el_medio(producto, cantidad):
+            # Entre el control de la pantalla y el fraccionamiento, otro usuario lo da de baja.
+            otro = ProductoEmpaquetado.objects.get(pk=producto.pk)
+            with (
+                patch(PENDIENTES[0], return_value=False),
+                patch(PENDIENTES[1], return_value=False),
+                patch(PENDIENTES[2], return_value=False),
+                patch("apps.inventario.models.quitar_de_descuentos"),
+            ):
+                otro.dar_baja()
+            return fraccionar(producto, cantidad)
+
+        with patch.object(ProductoEmpaquetado, "fraccionar", con_una_baja_en_el_medio):
+            respuesta = enviar(cliente, URL_CONFIRMAR, paquete, "2")
+
+        assert "HX-Refresh" not in respuesta.headers
+        assert respuesta.context["form"].non_field_errors() == [
+            "No se puede fraccionar: el producto está dado de baja."
+        ]
+        assert "no se puede fraccionar: el producto está dado de baja." in texto_visible(respuesta)
+        paquete.refresh_from_db()
+        assert paquete.baja is True
+        assert stocks(paquete, fraccionado) == (Decimal("40"), Decimal("0"))
+        assert anuncios == []
+        reposicion.assert_not_called()
+
+
+# ############################################################################
+# 29. RECORRIDO COMPLETO DE LOS CASOS DE USO — CU-25, D-947
+# ############################################################################
+
+
+class TestRecorridoCompletoDelFraccionamiento:
+    def test_recorrido_completo_del_fraccionamiento(
+        self, cliente, usuario, datos_paquete, anuncios, reposicion
+    ):
+        """[CP-1700]"""
+        paquete = ProductoEmpaquetado.crear(
+            **dict(
+                datos_paquete,
+                nombre="Bolsa de cemento 25 kg",
+                cod_producto="CEM001",
+                tipo_medicion="Peso",
+                cant_paquete=Decimal("25"),
+                es_fraccionable=True,
+                cod_fraccionable="CEM001F",
+                cant_stock=Decimal("12"),
+                umbral_minimo=5,
+            )
+        )
+        fraccionado = paquete.producto_fraccionado
+
+        # 1. El botón de la lista abre la ventana con los datos del paquete.
+        assert url(URL_FORMULARIO, paquete) in pagina(cliente.get(reverse(URL_INVENTARIO)))
+        ventana = pedir_formulario(cliente, paquete)
+        assert set(ventana.context["form"].fields) == {CAMPO}
+        visible = texto_visible(ventana)
+        assert "posee 12 paquetes disponibles para fraccionar" in visible
+        assert "25 kg" in visible
+
+        # 2. "Guardar" pide la confirmación sin fraccionar.
+        assert "está seguro" in pagina(enviar(cliente, URL_GUARDAR, paquete, "2"))
+        assert stocks(paquete, fraccionado) == (Decimal("12"), Decimal("0"))
+
+        # 3. "Confirmar" fracciona, recalcula los estados, recarga y lo anuncia.
+        respuesta = enviar(cliente, URL_CONFIRMAR, paquete, "2")
+        assert respuesta.headers.get("HX-Refresh") == "true"
+        assert stocks(paquete, fraccionado) == (Decimal("10"), Decimal("50"))
+        assert (paquete.estado_stock, fraccionado.estado_stock) == ("Stock ideal", "Stock ideal")
+        assert [(a["usuario"], a["operacion"], a["exito"]) for a in anuncios] == [
+            (usuario, "Fraccionamiento de producto", True)
+        ]
+        reposicion.assert_not_called()
+        mensaje = pagina(cliente.get(reverse(URL_INVENTARIO))).split('id="tabla-productos"')[0]
+        assert "con éxito" in mensaje

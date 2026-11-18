@@ -217,7 +217,7 @@ class TestCrearLaOrden:
         assert lotes() == [(6, date(2026, 10, 30)), (10, date(2026, 12, 6))]
 
     def test_sin_comentario(self, cajero, productos):
-        """[CP-759]"""
+        """[CP-713] paso 2"""
         orden = leer(OrdenPago.crear(cajero, [("TOR001", d("2"))], ""))
 
         assert (orden.estado, orden.comentario) == ("Pendiente", None)

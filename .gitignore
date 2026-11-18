@@ -12,6 +12,5 @@ coverage.xml
 .docker/
 celerybeat-schedule*
 
-
-# Documentación del trabajo final (no se sube al repositorio)
-docs/
+# Documento del TF (pesado; no se sube)
+docs/TF - 2026 - GestiónGama+.pdf

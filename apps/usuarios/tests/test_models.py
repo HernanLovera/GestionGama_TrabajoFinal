@@ -179,7 +179,7 @@ def roles_iniciales():
 @pytest.mark.django_db
 class TestRegistro:
     def test_registro_con_datos_validos(self, empleado_rol):
-        """[CP-1083]"""
+        """[CP-1283] paso 6"""
         usuario = registrar()
 
         assert usuario == Usuario.objects.get()
@@ -477,7 +477,7 @@ class TestConfirmarORechazar:
 
     @pytest.mark.parametrize("operacion", ["confirmar_registro", "rechazar_registro"])
     def test_solo_un_registro_pendiente(self, perez, gomez, operacion):
-        """[CP-1099] y [CP-1101]"""
+        """[CP-1099]"""
         for usuario in (perez, gomez):
             antes = datos_de(usuario)
             with pytest.raises(ValidationError) as rechazo:
@@ -516,7 +516,7 @@ class TestConfirmarYRechazarALaVez:
 
     @pytest.mark.parametrize("segunda", ["confirmar_registro", "rechazar_registro"])
     def test_el_rechazo_y_otra_operacion_al_mismo_tiempo(self, segunda):
-        """[CP-1135]"""
+        """[CP-1102] pasos 2 y 3"""
         _, empleado = roles_iniciales()
         lopez = crear_usuario(roles=[empleado], estado=PENDIENTE)
 
@@ -1302,3 +1302,54 @@ class TestVinculacionConGoogle:
 
         assert rechazo.value.messages == [YA_VINCULADA]
         assert Usuario.objects.get(pk=perez.pk).id_google_usuario == "google-juan"
+
+
+# ############################################################################
+# 14. CAJA BLANCA DE LAS OPERACIONES — D-924
+# ############################################################################
+
+
+@pytest.mark.django_db
+class TestCajaBlancaConfirmacion:
+    @pytest.mark.parametrize(
+        "dato",
+        [{"dni_usuario": "30123456"}, {"correo_usuario": "juan.perez@gmail.com"}],
+        ids=["dni", "correo"],
+    )
+    def test_la_cuenta_se_creo_por_otro_medio(self, empleado_rol, dato):
+        """[CP-1653]"""
+        with freeze_time(A_LAS_10):
+            registro = Registro.registrar(**DATOS_VALIDOS)
+        otra = crear_usuario(**dato)
+
+        with freeze_time(A_LAS_10 + timedelta(minutes=30)):
+            rechazado(registro.codigo())
+
+        registro.refresh_from_db()
+        assert registro.estado == "Vencido"
+        assert list(Usuario.objects.all()) == [otra]
+
+
+@pytest.mark.django_db(transaction=True)
+class TestCajaBlancaRegistroConGoogle:
+    @pytest.mark.parametrize(
+        "cambio, mensaje",
+        [
+            ({"dni": "32000000", "correo": "otro@gmail.com"}, YA_GOOGLE),
+            ({"id_google": "google-456", "correo": "otro@gmail.com"}, DNI_REPETIDO),
+        ],
+        ids=["cuenta_de_google", "dni"],
+    )
+    def test_dos_registros_con_google_a_la_vez(self, cambio, mensaje):
+        """[CP-1654]"""
+        roles_iniciales()
+
+        esperaba, segunda = segunda_espera(
+            lambda: registrar_con_google(),
+            lambda: registrar_con_google(**cambio),
+        )
+
+        assert esperaba
+        assert isinstance(segunda.get("error"), ValidationError)
+        assert segunda["error"].messages == [mensaje]
+        assert list(Usuario.objects.values_list("id_google_usuario", flat=True)) == ["google-123"]

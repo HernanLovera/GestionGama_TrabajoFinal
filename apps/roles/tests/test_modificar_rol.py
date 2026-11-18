@@ -29,6 +29,7 @@ from django.urls import reverse
 
 from apps.comun.operaciones import operacion_realizada
 from apps.inventario.models import Categoria, FormulaCalculo, Marca, Modelo, Producto, Tamano
+from apps.roles.forms import RolAltaForm
 from apps.roles.models import Permiso, Rol
 from apps.usuarios.tests.ayudantes import crear_usuario
 
@@ -449,3 +450,51 @@ class TestLaCasillaDeCadaModulo:
         casillas = re.findall(r'<input\b[^>]*name="permisos"[^>]*>', contenido)
         assert len(casillas) == Permiso.objects.count()
         assert marcados(respuesta) == {p.pk for p in cajero.permisos.all()}
+
+
+# ############################################################################
+# 10. CAJA BLANCA DE LAS OPERACIONES — D-927
+# ############################################################################
+
+
+@pytest.mark.django_db
+class TestCajaBlancaModificacion:
+    @pytest.mark.parametrize(
+        "nombre, cambio, mensaje",
+        [
+            ("Vendedor", "nombre", REPETIDO),
+            ("Encargado", "baja", DADO_DE_BAJA),
+        ],
+        ids=["otro_tomo_el_nombre", "se_dio_de_baja"],
+    )
+    def test_al_modificar_algo_cambio(self, cliente, cajero, anuncios, nombre, cambio, mensaje):
+        """[CP-1658]"""
+        antes = estado(cajero)
+        confirmacion = aceptar(
+            cliente, cajero.pk, datos(nombre=nombre, permisos=list(cajero.permisos.all()))
+        )
+        assert pide_confirmacion(confirmacion)
+        original = RolAltaForm.is_valid
+        controles = []
+
+        def con_un_cambio_despues(form):
+            """Otro cambia el rol, o toma su nombre, justo después del primer control."""
+            valido = original(form)
+            if not controles:
+                controles.append(valido)
+                if cambio == "nombre":
+                    Rol.crear("Vendedor", "Otro.", [permiso("ventas.ver_ventas")])
+                else:
+                    Rol.objects.get(pk=cajero.pk).dar_baja()
+            return valido
+
+        with patch.object(
+            RolAltaForm, "is_valid", autospec=True, side_effect=con_un_cambio_despues
+        ):
+            respuesta = enviar(cliente, URL_APLICAR, cajero.pk, copia(confirmacion))
+
+        assert not recarga(respuesta)
+        assert mensaje in texto(respuesta)
+        assert estado(cajero)[:2] == antes[:2]
+        assert estado(cajero)[3] == antes[3]
+        assert anuncios == []

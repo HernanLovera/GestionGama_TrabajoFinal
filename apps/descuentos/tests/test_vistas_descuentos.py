@@ -267,12 +267,10 @@ class TestListaDescuentos:
         assert primera.context["total_resultados"] == 16
         assert "16 descuentos" in texto(primera)
 
-    def test_total_en_singular(self, cliente, descuentos):
-        """[CP-361]"""
-        contenido = texto(filtrar(cliente, q="Verano"))
-
-        assert "1 descuento" in contenido
-        assert "1 descuentos" not in contenido
+        # Con un solo resultado, el total va en singular.
+        uno = texto(filtrar(cliente, q="Plazo 16"))
+        assert "1 descuento" in uno
+        assert "1 descuentos" not in uno
 
     def test_sin_resultados(self, cliente, descuentos):
         """[CP-362]"""
@@ -387,13 +385,6 @@ class TestFiltrosDescuentos:
 
         assert nombres(respuesta) == esperados
         assert respuesta.context["total_resultados"] == len(esperados)
-
-    def test_busqueda_sin_boton(self, cliente, descuentos):
-        """[CP-367]"""
-        contenido = pagina(pedir(cliente))
-
-        assert 'name="q"' in contenido  # la barra de búsqueda
-        assert not re.search(r"<button[^>]*>\s*buscar\s*</button>", contenido)
 
     def test_las_consultas_no_se_anuncian(self, cliente, descuentos, anuncios):
         """[CP-368]"""

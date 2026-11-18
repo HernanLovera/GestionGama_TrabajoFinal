@@ -136,7 +136,7 @@ class TestAltaDeCliente:
         assert cliente == Cliente.objects.get()
 
     def test_se_quitan_los_espacios_de_los_extremos(self):
-        """[CP-826]"""
+        """[CP-825] paso 2"""
         cliente = crear(
             nombre="  José María  ",
             apellido="  Núñez Agüero  ",
@@ -385,7 +385,7 @@ class TestModificacionDeCliente:
         assert devuelto == perez
 
     def test_la_modificacion_quita_los_espacios_de_los_extremos(self, perez):
-        """[CP-840]"""
+        """[CP-839] paso 2"""
         perez.modificar(
             nombre="  Juan Carlos  ",
             apellido=" Pérez ",
@@ -432,7 +432,7 @@ class TestModificacionDeCliente:
         assert datos_de(perez) == antes
 
     def test_modificar_a_un_telefono_o_un_correo_de_otro_cliente(self, perez, lopez):
-        """[CP-842]"""
+        """[CP-837] paso 2"""
         modificar(lopez, correo="juan.perez@gmail.com", telefono="3874123456")
 
         assert datos_de(lopez)[3:5] == datos_de(perez)[3:5]

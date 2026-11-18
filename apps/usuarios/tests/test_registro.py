@@ -24,6 +24,7 @@ import html
 import re
 from datetime import datetime, timedelta
 from smtplib import SMTPException
+from unittest.mock import patch
 from urllib.parse import urlsplit
 
 import pytest
@@ -34,6 +35,7 @@ from freezegun import freeze_time
 
 from apps.comun.operaciones import operacion_realizada
 from apps.roles.models import Rol
+from apps.usuarios.forms import RegistroForm
 from apps.usuarios.models import Registro, Usuario
 
 from .ayudantes import crear_usuario
@@ -674,3 +676,53 @@ class TestConfirmacionDelCorreo:
         assert CONFIRMADO in texto(respuesta)
         assert DESPUES in texto(respuesta)
         assert int(client.session["_auth_user_id"]) == gerente.pk
+
+
+# ############################################################################
+# 19. CAJA BLANCA DE LAS OPERACIONES — D-924
+# ############################################################################
+
+
+class TestCajaBlancaRegistro:
+    def test_al_guardar_otra_persona_registro_el_mismo_dni(
+        self, client, gerente, anuncios, mailoutbox, django_capture_on_commit_callbacks
+    ):
+        """[CP-1652]"""
+        ventana = registrar(client, DATOS)
+        assert abre_la_ventana(ventana)
+        original = RegistroForm.is_valid
+        controles = []
+
+        def con_otro_registro_despues(form):
+            """
+            Otra persona registra el mismo DNI justo después del primer control
+            del formulario, antes del guardado, en su propia transacción.
+            """
+            valido = original(form)
+            if not controles:
+                controles.append(valido)
+                Registro.registrar(
+                    "Ana",
+                    "Gómez",
+                    "30123456",
+                    "ana.gomez@gmail.com",
+                    "3875000111",
+                    "Mitre 45",
+                    CONTRASENA,
+                )
+            return valido
+
+        with patch.object(
+            RegistroForm, "is_valid", autospec=True, side_effect=con_otro_registro_despues
+        ):
+            with django_capture_on_commit_callbacks(execute=True):
+                respuesta = aceptar(client, copia(ventana))
+
+        assert "HX-Redirect" not in respuesta.headers
+        assert PENDIENTE_DNI in texto(respuesta)
+        assert list(Registro.objects.values_list("correo_registro", flat=True)) == [
+            "ana.gomez@gmail.com"
+        ]
+        assert not registrado()
+        assert mailoutbox == []
+        assert anuncios == []

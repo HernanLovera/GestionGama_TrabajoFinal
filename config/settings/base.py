@@ -246,6 +246,12 @@ CELERY_BEAT_SCHEDULE = {
         # que vencieron, aunque nadie esté usando el sistema.
         "schedule": crontab(minute="*"),
     },
+    "cancelar-reservas-vencidas": {
+        "task": "apps.ventas.tasks.cancelar_reservas_vencidas",
+        # Cada hora en punto: cancela las reservas vencidas y avisa al cliente y
+        # al gerente, aunque nadie esté usando el sistema.
+        "schedule": crontab(minute=0),
+    },
     "avisar-sesiones-vencidas": {
         "task": "apps.usuarios.tasks.avisar_sesiones_vencidas",
         # Cada 5 minutos: avisa al gerente de las sesiones que vencieron por

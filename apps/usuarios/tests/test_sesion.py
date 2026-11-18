@@ -254,7 +254,7 @@ class TestInicioDeSesion:
         assert anuncios == []
 
     def test_una_cuenta_dada_de_baja(self, client, ana, anuncios):
-        """[CP-1145]"""
+        """[CP-1144] pasos 3 y 4"""
         con_la_correcta = entrar(client, "ana@gama.com", CONTRASENA)
         assert INACTIVA in texto(con_la_correcta)
         assert not con_sesion(client)
@@ -561,7 +561,7 @@ class TestSesionVencida:
         assert Session.objects.filter(session_key=vigente).exists()
 
     def test_la_tarea_corre_cada_5_minutos(self, settings):
-        """[CP-1159]"""
+        """[CP-1158] paso 2"""
         programadas = [
             tarea
             for tarea in settings.CELERY_BEAT_SCHEDULE.values()

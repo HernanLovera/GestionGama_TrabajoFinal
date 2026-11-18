@@ -331,3 +331,36 @@ class TestEstadoPlazo:
             }
         ]
         assert mensaje_arriba_de_la_lista(pantalla_recargada(cliente), aviso)
+
+
+# ############################################################################
+# 25. CAJA BLANCA DE LA ACTIVACIÓN Y LA DESACTIVACIÓN — D-914, D-915
+# ############################################################################
+
+
+class TestCajaBlancaEstadoPlazo:
+    @pytest.mark.parametrize("nombre_url", [URL_ACTIVAR, URL_DESACTIVAR])
+    def test_el_descuento_se_dio_de_baja_en_ese_instante(
+        self, cliente, desc_plazo, anuncios, nombre_url
+    ):
+        """[CP-1643]"""
+        operacion = "activar" if nombre_url == URL_ACTIVAR else "desactivar"
+        if operacion == "activar":
+            desc_plazo.desactivar()
+        original = getattr(DescPorPlazo, operacion)
+
+        def con_una_baja_en_el_medio(descuento):
+            # Entre el control de la pantalla y el guardado, otro usuario lo da de baja.
+            DescPorPlazo.objects.get(pk=descuento.pk).dar_baja()
+            return original(descuento)
+
+        with patch.object(DescPorPlazo, operacion, con_una_baja_en_el_medio):
+            respuesta = pedir(cliente, nombre_url, desc_plazo.pk)
+
+        assert respuesta.headers.get("HX-Refresh") == "true"
+        assert mensaje_arriba_de_la_lista(
+            pantalla_recargada(cliente), "el descuento está dado de baja."
+        )
+        desc_plazo.refresh_from_db()
+        assert desc_plazo.baja is True
+        assert anuncios == []

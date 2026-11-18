@@ -172,7 +172,7 @@ class TestAdminVentas:
             assert [filtro.field_path for filtro in respuesta.context["cl"].filter_specs] == filtros
 
     def test_el_detalle_de_una_venta_y_de_una_reserva(self, navegador_admin, ventas_y_reservas):
-        """[CP-1014]"""
+        """[CP-1012] pasos 3 y 4"""
         venta = Venta.objects.get(cod_venta="VTA-00000001")
         contenido = navegador_admin.get(pagina(Venta, "change", venta.pk)).content.decode()
         assert "VTA-00000001" in contenido

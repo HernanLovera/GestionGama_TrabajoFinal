@@ -209,7 +209,7 @@ class TestLosPermisos:
         assert anuncios == []
 
     def test_los_permisos_del_rol_de_gerente(self, cliente):
-        """[CP-1227]"""
+        """[CP-1226] paso 3"""
         contenido = texto(ventana(cliente, URL_PERMISOS, 1))
 
         assert "Gerente" in contenido
@@ -250,7 +250,7 @@ class TestLosUsuarios:
         assert anuncios == []
 
     def test_los_usuarios_pendientes(self, cliente):
-        """[CP-1229]"""
+        """[CP-1228] paso 3"""
         obtenidas = filas(ventana(cliente, URL_USUARIOS, 2))
 
         assert [fila for fila, _ in obtenidas] == [
@@ -261,7 +261,7 @@ class TestLosUsuarios:
         assert "tag-pendiente" in obtenidas[2][1]
 
     def test_un_rol_sin_usuarios(self, cliente, encargado):
-        """[CP-1230]"""
+        """[CP-1228] paso 4"""
         respuesta = ventana(cliente, URL_USUARIOS, encargado.pk)
 
         assert "Encargado de depósito" in texto(respuesta)

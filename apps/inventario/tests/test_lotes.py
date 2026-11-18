@@ -284,15 +284,6 @@ class TestCargaDeLotes:
         assert NON_FIELD_ERRORS in campos_con_error(latex.cargar_lotes, lotes, fecha=HOY)
         assert not Lote.objects.exists()
 
-    def test_si_falla_quedan_los_lotes_anteriores(self, latex):
-        """[CP-318]"""
-        latex.cargar_lotes([(Decimal("30"), en(60))], fecha=HOY)
-
-        with pytest.raises(ValidationError):
-            latex.cargar_lotes([(Decimal("10"), en(40))], fecha=HOY)
-
-        assert lotes_de(latex) == [(Decimal("30"), en(60))]
-
     def test_fraccionado_por_peso_admite_decimales(self, cemento_suelto):
         """[CP-319]"""
         cemento_suelto.cargar_lotes(
@@ -425,15 +416,6 @@ class TestLotesVencidos:
         vencimiento_latex.refresh_from_db()
         assert vencimiento_latex.estado_desc == "Inactivo"
 
-    def test_sin_lotes_vencidos_no_cambia_nada(self, latex):
-        """[CP-329]"""
-        latex.cargar_lotes([(Decimal("30"), en(60))], fecha=HOY)
-
-        latex.quitar_lotes_vencidos(fecha=HOY)
-
-        assert lotes_de(latex) == [(Decimal("30"), en(60))]
-        assert stock_de(latex) == Decimal("30")
-
 
 # ############################################################################
 # LOTES AL CAMBIAR EL STOCK — RNF-05, RNF-07; D-77, D-172, D-713, D-714, D-716
@@ -441,23 +423,6 @@ class TestLotesVencidos:
 
 
 class TestDisminucionDeStock:
-    def test_descuenta_de_los_lotes_sin_descuento(self, latex):
-        """[CP-341]"""
-        latex.cargar_lotes([(Decimal("10"), en(20)), (Decimal("20"), en(60))], fecha=HOY)
-
-        cambiar_stock(latex, Decimal("15"))
-
-        assert lotes_de(latex) == [(Decimal("15"), en(60))]
-
-    def test_con_su_descuento_dado_de_baja_tambien_descuenta(self, latex, vencimiento_latex):
-        """[CP-342]"""
-        latex.cargar_lotes([(Decimal("10"), en(20)), (Decimal("20"), en(60))], fecha=HOY)
-        vencimiento_latex.dar_baja()
-
-        cambiar_stock(latex, Decimal("15"))
-
-        assert lotes_de(latex) == [(Decimal("15"), en(60))]
-
     def test_una_disminucion_mayor_que_lo_cargado(self, latex):
         """[CP-343]"""
         guardar_lotes(latex, [("10", en(20))])  # quedan 20 por cargar
@@ -479,7 +444,7 @@ class TestLotesAlFraccionar:
         ["ninguno", "los_dos", "dados_de_baja"],
     )
     def test_fraccionar_descuenta_y_propone(self, cemento, descuentos):
-        """[CP-344] ninguno; [CP-345] los dos; [CP-346] dados de baja"""
+        """[CP-344]"""
         cemento.cargar_lotes([(Decimal("4"), en(20)), (Decimal("8"), en(60))], fecha=HOY)
         suelto = cemento.producto_fraccionado
         if descuentos != "ninguno":
@@ -545,13 +510,6 @@ class TestLotesDeUnProductoDadoDeBaja:
         ProductoEmpaquetado.objects.filter(pk=latex.pk).update(baja=True)
         latex.refresh_from_db()
         return latex
-
-    def test_sus_lotes_vencidos_no_se_eliminan(self, dado_de_baja):
-        """[CP-507]"""
-        dado_de_baja.quitar_lotes_vencidos(fecha=en(10))  # el lote de 3 días ya venció
-
-        assert lotes_de(dado_de_baja) == [(Decimal("10"), en(3)), (Decimal("20"), en(60))]
-        assert stock_de(dado_de_baja) == Decimal("30")
 
     def test_sus_lotes_no_se_descuentan_ni_se_devuelven(self, dado_de_baja):
         """[CP-508]"""

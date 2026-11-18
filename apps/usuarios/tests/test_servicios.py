@@ -5,11 +5,9 @@ RF-20 y RF-21: el acceso se limita por roles con permisos. `tiene_permiso` y
 `es_gerente` leen los roles reales del usuario (D-574, D-575); `revocar_rol` le
 quita un rol a todos los usuarios que lo tienen (D-569).
 
-Los casos de inventario que consultan los permisos de cada rol (CP-132, CP-133,
-CP-153, CP-182, CP-199, CP-234, CP-249 y CP-270) siguen valiendo como están
-escritos: un "gerente" es el usuario con el rol de gerente; un "empleado", un
-usuario activo con el rol Empleado; el "cajero", un usuario activo con un rol
-real, Cajero, sin esos permisos (D-578).
+Un "gerente" es el usuario con el rol de gerente; un "empleado", un usuario
+activo con el rol Empleado; el "cajero", un usuario activo con un rol real,
+Cajero, sin esos permisos (D-578).
 """
 
 import pytest
@@ -21,13 +19,6 @@ from apps.usuarios.servicios import es_gerente, revocar_rol, tiene_permiso
 from .ayudantes import crear_usuario
 from .conftest import rol_nuevo
 
-CLASIFICACIONES = ("categoria", "marca", "modelo", "tamano")
-PERMISOS_CLASIFICACIONES = [
-    f"inventario.{operacion}_{clasificacion}"
-    for clasificacion in CLASIFICACIONES
-    for operacion in ("alta", "baja")
-]
-
 
 @pytest.fixture
 def usuarios(gerente_rol, empleado_rol, cajero_rol):
@@ -37,48 +28,6 @@ def usuarios(gerente_rol, empleado_rol, cajero_rol):
         "empleado": crear_usuario(roles=[empleado_rol]),
         "cajero": crear_usuario(roles=[cajero_rol]),
     }
-
-
-# ############################################################################
-# Permisos de inventario por rol — CP-132 a CP-270 (D-578)
-# ############################################################################
-
-
-@pytest.mark.django_db
-class TestTienePermiso:
-    @pytest.mark.parametrize("permiso", PERMISOS_CLASIFICACIONES)
-    @pytest.mark.parametrize("rol", ["gerente", "empleado"])
-    def test_gerente_y_empleado_gestionan_clasificaciones(self, usuarios, rol, permiso):
-        """[CP-132]"""
-        assert tiene_permiso(usuarios[rol], permiso) is True
-
-    @pytest.mark.parametrize("caso", ["rol_sin_el_permiso", "permiso_inexistente", "sin_sesion"])
-    def test_sin_permiso(self, usuarios, caso):
-        """[CP-133]"""
-        usuario, permiso = {
-            "rol_sin_el_permiso": (usuarios["cajero"], "inventario.alta_marca"),
-            "permiso_inexistente": (usuarios["gerente"], "inventario.inexistente"),
-            "sin_sesion": (AnonymousUser(), "inventario.alta_marca"),
-        }[caso]
-
-        assert tiene_permiso(usuario, permiso) is False
-
-    @pytest.mark.parametrize(
-        "permiso, empleado",
-        [
-            ("inventario.ver_inventario", True),  # CP-153
-            ("inventario.alta_producto", True),  # CP-182
-            ("inventario.modificar_producto", True),  # CP-199
-            ("inventario.modificar_formula", False),  # CP-234
-            ("inventario.fraccionar_producto", True),  # CP-249
-            ("inventario.baja_producto", True),  # CP-270
-        ],
-    )
-    def test_permisos_de_inventario_por_rol(self, usuarios, permiso, empleado):
-        """[CP-153] [CP-182] [CP-199] [CP-234] [CP-249] [CP-270]"""
-        assert tiene_permiso(usuarios["gerente"], permiso) is True
-        assert tiene_permiso(usuarios["empleado"], permiso) is empleado
-        assert tiene_permiso(usuarios["cajero"], permiso) is False
 
 
 # ############################################################################

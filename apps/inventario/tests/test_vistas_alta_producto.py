@@ -50,6 +50,7 @@ from apps.comun.operaciones import operacion_realizada
 from apps.descuentos.models import DescPorExpiracion
 from apps.inventario.models import (
     Categoria,
+    FormulaCalculo,
     Marca,
     Modelo,
     Producto,
@@ -881,3 +882,177 @@ class TestNumerosFueraDeRangoAlta:
             assert "está seguro" not in pagina(respuesta)
         assert not Producto.objects.exists()
         assert anuncios == []
+
+
+# ############################################################################
+# 27. CAJA BLANCA DEL ALTA — D-910
+# ############################################################################
+
+
+class TestCajaBlancaAlta:
+    def test_el_modelo_rechaza_el_codigo_al_registrar(self, cliente, datos_paquete, anuncios):
+        """[CP-1634]"""
+        crear = ProductoEmpaquetado.crear
+
+        def con_un_alta_en_el_medio(**datos):
+            # Entre la validación del formulario y el registro, otro usuario
+            # registra un producto con el mismo código.
+            crear(**dict(datos_paquete, nombre="Registrado mientras tanto"))
+            return crear(**datos)
+
+        with patch.object(ProductoEmpaquetado, "crear", side_effect=con_un_alta_en_el_medio):
+            respuesta = enviar(cliente, URL_CONFIRMAR, formulario(datos_paquete))
+
+        assert "HX-Refresh" not in respuesta.headers
+        assert "cod_producto" in errores(respuesta)
+        assert list(Producto.objects.values_list("nombre", flat=True)) == [
+            "Registrado mientras tanto"
+        ]
+        assert anuncios == []
+
+    def test_el_precio_de_venta_superaria_el_maximo(self, cliente, datos_paquete, anuncios):
+        """[CP-1635]"""
+        FormulaCalculo.obtener_formula().modificar(21, 9880)  # factor 100,01
+
+        respuesta = enviar(
+            cliente, URL_AGREGAR, formulario(datos_paquete, precio_compra="99999999.99")
+        )
+
+        assert errores(respuesta)["precio_compra"] == [
+            "Con ese precio de compra, el precio de venta supera el máximo permitido."
+        ]
+        assert "está seguro" not in pagina(respuesta)
+        assert not Producto.objects.exists()
+        assert anuncios == []
+
+
+# ############################################################################
+# 29. RECORRIDO COMPLETO DE LOS CASOS DE USO — CU-01, CU-04, D-947
+# ############################################################################
+
+
+class TestRecorridoCompletoDelAlta:
+    def test_recorrido_completo_del_alta_de_un_producto_empaquetado(
+        self, cliente, usuario, datos_paquete, anuncios
+    ):
+        """[CP-1698]"""
+        # 1. El botón de la pantalla abre el formulario, con las clasificaciones activas.
+        assert reverse(URL_FORMULARIO) in pagina(cliente.get(reverse(URL_INVENTARIO)))
+        campos = cliente.get(reverse(URL_FORMULARIO), HTTP_HX_REQUEST="true").context["form"].fields
+        for campo in (
+            "cod_producto",
+            "nombre",
+            "marca",
+            "modelo",
+            "categoria",
+            "tamano",
+            "tipo_medicion",
+            "es_fraccionable",
+            "es_expirable",
+            "cant_paquete",
+            "cant_stock",
+            "precio_compra",
+            "umbral_minimo",
+            "cant_reposicion",
+        ):
+            assert campo in campos, campo
+        assert set(campos["marca"].queryset) == {datos_paquete["marca"]}
+
+        # 2. "Agregar" pide la confirmación sin registrar nada.
+        datos = formulario(datos_paquete, cod_producto="tor001")
+        assert "está seguro" in pagina(enviar(cliente, URL_AGREGAR, datos))
+        assert not Producto.objects.exists()
+
+        # 3. "Confirmar" registra el producto con su precio de venta, recarga y lo anuncia.
+        respuesta = enviar(cliente, URL_CONFIRMAR, datos)
+        assert respuesta.headers.get("HX-Refresh") == "true"
+        paquete = ProductoEmpaquetado.objects.get()
+        assert (
+            paquete.cod_producto,
+            paquete.nombre,
+            paquete.marca,
+            paquete.modelo,
+            paquete.categoria,
+            paquete.tamano,
+            paquete.tipo_medicion,
+            paquete.es_fraccionable,
+            paquete.es_expirable,
+            paquete.cant_paquete,
+            paquete.cant_stock,
+            paquete.precio_compra,
+            paquete.umbral_minimo,
+            paquete.cant_reposicion,
+        ) == (
+            "TOR001",
+            "Caja de tornillos 6x40",
+            datos_paquete["marca"],
+            datos_paquete["modelo"],
+            datos_paquete["categoria"],
+            datos_paquete["tamano"],
+            "Unidades",
+            False,
+            False,
+            100,
+            40,
+            1000,
+            10,
+            20,
+        )
+        assert str(paquete.precio_venta) == "2240.00"
+        assert paquete.estado_stock == "Stock ideal"
+        assert [(a["usuario"], a["operacion"], a["exito"]) for a in anuncios] == [
+            (usuario, "Alta de producto", True)
+        ]
+        contenido = pagina(cliente.get(reverse(URL_INVENTARIO)))
+        mensaje, lista = contenido.split('id="tabla-productos"', 1)
+        assert "registrado con éxito" in mensaje
+        assert "tor001" in lista
+
+    def test_recorrido_completo_del_alta_automatica_del_fraccionado(
+        self, cliente, usuario, datos_paquete, anuncios
+    ):
+        """[CP-1699]"""
+        datos = formulario(
+            datos_paquete,
+            nombre="Bolsa de cemento 25 kg",
+            cod_producto="CEM001",
+            tipo_medicion="Peso",
+            es_fraccionable=True,
+            cod_fraccionable="CEM001F",
+            cant_paquete=25,
+            cant_stock=12,
+            umbral_minimo=5,
+        )
+        assert "está seguro" in pagina(enviar(cliente, URL_AGREGAR, datos))
+        enviar(cliente, URL_CONFIRMAR, datos)
+
+        paquete = ProductoEmpaquetado.objects.get(cod_producto="CEM001")
+        fraccionado = ProductoFraccionado.objects.get(cod_producto="CEM001F")
+        assert fraccionado.producto_origen == paquete
+        assert (
+            fraccionado.nombre,
+            fraccionado.marca,
+            fraccionado.modelo,
+            fraccionado.categoria,
+            fraccionado.tamano,
+            fraccionado.tipo_medicion,
+            fraccionado.es_expirable,
+        ) == (
+            "Bolsa de cemento 25 kg - a granel",
+            paquete.marca,
+            paquete.modelo,
+            paquete.categoria,
+            paquete.tamano,
+            "Peso",
+            False,
+        )
+        assert str(fraccionado.precio_venta) == "89.60"  # 2240,00 / 25, el kilo
+        assert fraccionado.cant_stock == 0
+        assert fraccionado.estado_stock == "Sin stock"
+        assert [(a["operacion"], a["detalle"], a["exito"]) for a in anuncios] == [
+            ("Alta de producto", "Bolsa de cemento 25 kg y Bolsa de cemento 25 kg - a granel", True)
+        ]
+        contenido = pagina(cliente.get(reverse(URL_INVENTARIO)))
+        mensaje, lista = contenido.split('id="tabla-productos"', 1)
+        assert "registrados con éxito" in mensaje and "a granel" in mensaje
+        assert "cem001f" in lista

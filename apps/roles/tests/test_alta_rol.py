@@ -27,6 +27,7 @@ import pytest
 from django.urls import reverse
 
 from apps.comun.operaciones import operacion_realizada
+from apps.roles.forms import RolAltaForm
 from apps.roles.models import Permiso, Rol
 from apps.usuarios.tests.ayudantes import crear_usuario
 
@@ -376,3 +377,38 @@ class TestLaCasillaDeCadaModulo:
         casillas = re.findall(r'<input\b[^>]*name="permisos"[^>]*>', contenido)
         assert len(casillas) == Permiso.objects.count()
         assert marcados(respuesta) == set()
+
+
+# ############################################################################
+# 10. CAJA BLANCA DE LAS OPERACIONES — D-927
+# ############################################################################
+
+
+@pytest.mark.django_db
+class TestCajaBlancaAlta:
+    def test_al_registrar_otro_registro_el_mismo_nombre(self, cliente, anuncios):
+        """[CP-1657]"""
+        confirmacion = aceptar(cliente, datos())
+        assert pide_confirmacion(confirmacion)
+        original = RolAltaForm.is_valid
+        controles = []
+
+        def con_otro_alta_despues(form):
+            """Otro registra un rol con el mismo nombre justo después del primer control."""
+            valido = original(form)
+            if not controles:
+                controles.append(valido)
+                Rol.crear("Supervisor", "Otro.", dos_permisos())
+            return valido
+
+        with patch.object(
+            RolAltaForm, "is_valid", autospec=True, side_effect=con_otro_alta_despues
+        ):
+            respuesta = enviar(cliente, URL_APLICAR, copia(confirmacion))
+
+        assert not recarga(respuesta)
+        assert REPETIDO in texto(respuesta)
+        assert list(
+            Rol.objects.filter(nombre_rol="Supervisor").values_list("descripcion", flat=True)
+        ) == ["Otro."]
+        assert anuncios == []

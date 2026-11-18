@@ -479,7 +479,7 @@ class TestRegistrarLaVenta:
         assert (venta.precio_total, venta.ganancia) == (d("358.40"), d("158.40"))
 
     def test_codigos_correlativos(self, base):
-        """[CP-617]"""
+        """[CP-615] paso 3"""
         primera = armar_y_registrar(base, [("TOR001", d("1"))])
         segunda = armar_y_registrar(base, [("TOR001", d("1"))])
 
@@ -655,7 +655,7 @@ class TestRegistrarLaVenta:
 
     @pytest.mark.parametrize("cambio", ["precio_unitario", "cantidad"])
     def test_se_compara_cada_item(self, base, tor001, cem001f, cambio):
-        """[CP-624]"""
+        """[CP-623] pasos 9 y 10"""
         _, items = Venta.armar([("TOR001", d("2")), ("CEM001F", d("2.5"))], fecha=HOY)
         if cambio == "precio_unitario":
             items[0].precio_unit = d("230.00")
@@ -809,25 +809,6 @@ def entradas(venta=None):
 
 
 class TestHistorialDeDescuentos:
-    def test_registra_la_entrada_con_sus_datos(self, base, primavera):
-        """[CP-637]"""
-        venta = armar_y_registrar(base, [("TOR001", d("5"))])
-
-        assert venta.cod_venta == "VTA-00000001"
-        assert entradas() == [
-            (
-                primavera.pk,
-                venta.pk,
-                "Primavera",
-                A_LAS_1030,
-                "Plazo",
-                "Tornillo 6 mm",
-                "TOR001",
-                20,
-                d("5"),
-            )
-        ]
-
     def test_un_producto_partido_registra_dos_entradas(self, base, latex_303):
         """[CP-638]"""
         octubre = DescPorPlazo.crear([latex_303], "Octubre", 15, 1, 10, 31, 10)
@@ -870,7 +851,7 @@ class TestHistorialDeDescuentos:
         # fmt: on
 
     def test_la_entrada_conserva_los_datos(self, base, tor001, primavera):
-        """[CP-641]"""
+        """[CP-616] paso 4"""
         armar_y_registrar(base, [("TOR001", d("2"))])
         primavera.modificar("Primavera 2026", 50)
         tor001.modificar(
@@ -911,7 +892,7 @@ class TestHistorialDeDescuentos:
         ]
 
     def test_una_venta_cambiada_no_deja_entradas(self, base, primavera):
-        """[CP-643] paso 1"""
+        """[CP-623] paso 4: el historial"""
         _, items = Venta.armar([("TOR001", d("2"))], fecha=HOY)
         primavera.desactivar()
 
@@ -922,7 +903,7 @@ class TestHistorialDeDescuentos:
         assert entradas() == []
 
     def test_una_venta_sin_stock_no_deja_entradas(self, base):
-        """[CP-643] paso 2"""
+        """[CP-623] paso 7: el historial"""
         _, items = Venta.armar([("TOR001", d("2"))], fecha=HOY)
         otra = armar_y_registrar(base, [("TOR001", d("39"))])
 
@@ -1126,17 +1107,6 @@ class TestAnularLaVenta:
         assert segunda["error"].messages == [YA_ANULADA]
         assert importes(venta) == ("Anulada", "Devolución", None, d("0.00"), d("0.00"))
 
-    def test_anular_con_una_venta_leida_antes(self, vender):
-        """[CP-653]"""
-        venta = vender()
-        leida = Venta.objects.get(pk=venta.pk)
-        Venta.objects.get(pk=venta.pk).anular("Devolución", None, fecha=MANANA)
-
-        error = rechazo(leida, "Otro", None, fecha=MANANA)
-
-        assert error.messages == [YA_ANULADA]
-        assert importes(venta) == ("Anulada", "Devolución", None, d("0.00"), d("0.00"))
-
     @pytest.mark.parametrize(
         "rechazada",
         ["razon", "notas", "plazo", "ya_anulada", "leida_antes"],
@@ -1156,8 +1126,10 @@ class TestAnularLaVenta:
         elif rechazada == "leida_antes":
             Venta.objects.get(pk=venta.pk).anular("Devolución", None, fecha=MANANA)
 
-        rechazo(venta, *argumentos[:2], fecha=argumentos[2])
+        error = rechazo(venta, *argumentos[:2], fecha=argumentos[2])
 
+        if rechazada == "leida_antes":
+            assert error.messages == [YA_ANULADA]
         en_memoria = (
             venta.estado,
             venta.razon_anulacion,

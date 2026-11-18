@@ -6,6 +6,7 @@ from datetime import date
 from decimal import Decimal
 
 from django.db import transaction
+from django.db.models import Sum
 from django.utils import timezone
 
 
@@ -83,6 +84,103 @@ def descuento_en_reserva_pendiente(descuento):
     return ItemReserva.objects.filter(
         descuento_id=descuento.pk, reserva__estado=Reserva.Estado.PENDIENTE
     ).exists()
+
+
+def items_reservados(producto, ahora=None):
+    """
+    Los items del producto que tienen sus unidades reservadas en ese momento
+    (por defecto, ahora): los de las reservas pendientes que todavía no
+    vencieron. No cuentan las reservas con un cobro con Mercado Pago en curso:
+    su stock ya lo apartó la orden.
+    """
+    from apps.ventas.models import ItemReserva, OrdenPago, Reserva
+
+    ahora = ahora or timezone.now()
+    return ItemReserva.objects.filter(
+        producto=producto,
+        reserva__estado=Reserva.Estado.PENDIENTE,
+        reserva__fecha_hora__gt=ahora - Reserva.DURACION,
+    ).exclude(reserva__ordenes_de_pago__estado=OrdenPago.Estado.PENDIENTE)
+
+
+def unidades_reservadas(producto, ahora=None):
+    """
+    Las unidades del producto apartadas por las reservas pendientes en ese
+    momento (por defecto, ahora): no se pueden vender, cobrar ni fraccionar,
+    aunque siguen en el stock. El paquete y su fraccionado se consultan por
+    separado.
+
+    Recibe: el producto (empaquetado o fraccionado) y el momento.
+    Devuelve: la cantidad (0 si no tiene reservas).
+    """
+    return items_reservados(producto, ahora).aggregate(total=Sum("cantidad"))["total"] or Decimal(
+        "0"
+    )
+
+
+def unidades_reservadas_por_lote(producto, ahora=None):
+    """
+    Las unidades reservadas de cada lote del producto en ese momento (por
+    defecto, ahora): las de los items con descuento por expiración, que
+    guardan la fecha de vencimiento de su lote. Los items sin lote no están.
+
+    Recibe: el producto (empaquetado o fraccionado) y el momento.
+    Devuelve: {fecha de vencimiento: unidades}.
+    """
+    por_lote = {}
+    for vence, cantidad in (
+        items_reservados(producto, ahora)
+        .filter(fecha_expiracion_lote__isnull=False)
+        .values_list("fecha_expiracion_lote", "cantidad")
+    ):
+        por_lote[vence] = por_lote.get(vence, Decimal("0")) + cantidad
+    return por_lote
+
+
+def cancelar_reservas_vencidas(ahora=None):
+    """
+    Cancela las reservas pendientes vencidas en ese momento (por defecto,
+    ahora): las que cumplieron la duración de una reserva. Quedan "Anulada",
+    con sus items y sus importes. Anuncia cada cancelación, como una operación
+    del sistema, y pide el correo al cliente, que sale cuando se confirma la
+    operación.
+
+    Cada reserva se bloquea y se vuelve a leer: si otro la está confirmando o
+    cancelando, espera y ve lo que dejó. Una reserva que ya no está pendiente
+    no se toca, ni una con un cobro con Mercado Pago en curso; si la orden no
+    se aprueba, la cancela la llamada siguiente.
+
+    Recibe: el momento.
+    Devuelve: las reservas canceladas.
+    """
+    from apps.clientes.servicios import notificar_cancelacion_reserva
+    from apps.comun.operaciones import operacion_realizada
+    from apps.ventas.models import Reserva
+
+    ahora = ahora or timezone.now()
+    vencidas = Reserva.objects.filter(
+        estado=Reserva.Estado.PENDIENTE, fecha_hora__lte=ahora - Reserva.DURACION
+    ).order_by("pk")
+    canceladas = []
+    for reserva in vencidas:
+        with transaction.atomic():
+            bloqueada = Reserva.objects.select_for_update().get(pk=reserva.pk)
+            pendiente = bloqueada.estado == Reserva.Estado.PENDIENTE
+            if not pendiente or bloqueada.orden_pendiente() is not None:
+                continue
+            bloqueada.estado = Reserva.Estado.ANULADA
+            bloqueada.save(update_fields=["estado"])
+        operacion_realizada.send_robust(
+            sender=None,
+            usuario=None,
+            operacion="Cancelación automática de reserva",
+            detalle=f"{bloqueada.cod_reserva} (pasaron 48 horas)",
+            exito=True,
+            error=None,
+        )
+        notificar_cancelacion_reserva(bloqueada, vencida=True)
+        canceladas.append(bloqueada)
+    return canceladas
 
 
 def lotes_apartados():

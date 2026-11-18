@@ -22,6 +22,7 @@ from unittest.mock import patch
 import pytest
 from django.core.exceptions import ValidationError
 from django.db import connection, transaction
+from freezegun import freeze_time
 
 from apps.descuentos.models import DescPorExpiracion, DescPorPlazo
 from apps.inventario.models import Producto, ProductoEmpaquetado
@@ -197,6 +198,8 @@ def pendiente(cliente, tor001, verano, numero=1, estado="Pendiente"):
 # ############################################################################
 
 
+# Dentro de las 48 horas de las reservas, que son del 03/11 a las 10:00.
+@freeze_time(en_noviembre(4, 10))
 class TestCancelarLaReserva:
     def test_cancelar_una_reserva_pendiente(self, base, tor001, verano):
         """[CP-792]"""

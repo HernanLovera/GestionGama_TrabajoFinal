@@ -393,3 +393,39 @@ class TestDatosControladosModificarPlazo:
         assert ocultos(respuesta) == {"nombre_desc": ["Verano 2027"], "porcentaje_desc": ["25"]}
         assert sin_cambios(desc_plazo)
         assert anuncios == []
+
+
+# ############################################################################
+# 25. CAJA BLANCA DE LA MODIFICACIÓN POR PLAZO — D-914, D-915
+# ############################################################################
+
+
+class TestCajaBlancaModificarPlazo:
+    def test_al_confirmar_el_descuento_se_dio_de_baja(self, cliente, desc_plazo, anuncios):
+        """[CP-1641]"""
+        modificar = DescPorPlazo.modificar
+
+        def con_una_baja_en_el_medio(descuento, *args, **kwargs):
+            # Entre el control de la pantalla y el guardado, otro usuario lo da de baja.
+            DescPorPlazo.objects.get(pk=descuento.pk).dar_baja()
+            return modificar(descuento, *args, **kwargs)
+
+        with patch.object(DescPorPlazo, "modificar", con_una_baja_en_el_medio):
+            respuesta = enviar(cliente, URL_CONFIRMAR, desc_plazo.pk, datos())
+
+        assert "HX-Refresh" not in respuesta.headers
+        assert respuesta.context["form"].non_field_errors() == ["El descuento está dado de baja."]
+        desc_plazo.refresh_from_db()
+        assert desc_plazo.baja is True
+        assert sin_cambios(desc_plazo)
+        assert anuncios == []
+
+    def test_al_confirmar_un_dato_invalido(self, cliente, desc_plazo, anuncios):
+        """[CP-1648]"""
+        respuesta = enviar(cliente, URL_CONFIRMAR, desc_plazo.pk, datos(porcentaje_desc="100"))
+
+        assert "HX-Refresh" not in respuesta.headers
+        assert "porcentaje_desc" in errores(respuesta)
+        desc_plazo.refresh_from_db()
+        assert sin_cambios(desc_plazo)
+        assert anuncios == []

@@ -214,18 +214,23 @@ def enviar_promocion(id_descuento, fecha=None):
 
 
 @shared_task(name="apps.clientes.tasks.enviar_cancelacion_reserva")
-def enviar_cancelacion_reserva(id_reserva, nombre_descuento=None):
+def enviar_cancelacion_reserva(id_reserva, nombre_descuento=None, vencida=False):
     """
     Envía al cliente el correo de la cancelación de su reserva: con la razón,
-    si se canceló sola porque dejó de estar vigente su descuento. Si el correo
-    falla, la cancelación se mantiene y se avisa solo al gerente que debe
-    contactar al cliente de forma manual.
+    si se canceló sola porque dejó de estar vigente su descuento o porque
+    venció. Si el correo falla, la cancelación se mantiene y se avisa solo al
+    gerente que debe contactar al cliente de forma manual.
     """
     from apps.ventas.models import Reserva
 
     reserva = Reserva.objects.select_related("cliente").get(pk=id_reserva)
     cliente = reserva.cliente
-    if nombre_descuento:
+    if vencida:
+        motivo = (
+            f"Tu reserva {reserva.cod_reserva} fue cancelada porque pasaron 48 horas sin "
+            "que se confirmara."
+        )
+    elif nombre_descuento:
         motivo = (
             f"Tu reserva {reserva.cod_reserva} fue cancelada porque el descuento "
             f'"{nombre_descuento}" dejó de estar vigente.'

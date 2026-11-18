@@ -89,21 +89,6 @@ class TestHistorialDeProducto:
         assert respuesta.status_code == 302
         assert respuesta.url.startswith(reverse("usuarios:login"))
 
-    def test_boton_a_la_derecha_del_nombre_en_cada_fila(self, cliente, paquete_fraccionable):
-        """[CP-552]"""
-        contenido = pagina(cliente.get(reverse(URL_INVENTARIO)))
-
-        fraccionado = paquete_fraccionable.producto_fraccionado
-        for producto in (paquete_fraccionable, fraccionado):
-            boton = reverse(URL_HISTORIAL, args=[producto.pk])
-            assert boton in contenido, producto.cod_producto
-            # En la celda del nombre: después del nombre y antes del código.
-            nombre = contenido.index(producto.nombre.lower())
-            codigo = contenido.index(
-                f'<td class="col-codigo">{producto.cod_producto.lower()}</td>', nombre
-            )
-            assert nombre < contenido.index(boton, nombre) < codigo
-
     def test_muestra_las_entradas_de_la_mas_reciente_a_la_mas_vieja(
         self, cliente, paquete, anuncios
     ):

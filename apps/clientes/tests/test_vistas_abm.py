@@ -383,7 +383,7 @@ class TestAltaDeCliente:
         assert anuncios == []
 
     def test_la_confirmacion_lleva_los_datos_validados(self, cliente):
-        """[CP-868]"""
+        """[CP-867] paso 2"""
         datos = dict(DATOS_VALIDOS, nombre_cliente="  Carlos  ", dni_cliente=" 28456789 ")
         datos["baja"] = "1"  # un dato que el formulario no tiene
 
@@ -941,7 +941,7 @@ def boton_reactivar(contenido, cliente):
 
 class TestReactivacionDeCliente:
     def test_el_boton_reactivar(self, cliente, usuario, benitez_de_baja, juan_perez):
-        """[CP-1341]"""
+        """[CP-864] pasos 3 y 4"""
         contenido = cliente.get(reverse(URL_CLIENTES)).content.decode()
 
         boton = boton_reactivar(contenido, benitez_de_baja)
@@ -1030,7 +1030,7 @@ class TestReactivacionDeCliente:
         assert anuncios == []
 
     def test_sin_el_permiso_de_reactivar(self, cliente, usuario, benitez_de_baja, anuncios):
-        """[CP-1345]"""
+        """[CP-865] paso 4"""
         with sin_permiso(usuario, "clientes.reactivar_cliente"):
             respuestas = [
                 pedir(cliente, URL_REACTIVAR, benitez_de_baja.pk),
@@ -1080,3 +1080,30 @@ class TestReactivacionDeCliente:
             }
         ]
         assert "no se pudo reactivar el cliente." in lista(cliente)
+
+
+# ############################################################################
+# 19. CAJA BLANCA DE LAS OPERACIONES — D-921
+# ############################################################################
+
+
+class TestCajaBlancaAlta:
+    def test_al_registrar_otro_registro_el_mismo_dni(self, cliente, anuncios):
+        """[CP-1650]"""
+        original = Cliente.crear
+
+        def con_otro_alta_antes(*args, **kwargs):
+            """Otro usuario registra el mismo DNI después de la validación del formulario."""
+            original("María", "López", "28456789", "maria.lopez@correo.com", "3815000111")
+            return original(*args, **kwargs)
+
+        with patch.object(Cliente, "crear", side_effect=con_otro_alta_antes):
+            respuesta = enviar(cliente, URL_APLICAR_ALTA, DATOS_VALIDOS)
+
+        assert not recarga(respuesta)
+        assert errores(respuesta) == {
+            "dni_cliente": ['Ya existe un cliente con ese DNI: "López, María".']
+        }
+        assert list(Cliente.objects.values_list("apellido_cliente", flat=True)) == ["López"]
+        assert mail.outbox == []
+        assert anuncios == []

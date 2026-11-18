@@ -10,7 +10,7 @@ del descuento.
 
 import hashlib
 from datetime import timedelta
-from decimal import ROUND_HALF_UP
+from decimal import ROUND_HALF_UP, Decimal
 
 from django.core.exceptions import ValidationError
 from django.core.validators import EmailValidator, RegexValidator
@@ -19,6 +19,12 @@ from django.utils import timezone
 
 from apps.descuentos.models import DescPorExpiracion, DescPorPlazo
 from apps.inventario.models import CENTAVOS, Producto, formatear_decimal
+from apps.ventas.servicios import (
+    cancelar_reservas_vencidas,
+    unidades_reservadas,
+    unidades_reservadas_por_lote,
+    vencer_cobros_pendientes,
+)
 
 
 class Cliente(models.Model):
@@ -345,8 +351,11 @@ class EnlaceReserva(models.Model):
         Cada item lleva el descuento de la promoción del enlace, aunque ese día
         el producto tenga otro mayor. En un descuento por expiración, la
         cantidad se separa en un item por lote, desde el que vence primero. Los
-        importes se calculan como en la venta. El stock no cambia: la reserva no
-        aparta unidades.
+        importes se calculan como en la venta. El stock no cambia: la reserva
+        aparta sus unidades sin sacarlas del stock.
+
+        Antes vence los cobros con Mercado Pago pasados de plazo y cancela las
+        reservas vencidas, para que lo disponible no las cuente.
 
         Todo se hace en una transacción, con el enlace, el cliente y los
         productos bloqueados, y los precios, los porcentajes y lo disponible se
@@ -357,6 +366,8 @@ class EnlaceReserva(models.Model):
         from apps.ventas.models import ItemReserva, Reserva, siguiente_codigo
 
         fecha_hora = fecha_hora or timezone.now()
+        vencer_cobros_pendientes()
+        cancelar_reservas_vencidas(fecha_hora)
         with transaction.atomic():
             enlace, descuento, oferta = cls.abrir(codigo, fecha_hora, bloquear=True)
             por_codigo = {fila["producto"].cod_producto: fila for fila in oferta}
@@ -443,10 +454,15 @@ def oferta_del_descuento(descuento, fecha, bloquear=False):
     disponibles.
 
     Cada uno, como un diccionario con el producto, el porcentaje del
-    descuento, lo disponible (en un plazo, el stock; en una expiración, las
-    unidades de los lotes dentro de la anticipación) y esos lotes, como pares
-    (vencimiento, unidades) del que vence primero al último (vacío en un
-    plazo).
+    descuento, lo disponible y los lotes, como pares (vencimiento, unidades)
+    del que vence primero al último (vacío en un plazo).
+
+    Lo reservado se aparta: en un plazo, lo disponible es el stock menos las
+    unidades reservadas. En una expiración, cada lote dentro de la
+    anticipación ofrece sus unidades menos las reservadas de ese lote (un lote
+    sin unidades libres no se ofrece), y lo disponible es la suma de esos
+    lotes, pero nunca más que el stock menos todo lo reservado: las reservas
+    por plazo no ocupan un lote, pero sí el stock.
 
     Con bloquear, bloquea los productos (en el orden de su id, para no trabarse
     con otra operación que bloquee los mismos) antes de leer su stock y sus
@@ -465,12 +481,18 @@ def oferta_del_descuento(descuento, fecha, bloquear=False):
 
     oferta = []
     for producto in productos:
+        libre = producto.cant_stock - unidades_reservadas(producto)
         if es_plazo:
             lotes = []
-            disponible = producto.cant_stock
+            disponible = libre
         else:
-            lotes = sorted(descuento.lotes_en_anticipacion(fecha).items())
-            disponible = sum(unidades for _, unidades in lotes)
+            reservadas = unidades_reservadas_por_lote(producto)
+            lotes = []
+            for vencimiento, unidades in sorted(descuento.lotes_en_anticipacion(fecha).items()):
+                libres_del_lote = unidades - reservadas.get(vencimiento, 0)
+                if libres_del_lote > 0:
+                    lotes.append((vencimiento, libres_del_lote))
+            disponible = min(sum((unidades for _, unidades in lotes), Decimal("0")), libre)
         if producto.precio_venta > 0 and disponible > 0:
             oferta.append(
                 {

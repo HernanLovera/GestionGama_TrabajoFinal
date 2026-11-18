@@ -1,0 +1,607 @@
+// =====================================================
+// Modelo Relacional - Sistema de gestion de inventario
+// Lenguaje: DBML (dbdiagram.io)
+// =====================================================
+
+// -----------------------------------------------------
+// ENUMS
+// -----------------------------------------------------
+enum tipo_medicion {
+  Unidades
+  Peso
+}
+
+enum estado_descuento {
+  Activo
+  Inactivo
+}
+
+enum tipo_descuento {
+  Plazo
+  Expiracion
+}
+
+enum metodo_pago {
+  MercadoPago
+  Efectivo
+}
+
+enum estado_reserva {
+  Confirmada
+  Pendiente
+  Anulada
+}
+
+enum estado_venta {
+  Exitosa
+  Anulada
+}
+
+enum razon_anulacion {
+  Devolucion
+  MercaderíaDefectuosa
+  Otro
+}
+
+enum tipo_producto {
+  Empaquetado
+  Fraccionado
+}
+
+enum estado_usuario {
+  Activo
+  Pendiente
+  Inactivo
+}
+
+enum razon_rechazo {
+  MercaderíaDefetuosa
+  CancelacionProveedor
+  Otro
+}
+
+enum estado_pedido {
+  Recibido
+  Pendiente
+  Rechazado
+}
+
+enum estado_consulta_respuesta {
+  Pendiente
+  Respondida
+}
+
+enum estado_registro {
+  SinConfirmar
+  Confirmado
+  Vencido
+}
+
+enum estado_stock {
+  SinStock
+  StockBajo
+  StockIdeal
+}
+
+enum tema {
+  Oscuro
+  Claro
+}
+
+// -----------------------------------------------------
+// CONSULTAS
+// -----------------------------------------------------
+Table Consulta {
+  id_consulta           bigint [pk]
+  id_usuario            bigint [not null]
+  fecha_hora_creacion   datetime         [not null]
+  fecha_hora_expiracion datetime         [not null]
+  mensaje               varchar2(200)
+  estado                estado_consulta [not null]
+}
+
+Table RespuestaProveedor {
+  id_respuesta          bigint  [pk]
+  id_proveedor          bigint  [not null]
+  id_consulta           bigint  [not null]
+  precio_total_consulta number(10,2)  
+  estado                estado_consulta_respuesta [not null]
+}
+
+Table ItemConsulta {
+  id_itemconsulta  bigint [pk]
+  id_respuesta     bigint [not null]
+  id_producto      bigint [not null]
+  cant_solicitada  integer      [not null]
+  precio_unit      number(10,2)
+  precio_total     number(10,2)
+  hay_disponible   bool
+}
+
+// -----------------------------------------------------
+// PROVEEDOR Y CATALOGO DE PRECIOS
+// -----------------------------------------------------
+Table Proveedor {
+  id_proveedor        bigint [pk]
+  nombre_proveedor    varchar2(50) [not null]
+  correo_proveedor    varchar2(80) [not null, unique, note: 'correo_unico']
+  telefono_proveedor  varchar2(20) [not null]
+  direccion_proveedor varchar2(80) [not null]
+  baja                bool         [not null]
+}
+
+Table CatalogoPrecios {
+  id_catalogo  bigint [pk]
+  id_proveedor bigint [pk, not null, unique, note: 'proveedor_unico', ref: - Proveedor.id_proveedor]
+}
+
+Table ItemCatalogoPrecios {
+  id_itemcatalogoprecios bigint [pk]
+  cod_producto           varchar2(20) [not null]
+  id_catalogo            bigint [not null]
+  precio_compra          number(10,2)
+  nombre_producto        varchar2(50)
+}
+
+Table ArchivoExcel {
+  id_archivo     bigint  [pk]
+  archivo        varchar2(100) [not null]
+  nombre_archivo varchar2(100) [not null]
+  hash_sha256    varchar2(70)  [not null]
+  fecha_subida   date          [not null]
+  mas_reciente   char(1)
+  id_proveedor   bigint  [not null]
+}
+
+// -----------------------------------------------------
+// AUDITORIA
+// -----------------------------------------------------
+
+Table log_auditoria {
+  id_log               bigint   [pk]
+  tipo_operacion       varchar2(100)  [not null]
+  fecha                date           [not null]
+  hora                 time           [not null]
+  instancia_pre_op     varchar2(4000)
+  instancia_post_op    varchar2(4000)
+  usuario_participante varchar2(50)
+}
+
+Table reporte_auditoria {
+  id_reporte     bigint  [pk]
+  cod_reporte    varchar2(30)  [not null, unique, note: 'codigo_unico']
+  fecha_creacion date          [not null]
+  hora_creacion  time          [not null]
+  archivo        varchar2(100)
+}
+
+Table log_reporte {
+  id_log     bigint
+  id_reporte bigint
+
+  indexes {
+    (id_log, id_reporte) [pk, name: 'pk_log_reporte']
+  }
+}
+
+// -----------------------------------------------------
+// PEDIDOS
+// -----------------------------------------------------
+Table Pedido {
+  id_pedido          bigint [pk]
+  cod_pedido         varchar2(30) [not null, unique, note: 'codigo_unico4']
+  id_usuario         bigint [not null]
+  id_proveedor       bigint [not null]
+  estado_pedido      estado_pedido [not null]
+  fecha_creacion     date         [not null]
+  fecha_finalizacion date         [not null]
+  razon_rechazo      razon_rechazo [not null]
+}
+
+Table ItemPedido {
+  id_itempedido       bigint [pk]
+  id_pedido           bigint [not null]
+  id_producto         bigint [not null]
+  cantidad            integer      [not null]
+  precio_total_compra number(10,2) [not null]
+}
+
+// -----------------------------------------------------
+// PRODUCTO Y CLASIFICADORES
+// -----------------------------------------------------
+Table Producto {
+  id_producto   bigint [pk]
+  cod_producto  varchar2(20) [not null, unique, note: 'codigo_unico']
+  nombre        varchar2(100) [not null]
+  tipo_medicion tipo_medicion [not null]
+  tipo_producto tipo_producto [not null]
+  precio_venta  number(12,2) [not null, default: 0]
+  cant_stock    number(10,2) [not null, default: 0]
+  estado_stock  estado_stock [not null, default: 'SinStock']
+  es_expirable  bool      [not null, default: false]
+  id_categoria  bigint [not null]
+  id_modelo     bigint [not null]
+  id_tamano     bigint [not null]
+  id_marca      bigint [not null]
+  baja          bool   [not null, default: false]
+}
+
+Table ProductoEmpaquetado {
+  id_producto     bigint [pk]
+  umbral_minimo   integer      [not null, default: 30]
+  es_fraccionable bool      [not null, default: false]
+  precio_compra   number(10,2)  [not null, default: 0]
+  cant_paquete    number(10,2) [not null]
+  cant_reposicion integer [not null, default: 50]
+}
+
+Table ProductoFraccionado {
+  id_producto     bigint [pk]
+  producto_origen varchar2(20) [pk, unique, note: 'producto_origen_unico', ref: - ProductoEmpaquetado.id_producto]
+}
+
+Table Categoria {
+  id_categoria bigint [pk]
+  nombre       varchar2(30) [not null]
+  id_padre     bigint [ref: > Categoria.id_categoria]
+  baja         bool [not null, default: false]
+  indexes {
+    (id_padre, nombre) [unique, name: 'nombre_unico_por_padre']
+  }
+}
+
+Table Marca {
+  id_marca bigint [pk]
+  nombre   varchar2(30) [not null, unique, note: 'nombre_unico']
+  baja     bool [not null, default: false]
+}
+
+Table Modelo {
+  id_modelo bigint [pk]
+  nombre    varchar2(30) [not null, unique, note: 'nombre_unico']
+  baja      bool [not null, default: false]
+}
+
+Table Tamano {
+  id_tamano bigint [pk]
+  nombre    varchar2(30) [not null, unique, note: 'nombre_unico']
+  baja      bool [not null, default: false]
+}
+
+Table formula_calculo {
+  id_formula bigint [pk]
+  iva        integer      [not null, default: 21]
+  ganancia   integer      [not null, default: 103]
+}
+
+Table Lote {
+  id_lote          bigint [pk]
+  id_descuento     bigint [not null]
+  cant_unidades    number(8,2)  [not null]
+  fecha_expiracion date         [not null, unique]
+}
+
+Table HistorialProducto {
+  id_itemhistorialprod bigint  [pk]
+  id_producto          bigint  [not null]
+  tipo_producto        tipo_producto [not null]
+  cod_producto         varchar2(20)  [not null]
+  nombre               varchar2(100) [not null]
+  precio_venta         number(12,2)  [not null]
+  precio_compra        number(10,2)
+  categoria         varchar2(30)  [not null]
+  marca             varchar2(30)  [not null]
+  tamano            varchar2(30)  [not null]
+  modelo            varchar2(30)  [not null]
+  fecha_hora        datetime      [not null]
+  umbral_minimo     integer
+  cant_reposicion   integer
+}
+
+// -----------------------------------------------------
+// USUARIOS Y SEGURIDAD
+// -----------------------------------------------------
+Table Usuario {
+  id_usuario         bigint  [pk]
+  id_google_usuario  varchar2(255) [unique, note: 'opcional: solo en las cuentas registradas con Google']
+  dni_usuario        varchar2(15)  [not null, unique]
+  apellido_usuario   varchar2(50)  [not null]
+  nombre_usuario     varchar2(50)  [not null]
+  contrasena_usuario varchar2(128) [not null]
+  telefono_usuario   varchar2(20)  [not null]
+  correo_usuario     varchar2(80)  [not null, unique]
+  direccion_usuario  varchar2(100) [not null]
+  estado             estado_usuario  [not null, default: 'Pendiente']
+  baja               bool          [not null, default: false]
+  tema               tema          [not null, default: 'Claro']
+  daltonico          bool          [not null, default: false]
+}
+
+Table Rol {
+  id_rol      bigint  [pk]
+  nombre_rol  varchar2(50)  [not null, unique, note: 'Nombre único entre los roles activos']
+  descripcion varchar2(500) [not null]
+  baja        bool          [not null, default: false]
+}
+
+Table Permiso {
+  id_permiso  bigint  [pk]
+  nombre      varchar2(50)  [not null, unique]
+  descripcion varchar2(500) [not null]
+}
+
+Table Usuario_Rol {
+  id_rol     bigint
+  id_usuario bigint
+
+  indexes {
+    (id_rol, id_usuario) [pk, name: 'Usuario_Rol_PK']
+  }
+}
+
+Table Rol_Permiso {
+  id_rol     bigint
+  id_permiso bigint
+
+  indexes {
+    (id_rol, id_permiso) [pk, name: 'Rol_Permiso_PK']
+  }
+}
+
+Table Notificacion {
+  id_notificacion bigint   [pk]
+  mensaje         varchar2(4000) [not null]
+  estado          varchar2(20)   [not null]
+  fecha_hora      date           [not null]
+}
+
+Table Usuario_Notificacion {
+  id_usuario      bigint
+  id_notificacion bigint
+
+  indexes {
+    (id_usuario, id_notificacion) [pk, name: 'Usuario_Notificacion_PK']
+  }
+}
+
+Table Registro {
+  id_registro         bigint          [pk]
+  nombre_registro     varchar2(50)    [not null]
+  apellido_registro   varchar2(50)    [not null]
+  dni_registro        varchar2(15)    [not null, note: 'único entre los registros sin confirmar']
+  correo_registro     varchar2(80)    [not null, note: 'único entre los registros sin confirmar']
+  telefono_registro   varchar2(20)    [not null]
+  direccion_registro  varchar2(100)   [not null]
+  contrasena_registro varchar2(128)   [not null, note: 'cifrada, como la del usuario']
+  fecha_hora_registro datetime        [not null]
+  estado              estado_registro [not null, default: 'SinConfirmar']
+}
+
+// -----------------------------------------------------
+// VENTAS
+// -----------------------------------------------------
+Table Venta {
+  id_venta        bigint  [pk]
+  cod_venta       varchar2(30)  [not null, unique, note: 'codigo_unico']
+  id_cliente      bigint  
+  id_usuario      bigint  [not null]
+  id_reserva      bigint  [unique, note: 'reserva_unica', ref: - Reserva.id_reserva]
+  precio_total    number(10,2)  [not null]
+  fecha_hora      datetime      [not null]
+  metodo_de_pago  metodo_pago   [not null]
+  ganancia        number(10,2)  [not null]
+  perdida         number(10,2)  [not null]
+  subtotal        number(10,2)  [not null]
+  descuento_total number(10,2)  [not null]
+  clave_cobro     uuid          [not null, unique]
+  estado          estado_venta  [not null]
+  comentario      varchar2(200)
+  notas_anulacion varchar2(200)
+  razon_anulacion razon_anulacion
+}
+
+Table ItemVenta {
+  id_itemventa    bigint [pk]
+  id_venta        bigint [not null]
+  id_producto     bigint [not null]
+  id_descuento    bigint
+  id_itemreserva  bigint [unique, note: 'itemreserva_unica', ref: - ItemReserva.id_itemreserva]
+  cantidad        number(8,2)  [not null]
+  precio_unit     number(10,2) [not null]
+  porcentaje_desc integer      [not null]
+  sub_total       number(10,2) [not null]
+  precio_total    number(10,2) [not null]
+  nombre_producto varchar2(100) [not null]
+  cod_producto    varchar2(20) [not null]
+  tipo_producto   tipo_producto [not null]
+  descuento_monto number(10,2) [not null]
+}
+
+Table InformeVenta {
+  id_informe     bigint  [pk]
+  cod_informe    varchar2(30)  [not null, unique, note: 'codigo_unico']
+  fecha_creacion date          [not null]
+  hora_creacion  time          [not null]
+  archivo        varchar2(200) [not null]
+}
+
+Table InformeVen_Venta {
+  id_venta   bigint
+  id_informe bigint
+
+  indexes {
+    (id_venta, id_informe) [pk, name: 'InformeVen_Venta_PK']
+  }
+}
+
+// -----------------------------------------------------
+// RESERVAS
+// -----------------------------------------------------
+Table Reserva {
+  id_reserva   bigint [pk]
+  cod_reserva  varchar2(30) [not null, unique, note: 'codigo_unico2']
+  precio_total number(10,2) [not null]
+  fecha_hora   datetime     [not null]
+  estado       estado_reserva [not null]
+  subtotal     number(10,2)  [not null]
+  descuento_total number(10,2)  [not null]
+  id_cliente   bigint [not null]
+}
+
+Table ItemReserva {
+  id_itemreserva  bigint [pk]
+  id_reserva      bigint [not null]
+  id_producto     bigint [not null]
+  id_descuento    bigint
+  cantidad        number(8,2)  [not null]
+  precio_unit     number(10,2) [not null]
+  porcentaje_desc integer      [not null]
+  sub_total       number(10,2) [not null]
+  precio_total    number(10,2) [not null]
+  nombre_producto varchar2(100) [not null]
+  cod_producto    varchar2(20) [not null]
+  tipo_producto   tipo_producto [not null]
+  fecha_expiracion_lote date
+  descuento_monto number(10,2) [not null]
+}
+
+//CLIENTES
+
+Table Cliente {
+  id_cliente       bigint  [pk]
+  nombre_cliente   varchar2(50)  [not null]
+  apellido_cliente varchar2(50)  [not null]
+  dni_cliente      varchar2(15)  [not null, unique, note: 'dni_unico']
+  correo_cliente   varchar2(100) [not null]
+  telefono_cliente varchar2(20)  [not null]
+  baja             bool          [not null, default: false]
+}
+
+
+Table EnlaceReserva {
+  id_enlace       bigint [pk]
+  id_cliente      bigint [not null]
+  id_descuento    bigint [not null]
+  codigo_enlace   varchar2(64) [not null, unique]
+  fecha_hora_envio datetime    [not null]
+  enviado         bool         [not null, default: false]
+  fecha_hora_uso  datetime
+}
+
+// -----------------------------------------------------
+// DESCUENTOS
+// -----------------------------------------------------
+Table Descuento {
+  id_descuento    bigint [pk]
+  nombre_desc     varchar2(50) [not null]
+  porcentaje_desc integer      [not null]
+  estado_desc     estado_descuento [not null, default: 'Activo']
+  baja            bool             [not null, default: false]
+}
+
+Table DescPorExpiracion {
+  id_descuento       bigint [pk]
+  id_producto        bigint [pk, ref: > Producto.id_producto]
+  dias_anticipacion  smallint      [not null]
+}
+
+Table DescPorPlazo {
+  id_descuento     bigint [pk]
+  dia_inicio       smallint  [not null]
+  mes_inicio       smallint  [not null]
+  dia_finalizacion smallint  [not null]
+  mes_finalizacion smallint  [not null]
+}
+
+Table Producto_DescPlazo {
+  id_producto  bigint
+  id_descuento bigint
+
+  indexes {
+    (id_producto, id_descuento) [pk, name: 'Producto_DescPlazo_PK']
+  }
+}
+
+Table HistorialDescuento {
+  id_itemhistorial    bigint [pk]
+  id_descuento        bigint [not null]
+  id_venta            bigint [not null]
+  nombre_descuento    varchar2(50) [not null]
+  nombre_producto     varchar2(100) [not null]
+  cod_producto        varchar2(20) [not null]
+  porcentaje_desc     integer      [not null]
+  cant_vendida        number(8,2) [not null]
+  fecha_hora_registro datetime     [not null]
+  tipo_descuento      tipo_descuento [not null]
+}
+
+// =====================================================
+// REFERENCIAS
+// =====================================================
+
+// Consultas
+Ref Consulta_Usuario_FK:            Consulta.id_usuario            > Usuario.id_usuario
+Ref RespuestaProv_Consulta_FK:      RespuestaProveedor.id_consulta > Consulta.id_consulta
+Ref RespuestaProv_Proveedor_FK:     RespuestaProveedor.id_proveedor > Proveedor.id_proveedor
+Ref ItemConsulta_Respuesta_FK:      ItemConsulta.id_respuesta      > RespuestaProveedor.id_respuesta
+Ref ItemCons_ProdEmpaquetado_FK:    ItemConsulta.id_producto       > ProductoEmpaquetado.id_producto
+
+// Proveedor y catalogo
+Ref ItemCatPre_CatalogoPrecios_FK:  ItemCatalogoPrecios.id_catalogo > CatalogoPrecios.id_catalogo
+Ref ArchivoExcel_Proveedor_FK:      ArchivoExcel.id_proveedor      > Proveedor.id_proveedor
+
+// Auditoria
+Ref fk_logrep_log:                  log_reporte.id_log             > log_auditoria.id_log
+Ref fk_logrep_reporte:              log_reporte.id_reporte         > reporte_auditoria.id_reporte
+
+// Pedidos
+Ref Pedido_Usuario_FK:              Pedido.id_usuario              > Usuario.id_usuario
+Ref Pedido_Proveedor_FK:            Pedido.id_proveedor            > Proveedor.id_proveedor
+Ref ItemPedido_Pedido_FK:           ItemPedido.id_pedido           > Pedido.id_pedido
+Ref ItemPedido_ProdEmpaquetado_FK:  ItemPedido.id_producto         > ProductoEmpaquetado.id_producto
+
+// Producto
+Ref Producto_Categoria_FK:          Producto.id_categoria          > Categoria.id_categoria
+Ref Producto_Marca_FK:              Producto.id_marca              > Marca.id_marca
+Ref Producto_Tamano_FK:             Producto.id_tamano             > Tamano.id_tamano
+Ref Producto_Modelo_FK:             Producto.id_modelo             > Modelo.id_modelo
+Ref ProdEmpaquetado_Producto_FK:    ProductoEmpaquetado.id_producto - Producto.id_producto
+Ref ProdFracc_Producto_FK:          ProductoFraccionado.id_producto - Producto.id_producto
+
+
+// Usuarios y seguridad
+Ref Usuario_Rol_Rol_FK:             Usuario_Rol.id_rol             > Rol.id_rol
+Ref Usuario_Rol_Usuario_FK:         Usuario_Rol.id_usuario         > Usuario.id_usuario
+Ref Rol_Permiso_Rol_FK:             Rol_Permiso.id_rol             > Rol.id_rol
+Ref Rol_Permiso_Permiso_FK:         Rol_Permiso.id_permiso         > Permiso.id_permiso
+Ref Usuario_Notif_Usuario_FK:       Usuario_Notificacion.id_usuario > Usuario.id_usuario
+Ref Usuario_Notif_Notificacion_FK:  Usuario_Notificacion.id_notificacion > Notificacion.id_notificacion
+
+// Ventas
+Ref Venta_Cliente_FK:               Venta.id_cliente               > Cliente.id_cliente
+Ref Venta_Usuario_FK:               Venta.id_usuario               > Usuario.id_usuario
+Ref ItemVenta_Venta_FK:             ItemVenta.id_venta             > Venta.id_venta
+Ref ItemVenta_Producto_FK:          ItemVenta.id_producto          > Producto.id_producto
+Ref ItemVenta_Descuento_FK:         ItemVenta.id_descuento         > Descuento.id_descuento
+Ref InformeVenta_Venta_FK:          InformeVen_Venta.id_venta      > Venta.id_venta
+Ref InformeVenta_InformeVen_FK:     InformeVen_Venta.id_informe    > InformeVenta.id_informe
+
+// Reservas
+Ref Reserva_Cliente_FK:             Reserva.id_cliente             > Cliente.id_cliente
+Ref ItemReserva_Reserva_FK:         ItemReserva.id_reserva         > Reserva.id_reserva
+Ref ItemReserva_Producto_FK:        ItemReserva.id_producto        > Producto.id_producto
+Ref ItemReserva_Descuento_FK:       ItemReserva.id_descuento       > Descuento.id_descuento
+Ref EnlaceReserva_Cliente_FK:       EnlaceReserva.id_cliente > Cliente.id_cliente
+Ref EnlaceReserva_Descuento_FK:     EnlaceReserva.id_descuento > Descuento.id_descuento
+
+// Descuentos
+Ref DescPorExpiracion_Descuento_FK: DescPorExpiracion.id_descuento - Descuento.id_descuento
+Ref DescPorPlazo_Descuento_FK:      DescPorPlazo.id_descuento      - Descuento.id_descuento
+Ref Prod_DescPlazo_Productos_FK:    Producto_DescPlazo.id_producto > Producto.id_producto
+Ref Prod_DescPlazo_DescPorPlazo_FK: Producto_DescPlazo.id_descuento > DescPorPlazo.id_descuento
+Ref Lote_DescPorExpiracion_FK:      Lote.id_descuento              > DescPorExpiracion.id_descuento
+Ref HistorialDesc_Descuento_FK:     HistorialDescuento.id_descuento     > Descuento.id_descuento
+Ref HistorialDesc_Venta_FK:         HistorialDescuento.id_venta         > Venta.id_venta
+
+// Historial productos
+Ref HistorialProd_Producto_FK:       HistorialProducto.id_producto  > Producto.id_producto

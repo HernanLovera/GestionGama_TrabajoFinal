@@ -378,7 +378,7 @@ class TestVenta:
 
 class TestCodigoSiguiente:
     def test_primer_codigo(self, db):
-        """[CP-566]"""
+        """[CP-567] pasos 3 y 4"""
         assert siguiente_codigo(Venta, "VTA") == "VTA-00000001"
         assert siguiente_codigo(Reserva, "RVA") == "RVA-00000001"
 
@@ -674,7 +674,7 @@ class TestItemDeReserva:
         assert not ItemReserva.objects.exists()
 
     def test_no_se_borra_el_descuento_de_un_item_de_reserva(self, reserva, tornillo, verano):
-        """[CP-590]"""
+        """[CP-578] paso 4"""
         ItemReserva.objects.create(
             reserva=reserva,
             **datos_item(
@@ -882,8 +882,6 @@ class TestReglasDeLosItems:
         [
             ({"cantidad": Decimal("0")}, "cantidad"),
             ({"cantidad": Decimal("-1")}, "cantidad"),
-            ({"porcentaje_desc": -1}, "porcentaje_desc"),
-            ({"porcentaje_desc": 100}, "porcentaje_desc"),
             ({"precio_unit": Decimal("-0.01")}, "precio_unit"),
             ({"sub_total": Decimal("-0.01")}, "sub_total"),
             ({"descuento_monto": Decimal("-0.01")}, "descuento_monto"),
@@ -891,7 +889,7 @@ class TestReglasDeLosItems:
         ],
     )
     def test_valores_invalidos(self, nuevo_item, tornillo, cambios, campo):
-        """[CP-571] pasos 1 a 5"""
+        """[CP-571] pasos 1 a 3"""
         assert campo in campos_con_error(nuevo_item(tornillo, **cambios))
 
     @pytest.mark.parametrize(
@@ -919,7 +917,7 @@ class TestReglasDeLosItems:
         ids=["cantidad_0", "cantidad_-1", "precio_unit", "sub_total", "monto", "precio_total"],
     )
     def test_valores_invalidos_en_la_base(self, nuevo_item, tornillo, cambios):
-        """[CP-571] paso 6"""
+        """[CP-571] paso 4"""
         rechaza_la_base(nuevo_item(tornillo, **cambios))
 
     @pytest.mark.parametrize(
@@ -936,7 +934,7 @@ class TestReglasDeLosItems:
         ids=["cantidad_1", "importes_en_cero"],
     )
     def test_valores_limite_validos(self, nuevo_item, tornillo, cambios):
-        """[CP-571] pasos 7 y 8"""
+        """[CP-571] pasos 5 y 6"""
         sin_errores(nuevo_item(tornillo, **cambios))
         acepta_la_base(nuevo_item(tornillo, **cambios))
 

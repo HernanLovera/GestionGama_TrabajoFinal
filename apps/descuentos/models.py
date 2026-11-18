@@ -23,7 +23,7 @@ from django.db import models, transaction
 from django.db.models import Q
 from django.utils import timezone
 
-from apps.inventario.models import CENTAVOS, es_entero
+from apps.inventario.models import CENTAVOS, Producto, es_entero
 
 CIEN = Decimal("100")
 
@@ -133,10 +133,16 @@ class Descuento(models.Model):
             )
 
     def dar_baja(self):
-        """Baja lógica: el descuento se conserva para el historial."""
-        self.controlar_baja()
-        self.baja = True
-        self.save()
+        """
+        Baja lógica: el descuento se conserva para el historial. Se vuelve a
+        leer bloqueado, para no pisar lo que otro usuario haya modificado ni
+        dar de baja dos veces el mismo descuento.
+        """
+        with transaction.atomic():
+            self.refresh_from_db(from_queryset=type(self).objects.select_for_update())
+            self.controlar_baja()
+            self.baja = True
+            self.save()
 
     @classmethod
     def porcentaje_vigente(cls, producto, fecha):
@@ -245,10 +251,19 @@ class DescPorPlazo(Descuento):
         descuento.validar()
         if not productos:
             raise ValidationError({"productos": "Debe agregar al menos un producto."})
-        if any(producto.baja for producto in productos):
-            raise ValidationError({"productos": "No se pueden agregar productos dados de baja."})
 
         with transaction.atomic():
+            # Los productos se vuelven a leer bloqueados: otro usuario pudo
+            # darlos de baja después de que se leyeron.
+            productos = list(
+                Producto.objects.select_for_update()
+                .filter(pk__in=[producto.pk for producto in productos])
+                .order_by("pk")
+            )
+            if any(producto.baja for producto in productos):
+                raise ValidationError(
+                    {"productos": "No se pueden agregar productos dados de baja."}
+                )
             descuento.save()
             descuento.productos.set(productos)
             if descuento.aplica_en(timezone.localdate()):
@@ -259,44 +274,57 @@ class DescPorPlazo(Descuento):
         """
         Modificación del nombre y el porcentaje (las fechas y los productos no se
         modifican). Devuelve el descuento. Si los datos no son válidos, no queda
-        nada modificado.
+        nada modificado. Se vuelve a leer bloqueado: otro usuario pudo darlo de
+        baja después de que se leyó.
         """
-        if self.baja:
-            raise ValidationError("El descuento está dado de baja.")
-        self.nombre_desc, self.porcentaje_desc = nombre_desc, porcentaje_desc
         try:
-            self.save()
+            with transaction.atomic():
+                self.refresh_from_db(from_queryset=DescPorPlazo.objects.select_for_update())
+                if self.baja:
+                    raise ValidationError("El descuento está dado de baja.")
+                self.nombre_desc, self.porcentaje_desc = nombre_desc, porcentaje_desc
+                self.save()
         except ValidationError:
             self.refresh_from_db()
             raise
         return self
 
     def activar(self):
-        """Pasa un descuento inactivo a activo. Devuelve el descuento."""
-        if self.baja:
-            raise ValidationError("El descuento está dado de baja.")
-        if self.estado_desc == self.EstadoDescuento.ACTIVO:
-            raise ValidationError("El descuento ya está activo.")
-        self.estado_desc = self.EstadoDescuento.ACTIVO
-        self.save()
-        if self.aplica_en(timezone.localdate()):
-            pedir_notificacion(self)
+        """
+        Pasa un descuento inactivo a activo. Devuelve el descuento. Se vuelve a
+        leer bloqueado: otro usuario pudo darlo de baja después de que se leyó.
+        """
+        with transaction.atomic():
+            self.refresh_from_db(from_queryset=DescPorPlazo.objects.select_for_update())
+            if self.baja:
+                raise ValidationError("El descuento está dado de baja.")
+            if self.estado_desc == self.EstadoDescuento.ACTIVO:
+                raise ValidationError("El descuento ya está activo.")
+            self.estado_desc = self.EstadoDescuento.ACTIVO
+            self.save()
+            if self.aplica_en(timezone.localdate()):
+                pedir_notificacion(self)
         return self
 
     def desactivar(self):
-        """Pasa un descuento activo a inactivo. Devuelve el descuento."""
-        if self.baja:
-            raise ValidationError("El descuento está dado de baja.")
-        if self.estado_desc == self.EstadoDescuento.INACTIVO:
-            raise ValidationError("El descuento ya está inactivo.")
+        """
+        Pasa un descuento activo a inactivo. Devuelve el descuento. Se vuelve a
+        leer bloqueado: otro usuario pudo darlo de baja después de que se leyó.
+        """
         from apps.ventas.servicios import descuento_en_reserva_pendiente
 
-        if descuento_en_reserva_pendiente(self):
-            raise ValidationError(
-                "No se puede desactivar el descuento: está aplicado en una reserva pendiente."
-            )
-        self.estado_desc = self.EstadoDescuento.INACTIVO
-        self.save()
+        with transaction.atomic():
+            self.refresh_from_db(from_queryset=DescPorPlazo.objects.select_for_update())
+            if self.baja:
+                raise ValidationError("El descuento está dado de baja.")
+            if self.estado_desc == self.EstadoDescuento.INACTIVO:
+                raise ValidationError("El descuento ya está inactivo.")
+            if descuento_en_reserva_pendiente(self):
+                raise ValidationError(
+                    "No se puede desactivar el descuento: está aplicado en una reserva pendiente."
+                )
+            self.estado_desc = self.EstadoDescuento.INACTIVO
+            self.save()
         return self
 
     def aplica_en(self, fecha):
@@ -389,17 +417,19 @@ class DescPorExpiracion(Descuento):
         """
         Modificación del nombre, el porcentaje y los días de anticipación; el
         estado se actualiza con la nueva anticipación. Devuelve el descuento. Si
-        los datos no son válidos, no queda nada modificado.
+        los datos no son válidos, no queda nada modificado. Se vuelve a leer
+        bloqueado: otro usuario pudo darlo de baja después de que se leyó.
         """
-        if self.baja:
-            raise ValidationError("El descuento está dado de baja.")
         fecha = fecha or timezone.localdate()
-        antes = self.lotes_en_anticipacion(fecha)
-        self.nombre_desc = nombre_desc
-        self.porcentaje_desc = porcentaje_desc
-        self.dias_anticipacion = dias_anticipacion
         try:
             with transaction.atomic():
+                self.refresh_from_db(from_queryset=DescPorExpiracion.objects.select_for_update())
+                if self.baja:
+                    raise ValidationError("El descuento está dado de baja.")
+                antes = self.lotes_en_anticipacion(fecha)
+                self.nombre_desc = nombre_desc
+                self.porcentaje_desc = porcentaje_desc
+                self.dias_anticipacion = dias_anticipacion
                 self.save()
                 self.actualizar_estado(fecha)
                 self.pedir_notificacion_si_suma(antes, fecha)

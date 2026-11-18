@@ -196,3 +196,27 @@ class TestTareaDiaria:
         assert cemento.estado_desc == Descuento.EstadoDescuento.INACTIVO
         assert anuncio("Fin de descuento por expiración", "Vencimiento latex") not in anuncios
         assert anuncio("Fin de descuento por expiración", "Vto cemento") in anuncios
+
+
+# ############################################################################
+# 32. CAJA BLANCA: LA FALLA AL REVISAR LAS RESERVAS — D-914
+# ############################################################################
+
+
+class TestCajaBlancaTarea:
+    def test_una_falla_al_revisar_las_reservas_se_registra(self, desc_expiracion, caplog):
+        """[CP-1639]"""
+        desc_expiracion.producto.cargar_lotes([(Decimal("30"), en(15))], fecha=HOY)  # Inactivo
+
+        with (
+            patch(
+                "apps.descuentos.tasks.cancelar_reservas_obsoletas",
+                side_effect=DatabaseError("conexión perdida"),
+            ),
+            caplog.at_level("ERROR"),
+        ):
+            revisar_descuentos(fecha=en(5))  # faltan 10 días: entra en la anticipación
+
+        desc_expiracion.refresh_from_db()
+        assert desc_expiracion.estado_desc == Descuento.EstadoDescuento.ACTIVO
+        assert "No se pudieron revisar las reservas." in caplog.text

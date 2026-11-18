@@ -19,8 +19,11 @@ from apps.proveedores.servicios import (
 )
 from apps.ventas.servicios import (
     cancelar_reservas_obsoletas,
+    cancelar_reservas_vencidas,
     producto_en_cobro_pendiente,
     producto_en_reserva_pendiente,
+    unidades_reservadas,
+    unidades_reservadas_por_lote,
     vencer_cobros_pendientes,
 )
 
@@ -901,11 +904,14 @@ class Producto(models.Model):
 
     def descontar_lotes(self, cantidad, fecha=None):
         """
-        Descuenta unidades de los lotes, desde el que vence primero; si un lote
-        no alcanza, sigue con el siguiente, y el que queda sin unidades se
-        elimina. Si se pide más de lo cargado (hay unidades sin cargar), descuenta
-        todos los lotes y sigue, sin error: el stock ya cambió. Devuelve los
-        lotes descontados, como pares (fecha de vencimiento, cantidad).
+        Descuenta unidades de los lotes, desde el que vence primero, salteando
+        las unidades de cada lote reservadas por las reservas pendientes con
+        descuento por expiración (las reservas por plazo no ocupan lotes); si un
+        lote no alcanza, sigue con el siguiente, y el que queda sin unidades se
+        elimina. Si se pide más de lo que hay sin reservar (hay unidades sin
+        cargar), descuenta todo lo que puede y sigue, sin error: el stock ya
+        cambió. Devuelve los lotes descontados, como pares (fecha de
+        vencimiento, cantidad).
 
         Los lotes de un producto dado de baja quedan congelados, no se descuenta
         nada.
@@ -914,11 +920,15 @@ class Producto(models.Model):
             return []
         pendiente = Decimal(cantidad)
         descontados = []
+        reservadas = unidades_reservadas_por_lote(self)
         with transaction.atomic():
             for lote in self.lotes.select_for_update().order_by("fecha_expiracion", "pk"):
                 if pendiente <= 0:
                     break
-                tomado = min(lote.cant_unidades, pendiente)
+                libres = lote.cant_unidades - reservadas.get(lote.fecha_expiracion, 0)
+                if libres <= 0:
+                    continue
+                tomado = min(libres, pendiente)
                 descontados.append((lote.fecha_expiracion, tomado))
                 if tomado == lote.cant_unidades:
                     lote.delete()
@@ -1334,6 +1344,9 @@ class ProductoEmpaquetado(Producto):
         Descuenta los paquetes que se fraccionan y devuelve las unidades
         obtenidas. Si la cantidad no es válida, no queda nada modificado.
 
+        Solo se fraccionan los paquetes disponibles: los que están en stock y no
+        aparta ninguna reserva pendiente.
+
         Es parte del fraccionamiento: guarda sin ajustar los lotes, porque el
         fraccionamiento los descuenta aparte. No reutilizar para otras
         disminuciones de stock (por ejemplo, ventas), que sí deben descontar de
@@ -1343,7 +1356,7 @@ class ProductoEmpaquetado(Producto):
             raise ValidationError(
                 {"cantidad_a_fraccionar": "La cantidad a fraccionar debe ser al menos 1."}
             )
-        if cantidad > self.cant_stock:
+        if cantidad > self.cant_stock - unidades_reservadas(self):
             raise ValidationError(
                 {"cantidad_a_fraccionar": "La cantidad a fraccionar supera el stock disponible."}
             )
@@ -1369,15 +1382,17 @@ class ProductoEmpaquetado(Producto):
         queda nada modificado y los objetos vuelven a coincidir con la base. Un
         producto dado de baja no se fracciona.
 
-        El paquete y su fraccionado quedan bloqueados hasta el final y el stock
-        de los dos se lee de la base: si se está registrando una venta de alguno,
+        El paquete y su fraccionado quedan bloqueados hasta el final y su stock y
+        su baja se leen de la base: si se está registrando una venta de alguno,
         el fraccionamiento la espera y parte del stock que dejó; si se está
-        fraccionando, la venta espera.
+        fraccionando, la venta espera. Si otro usuario dio de baja el producto
+        después de que se lo leyó, se rechaza: guardarlo con la baja leída antes
+        lo volvería a dejar activo.
         """
-        if self.baja:
-            raise ValidationError("No se puede fraccionar: el producto está dado de baja.")
-        # Las unidades apartadas por órdenes de Mercado Pago vencidas vuelven antes.
+        # Las unidades apartadas por órdenes de Mercado Pago vencidas y por
+        # reservas que pasaron su plazo quedan libres antes.
         vencer_cobros_pendientes()
+        cancelar_reservas_vencidas()
 
         # Referencia tomada antes: refresh_from_db() descarta la relación en memoria.
         fraccionado = getattr(self, "producto_fraccionado", None)
@@ -1386,14 +1401,17 @@ class ProductoEmpaquetado(Producto):
                 # En el orden de la clave, como la venta: así nunca se esperan
                 # una a la otra.
                 productos = [self] + ([fraccionado] if fraccionado is not None else [])
-                stock = dict(
-                    Producto.objects.select_for_update()
+                guardados = {
+                    pk: (stock, baja)
+                    for pk, stock, baja in Producto.objects.select_for_update()
                     .filter(pk__in=[producto.pk for producto in productos])
                     .order_by("pk")
-                    .values_list("pk", "cant_stock")
-                )
+                    .values_list("pk", "cant_stock", "baja")
+                }
                 for producto in productos:
-                    producto.cant_stock = stock[producto.pk]
+                    producto.cant_stock, producto.baja = guardados[producto.pk]
+                if self.baja:
+                    raise ValidationError("No se puede fraccionar: el producto está dado de baja.")
 
                 unidades = self.descontar_stock(cantidad_a_fraccionar)
                 fraccionado.aumentar_stock(unidades)

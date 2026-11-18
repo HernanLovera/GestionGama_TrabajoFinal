@@ -439,3 +439,28 @@ class TestDiasFueraDeRangoAltaManual:
             ], valor
         assert not DescPorExpiracion.objects.exists()
         assert anuncios == []
+
+
+# ############################################################################
+# 25. CAJA BLANCA DEL ALTA MANUAL POR EXPIRACIÓN — D-914
+# ############################################################################
+
+
+class TestCajaBlancaAltaManual:
+    def test_al_registrar_otro_le_creo_un_descuento(self, cliente, paquete_expirable, anuncios):
+        """[CP-1644]"""
+        crear = DescPorExpiracion.crear
+
+        def con_un_alta_en_el_medio(*args, **kwargs):
+            # Entre la validación del formulario y el registro, otro usuario le crea uno.
+            crear("Creado mientras tanto", 10, 5, kwargs["producto"])
+            return crear(*args, **kwargs)
+
+        with patch.object(DescPorExpiracion, "crear", side_effect=con_un_alta_en_el_medio):
+            respuesta = confirmar(cliente, formulario(paquete_expirable))
+
+        assert set(errores(respuesta)) == {"producto"}
+        assert not recarga(respuesta)
+        nombres = list(DescPorExpiracion.objects.values_list("nombre_desc", flat=True))
+        assert nombres == ["Creado mientras tanto"]
+        assert anuncios == []

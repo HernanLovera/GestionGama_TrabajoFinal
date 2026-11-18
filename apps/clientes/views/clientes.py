@@ -832,7 +832,8 @@ def aplicar_reserva(request, codigo):
     )
     return mensaje_de_reserva(
         request,
-        f"Tu reserva {reserva.cod_reserva} quedó registrada. Te esperamos en Gama para retirarla.",
+        f"Tu reserva {reserva.cod_reserva} quedó registrada. Te esperamos en Gama para retirarla. "
+        "Tu reserva queda disponible durante 48 horas.",
         nombre=enlace.cliente.nombre_cliente,
         despues="Ya podés cerrar esta pestaña",
     )

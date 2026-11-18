@@ -31,6 +31,7 @@ from html.parser import HTMLParser
 from unittest.mock import patch
 
 import pytest
+from django.core import mail
 from django.db import DatabaseError
 from django.test import Client
 from django.urls import reverse
@@ -69,7 +70,7 @@ NINGUNO = "Seleccioná al menos un producto."
 CONFIRMA = "¿Estás seguro de que querés realizar la reserva?"
 EXITO = (
     "¡Listo, Carlos! Tu reserva RVA-00000001 quedó registrada. "
-    "Te esperamos en Gama para retirarla."
+    "Te esperamos en Gama para retirarla. Tu reserva queda disponible durante 48 horas."
 )
 CERRAR = "Ya podés cerrar esta pestaña"
 FALLA = "No se pudo registrar la reserva. Intentá nuevamente."
@@ -897,3 +898,138 @@ class TestEnlaceReemplazado:
         assert not Reserva.objects.exists()
 
         assert filas(abrir(cliente, "codigo-nuevo")) != []
+
+
+# ############################################################################
+# 19. CAJA BLANCA DE LAS OPERACIONES — D-921
+# ############################################################################
+
+
+@pytest.mark.django_db
+class TestCajaBlancaReserva:
+    @freeze_time(FEBRERO)
+    def test_el_registro_la_rechaza_y_el_enlace_tampoco_vale(
+        self, cliente, verano, carlos, anuncios
+    ):
+        """[CP-1651]"""
+        original = EnlaceReserva.reservar
+
+        def reservar(*args, **kwargs):
+            """El stock baja justo antes del registro; el cliente, justo después del rechazo."""
+            cambiar_producto(producto("TOR002"), cant_stock=Decimal("2"))
+            try:
+                return original(*args, **kwargs)
+            finally:
+                Cliente.objects.get(pk=carlos.pk).dar_baja()
+
+        with patch.object(EnlaceReserva, "reservar", side_effect=reservar):
+            respuesta = enviar(cliente, URL_APLICAR, datos({"TOR001": "2", "TOR002": "3"}))
+
+        assert respuesta.status_code == 200
+        assert dice(respuesta, NO_VALIDO)
+        assert filas(respuesta) == []
+        assert sin_reserva()
+        assert anuncios == []
+
+
+# ############################################################################
+# 21. RECORRIDO COMPLETO DE LOS CASOS DE USO — CU-79, CU-113, D-950
+# ############################################################################
+
+
+class TestRecorridoCompletoDeLaReserva:
+    @freeze_time(FEBRERO)
+    def test_recorrido_completo_del_alta_de_una_reserva(self, cliente, verano, carlos, anuncios):
+        """[CP-1705]"""
+        from apps.ventas.tests.test_cancelacion_automatica import guardar_reserva
+
+        laura = Cliente.crear(
+            "Laura", "Fernández", "33210987", "laura.fernandez@correo.com", "3758465522"
+        )
+        primera = guardar_reserva(1, laura, [(producto("TOR002"), verano, "4", None)])
+        Reserva.objects.filter(pk=primera.pk).update(fecha_hora=en_hora(2026, 2, 15, 9, 30))
+
+        # La página ofrece TOR002 sin las unidades de la otra reserva.
+        assert [fila[:5] for fila in filas(abrir(cliente))][1][4] == "8"
+
+        respuesta = enviar(cliente, URL_APLICAR, datos({"TOR001": "2", "TOR002": "3"}))
+
+        reserva = Reserva.objects.get(cod_reserva="RVA-00000002")
+        assert (
+            reserva.cliente,
+            reserva.estado,
+            reserva.fecha_hora,
+            reserva.subtotal,
+            reserva.descuento_total,
+            reserva.precio_total,
+        ) == (
+            carlos,
+            "Pendiente",
+            FEBRERO,
+            Decimal("7630.96"),
+            Decimal("1526.19"),
+            Decimal("6104.77"),
+        )
+        assert [
+            (
+                i.cod_producto,
+                i.nombre_producto,
+                i.tipo_producto,
+                i.cantidad,
+                i.descuento.nombre_desc,
+            )
+            for i in reserva.items.order_by("pk")
+        ] == [
+            ("TOR001", "Caja de tornillos 6x40", "Empaquetado", Decimal("2"), "Verano"),
+            ("TOR002", "Caja de tornillos 8x60", "Empaquetado", Decimal("3"), "Verano"),
+        ]
+        assert (producto("TOR001").cant_stock, producto("TOR002").cant_stock) == (30, 12)
+        assert enlace().fecha_hora_uso == FEBRERO
+        assert dice(respuesta, "quedó registrada")
+        assert [(a["usuario"], a["operacion"], a["exito"]) for a in anuncios] == [
+            (None, "Nueva reserva", True)
+        ]
+        from apps.ventas.servicios import unidades_reservadas
+
+        assert producto("TOR002").cant_stock - unidades_reservadas(producto("TOR002")) == 5
+
+    @freeze_time(FEBRERO)
+    def test_recorrido_completo_de_la_reserva_de_productos_del_cliente(
+        self, cliente, verano, carlos
+    ):
+        """[CP-1709]"""
+        from apps.clientes.tasks import enviar_promocion
+
+        # 1. Llega el correo de la promoción y Carlos abre su enlace.
+        enviar_promocion(verano.pk)
+        [correo] = mail.outbox
+        codigo = re.search(r"/clientes/reservar/([^/\s]+)/", correo.body).group(1)
+        pagina_del_enlace = abrir(cliente, codigo)
+        assert dice(pagina_del_enlace, "Verano") and dice(pagina_del_enlace, "hasta el 31/03")
+        assert [fila[:5] for fila in filas(pagina_del_enlace)] == [
+            ["Caja de tornillos 6x40", "$2.240,00", "20 %", "$1.792,00", "30"],
+            ["Caja de tornillos 8x60", "$1.050,32", "20 %", "$840,26", "12"],
+        ]
+
+        # 2. "Realizar reserva": la confirmación con el total, sin registrar.
+        confirmacion = enviar(cliente, URL_CONFIRMAR, datos({"TOR001": "2"}), codigo=codigo)
+        assert dice(confirmacion, CONFIRMA)
+        assert dice(confirmacion, "Total: $3.584,00")
+        assert sin_reserva(codigo)
+
+        # 3. "Aceptar": la reserva pendiente y el mensaje.
+        registrada = enviar(cliente, URL_APLICAR, datos({"TOR001": "2"}), codigo=codigo)
+        reserva = Reserva.objects.get()
+        assert (reserva.cod_reserva, reserva.cliente, reserva.estado) == (
+            "RVA-00000001",
+            carlos,
+            "Pendiente",
+        )
+        assert [(i.cod_producto, i.cantidad) for i in reserva.items.all()] == [
+            ("TOR001", Decimal("2"))
+        ]
+        assert dice(registrada, "quedó registrada")
+
+        # 4. El enlace ya no sirve.
+        assert dice(abrir(cliente, codigo), USADO)
+        assert Reserva.objects.count() == 1

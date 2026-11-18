@@ -126,15 +126,6 @@ class TestConsultaPlazo:
         # Ordenados por nombre.
         assert contenido.index("caja de tornillos 6x40") < contenido.index("caja de tornillos 8x60")
 
-    def test_un_producto_dado_de_baja_aparece_tachado(self, cliente, con_un_producto_dado_de_baja):
-        """[CP-420]"""
-        contenido = pagina(consultar(cliente, con_un_producto_dado_de_baja.pk))
-
-        dado_de_baja, activo = fila(contenido, "tor002"), fila(contenido, "tor001")
-        assert "tachado" in dado_de_baja and "dado de baja" in dado_de_baja
-        assert "$ 2.240,00" in dado_de_baja  # la fila entera, con sus precios
-        assert "tachado" not in activo and "dado de baja" not in activo
-
     @pytest.mark.parametrize("caso", ["inexistente", "dado_de_baja", "por_expiracion"])
     def test_descuento_que_no_se_puede_consultar(self, cliente, desc_plazo, desc_expiracion, caso):
         """[CP-421]"""

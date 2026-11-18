@@ -4,6 +4,9 @@ from decimal import Decimal
 from django import forms  # noqa
 from django.core.exceptions import ValidationError
 from django.utils import timezone
+
+from apps.ventas.servicios import unidades_reservadas
+
 from .models import (
     Categoria,
     Modelo,
@@ -581,6 +584,10 @@ class FraccionarForm(forms.Form):
     Pide la cantidad de paquetes a fraccionar y valida que sea un número entero
     de al menos 1 y que no supere los paquetes disponibles; al fraccionar, el
     modelo lo vuelve a controlar.
+
+    Los paquetes disponibles son los que están en stock menos los que aparta
+    alguna reserva pendiente. Se calculan al crearse el formulario
+    (`disponibles` y `en_reserva`) y la ventana los muestra.
     """
 
     cantidad_a_fraccionar = forms.IntegerField(
@@ -593,20 +600,30 @@ class FraccionarForm(forms.Form):
     )
 
     def __init__(self, *args, paquete, **kwargs):
-        """Guarda el paquete de origen, para comparar la cantidad con su stock."""
+        """
+        Guarda el paquete de origen y calcula sus paquetes reservados y los
+        disponibles para fraccionar.
+        """
         self.paquete = paquete
+        self.en_reserva = int(unidades_reservadas(paquete))
+        self.disponibles = int(paquete.cant_stock) - self.en_reserva
         super().__init__(*args, **kwargs)
 
     def clean_cantidad_a_fraccionar(self):
-        """La cantidad no puede superar los paquetes disponibles; el error los informa."""
+        """
+        La cantidad no puede superar los paquetes disponibles; el error los
+        informa, y también los reservados si los hay.
+        """
         cantidad = self.cleaned_data["cantidad_a_fraccionar"]
-        disponibles = int(self.paquete.cant_stock)
+        disponibles = self.disponibles
         if cantidad > disponibles:
             paqt_disp = (
                 "Hay 1 paquete disponible"
                 if disponibles == 1
                 else f"Hay {disponibles} paquetes disponibles"
             )
+            if self.en_reserva:
+                paqt_disp += f" y {self.en_reserva} en reserva"
             raise forms.ValidationError(
                 f"La cantidad a fraccionar supera el stock disponible. ({paqt_disp})."
             )

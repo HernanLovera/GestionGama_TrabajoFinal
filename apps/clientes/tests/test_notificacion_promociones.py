@@ -26,6 +26,8 @@ from smtplib import SMTPException
 from unittest.mock import patch
 
 import pytest
+from django.urls import reverse
+from freezegun import freeze_time
 from django.core import mail
 from django.core.mail.backends.locmem import EmailBackend
 from django.db import IntegrityError, transaction
@@ -500,3 +502,60 @@ class TestEnlaceEnLaBase:
 
         with pytest.raises(IntegrityError), transaction.atomic():
             EnlaceReserva.objects.create(**datos)
+
+
+# ############################################################################
+# 21. RECORRIDO COMPLETO DE LOS CASOS DE USO — CU-112, D-950
+# ############################################################################
+
+
+class TestRecorridoCompletoDeLaNotificacion:
+    @freeze_time("2026-02-15 13:00:00")
+    def test_recorrido_completo_de_la_notificacion_de_una_promocion(
+        self, client, datos_paquete, carlos, anuncios, django_capture_on_commit_callbacks
+    ):
+        """[CP-1708]"""
+        Cliente.crear("Laura", "Fernández", "33210987", "laura.fernandez@correo.com", "3758465522")
+        Cliente.crear("Ana", "Gómez", "28111222", "ana.gomez@correo.com", "3814111222").dar_baja()
+        tornillos = ProductoEmpaquetado.crear(**datos_paquete)
+        empleada = crear_usuario(roles=Rol.objects.filter(pk=2), correo_usuario="empleada@gama.com")
+        client.force_login(empleada)
+
+        # 1. El alta de Verano por la pantalla: entra en vigencia y se notifica.
+        with django_capture_on_commit_callbacks(execute=True):
+            client.post(
+                reverse("descuentos:aplicar_plazo"),
+                {
+                    "nombre_desc": "Verano",
+                    "porcentaje_desc": "20",
+                    "fecha_inicio": "01/01",
+                    "fecha_finalizacion": "31/03",
+                    "productos": [tornillos.pk],
+                },
+                HTTP_HX_REQUEST="true",
+            )
+        assert sorted(correo.to[0] for correo in mail.outbox) == [
+            "carlos.benitez@correo.com",
+            "laura.fernandez@correo.com",
+        ]
+        for correo in mail.outbox:
+            assert "Verano" in correo.subject
+            for dato in ("Caja de tornillos 6x40", "$2.240,00", "$1.792,00", "31/03/2026"):
+                assert dato in correo.body, dato
+        enlaces = EnlaceReserva.objects.all()
+        assert sorted(e.cliente.correo_cliente for e in enlaces) == [
+            "carlos.benitez@correo.com",
+            "laura.fernandez@correo.com",
+        ]
+        assert all(e.enviado and e.fecha_hora_uso is None for e in enlaces)
+        assert [(a["operacion"], a["exito"]) for a in anuncios if a["usuario"] is None] == [
+            ("Notificación de promoción", True)
+        ]
+
+        # 2. El enlace del correo de Carlos abre la página de la reserva.
+        [correo] = correos_a("carlos.benitez@correo.com")
+        _, codigo = enlace_de(correo)
+        client.logout()
+        pagina = client.get(reverse("clientes:reservar", args=[codigo]))
+        assert pagina.status_code == 200
+        assert "Caja de tornillos 6x40" in pagina.content.decode()

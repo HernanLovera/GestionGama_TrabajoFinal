@@ -28,6 +28,7 @@ from django.conf import settings
 from django.core import mail
 from django.core.mail.backends.base import BaseEmailBackend
 from django.db import DatabaseError
+from django.test import Client
 from django.urls import reverse
 
 from apps.comun.operaciones import operacion_realizada
@@ -374,3 +375,37 @@ class TestLosQueNoSePueden:
         assert estado_de(maria) == ("Pendiente", {"Empleado"})
         assert mail.outbox == []
         assert anuncios == []
+
+
+# ############################################################################
+# 20. RECORRIDO COMPLETO DE LOS CASOS DE USO — CU-42, D-948
+# ############################################################################
+
+
+@pytest.mark.django_db
+class TestRecorridoCompletoDeLaConfirmacion:
+    def test_recorrido_completo_de_la_confirmacion_de_un_registro(self, cliente, maria, anuncios):
+        """[CP-1701]"""
+        # 1. El botón de la pantalla de usuarios abre la ventana con los datos.
+        confirmar = reverse(URL_CONFIRMAR, args=[maria.pk])
+        assert confirmar in fila(texto(cliente.get(reverse(URL_USUARIOS))), "María Gómez")
+        ventana = texto(pedir(cliente, URL_CONFIRMAR, maria.pk))
+        for dato in DATOS_MARIA:
+            assert dato in ventana, dato
+        assert PREGUNTA_CONFIRMAR in ventana
+
+        # 2. "Aceptar" activa la cuenta con el rol Empleado, envía el correo y lo anuncia.
+        assert recarga(aceptar(cliente, URL_APLICAR_CONFIRMAR, maria.pk))
+        assert estado_de(maria) == ("Activo", {"Empleado"})
+        assert [correo.to for correo in mail.outbox] == [["maria.gomez@correo.com"]]
+        assert [(a["operacion"], a["exito"]) for a in anuncios] == [("Alta de usuario", True)]
+        pantalla = texto(cliente.get(reverse(URL_USUARIOS)))
+        assert "con éxito" in pantalla
+        assert "Activo" in fila(pantalla, "María Gómez")
+
+        # 3. María inicia sesión con su correo y su contraseña.
+        persona = Client()
+        persona.post(
+            reverse(URL_LOGIN), {"correo": "maria.gomez@correo.com", "contrasena": CONTRASENA}
+        )
+        assert int(persona.session["_auth_user_id"]) == maria.pk

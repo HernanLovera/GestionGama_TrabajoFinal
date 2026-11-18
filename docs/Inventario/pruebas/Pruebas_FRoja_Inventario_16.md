@@ -1,0 +1,368 @@
+# Pruebas — Fase roja 16 (TDD) — Inventario
+
+| | |
+|---|---|
+| **Fecha** | 14/10/2026 |
+| **Nombres anteriores** | `Pruebas_FRoja_Inventario_30.md` (renombrado el 15/10/2026); `Pruebas_FVerde_Inventario_29.md` (hasta el 16/10/2026) |
+| **Módulo** | Gestión de inventario (modelos) |
+| **Pruebas** | `apps/inventario/tests/test_models.py` (CP-01 a CP-125) |
+| **Documento de pruebas** | [PRUEBAS_inventario_modelos.md](PRUEBAS_inventario_modelos.md) |
+| **Ejecución anterior** | [Pruebas_FVerde_Inventario_14.md](Pruebas_FVerde_Inventario_14.md) |
+| **Cambio previo a esta ejecución** | Se reescribieron CP-96 a CP-99 según D-70, se agregó CP-125 y se importó en inventario la función de reposición (DEP-05) **sin** la lógica que la usa, para ver fallar las pruebas por su regla (IMPL-026). |
+| **Comando** | `pytest --create-db` (todas las pruebas del proyecto) |
+| **Entorno** | Python 3.13.15, Django 6.0.8, pytest 9.1.1, pytest-django 4.13.0, PostgreSQL |
+
+---
+
+## 1. Resumen
+
+| Dato | Valor |
+|---|---|
+| Casos ejecutados | **294** (125 casos de prueba CP; algunos se ejecutan varias veces con distintos datos) |
+| Pasaron (`.`) | **276** |
+| Fallaron (`F`) | **7** |
+| Con error en la preparación (`E`) | **0** |
+| Omitidas (`s`) | **11** |
+| Código de salida de pytest | **1 (`TESTS_FAILED`: hubo pruebas fallidas)** |
+
+**Por caso de prueba (CP):**
+
+| Situación | CP |
+|---|---|
+| Pasan todos sus casos | 112 |
+| Omitidos (integración pendiente) | 8 |
+| Algún caso falla | 5 |
+
+**Códigos por prueba** (los que muestra pytest):
+
+| Código | Significado |
+|---|---|
+| `.` | La prueba pasó. |
+| `F` | La prueba se ejecutó y falló (el error ocurrió dentro de la prueba). |
+| `E` | La prueba no llegó a ejecutarse: falló su preparación (una *fixture* de `conftest.py`). |
+| `s` | La prueba está marcada como omitida (integración con un módulo todavía no implementado). |
+
+**Interpretación.** Fase roja de la reposición automática. Respecto de la fase verde 14:
+
+- **CP-96 y CP-99 fallan por su regla**, ya no porque falte la función de contacto: `Expected 'iniciar_reposicion_automatica' to be called once. Called 0 times.`
+- **CP-97, CP-98 y CP-125 pasan sin la lógica.** Verifican que la reposición **no** se inicie, y mientras no esté implementada nunca se inicia. Su verificación pasa a ser significativa con la implementación (igual que CP-36 en la fase roja 9).
+- **Pasan 276 casos.** Los 5 fallos restantes fuera de esta sección son de la carga de lotes por aumentos manuales (CP-103 a CP-105), que se replantea.
+
+---
+
+## 2. Tipos de error
+
+| Tipo de error | Mensaje | Casos |
+|---|---|---|
+| `AttributeError` | <module 'apps.inventario.models' from 'C:\\Users\\herna\\OneDrive\\Desktop\\GamaGestion\\GestionGama_TrabajoFinal\\apps\\inventario\\models.py'> does not have the attribute 'solicitar_carga_de_lotes' | 5 |
+| `AssertionError` | Expected 'iniciar_reposicion_automatica' to be called once. Called 0 times. | 1 |
+| `AssertionError` | Expected 'iniciar_reposicion_automatica' to have been called once. Called 0 times. | 1 |
+
+`AttributeError`: la prueba usa una operación (o una función de contacto) que todavía no existe donde se la busca. `AssertionError`: la operación existe, pero el resultado no es el esperado. Las pruebas omitidas no tienen tipo de error.
+
+---
+
+## 3. Resultado por prueba
+
+| CP | Título | Prueba (y datos del caso) | Código | Resultado | Dónde | Tipo de error | Mensaje |
+|---|---|---|---|---|---|---|---|
+| CP-01 | Atributos de Producto | `test_atributos_de_producto` | `.` | PASÓ | — | — | — |
+| CP-02 | Atributos de ProductoEmpaquetado | `test_atributos_de_producto_empaquetado` | `.` | PASÓ | — | — | — |
+| CP-03 | Atributos de ProductoFraccionado | `test_atributos_de_producto_fraccionado` | `.` | PASÓ | — | — | — |
+| CP-04 | Atributos de las clasificaciones | `test_atributos_de_las_clasificaciones[Categoria]` | `.` | PASÓ | — | — | — |
+| CP-04 | Atributos de las clasificaciones | `test_atributos_de_las_clasificaciones[Marca]` | `.` | PASÓ | — | — | — |
+| CP-04 | Atributos de las clasificaciones | `test_atributos_de_las_clasificaciones[Modelo]` | `.` | PASÓ | — | — | — |
+| CP-04 | Atributos de las clasificaciones | `test_atributos_de_las_clasificaciones[Tamano]` | `.` | PASÓ | — | — | — |
+| CP-05 | Atributos de la fórmula de cálculo | `test_atributos_de_la_formula` | `.` | PASÓ | — | — | — |
+| CP-06 | Fórmula vigente única | `test_vigente_devuelve_siempre_la_misma_formula` | `.` | PASÓ | — | — | — |
+| CP-07 | Valores por defecto de la fórmula | `test_valores_por_defecto` | `.` | PASÓ | — | — | — |
+| CP-08 | Cálculo del precio de venta | `test_aplicar_calcula_el_precio_de_venta[precio_compra0-esperado0]` | `.` | PASÓ | — | — | — |
+| CP-08 | Cálculo del precio de venta | `test_aplicar_calcula_el_precio_de_venta[precio_compra1-esperado1]` | `.` | PASÓ | — | — | — |
+| CP-08 | Cálculo del precio de venta | `test_aplicar_calcula_el_precio_de_venta[precio_compra2-esperado2]` | `.` | PASÓ | — | — | — |
+| CP-09 | Redondeo a dos decimales | `test_aplicar_redondea_a_dos_decimales` | `.` | PASÓ | — | — | — |
+| CP-10 | Modificar la fórmula con valores válidos | `test_modificar_con_valores_validos[1-1]` | `.` | PASÓ | — | — | — |
+| CP-10 | Modificar la fórmula con valores válidos | `test_modificar_con_valores_validos[99-1]` | `.` | PASÓ | — | — | — |
+| CP-10 | Modificar la fórmula con valores válidos | `test_modificar_con_valores_validos[10-40]` | `.` | PASÓ | — | — | — |
+| CP-10 | Modificar la fórmula con valores válidos | `test_modificar_con_valores_validos[21-500]` | `.` | PASÓ | — | — | — |
+| CP-11 | Modificar la fórmula con valores inválidos | `test_modificar_con_valores_invalidos[0-50-iva]` | `.` | PASÓ | — | — | — |
+| CP-11 | Modificar la fórmula con valores inválidos | `test_modificar_con_valores_invalidos[100-50-iva]` | `.` | PASÓ | — | — | — |
+| CP-11 | Modificar la fórmula con valores inválidos | `test_modificar_con_valores_invalidos[10.5-50-iva]` | `.` | PASÓ | — | — | — |
+| CP-11 | Modificar la fórmula con valores inválidos | `test_modificar_con_valores_invalidos[21-0-ganancia]` | `.` | PASÓ | — | — | — |
+| CP-11 | Modificar la fórmula con valores inválidos | `test_modificar_con_valores_invalidos[21-7.5-ganancia]` | `.` | PASÓ | — | — | — |
+| CP-11 | Modificar la fórmula con valores inválidos | `test_modificar_con_valores_invalidos[None-50-iva]` | `.` | PASÓ | — | — | — |
+| CP-11 | Modificar la fórmula con valores inválidos | `test_modificar_con_valores_invalidos[21-None-ganancia]` | `.` | PASÓ | — | — | — |
+| CP-12 | Modificar la fórmula recalcula todos los precios | `test_modificar_recalcula_los_precios_de_todos_los_productos` | `.` | PASÓ | — | — | — |
+| CP-13 | El recálculo omite productos con precio de compra 0 | `test_recalcular_precios_omite_productos_con_precio_de_compra_cero` | `.` | PASÓ | — | — | — |
+| CP-14 | La base rechaza parámetros fuera de rango | `test_la_base_rechaza_valores_fuera_de_rango[iva-0]` | `.` | PASÓ | — | — | — |
+| CP-14 | La base rechaza parámetros fuera de rango | `test_la_base_rechaza_valores_fuera_de_rango[iva-100]` | `.` | PASÓ | — | — | — |
+| CP-14 | La base rechaza parámetros fuera de rango | `test_la_base_rechaza_valores_fuera_de_rango[ganancia-0]` | `.` | PASÓ | — | — | — |
+| CP-15 | Alta de una clasificación | `test_crear_registra_la_clasificacion_activa[Categoria]` | `.` | PASÓ | — | — | — |
+| CP-15 | Alta de una clasificación | `test_crear_registra_la_clasificacion_activa[Marca]` | `.` | PASÓ | — | — | — |
+| CP-15 | Alta de una clasificación | `test_crear_registra_la_clasificacion_activa[Modelo]` | `.` | PASÓ | — | — | — |
+| CP-15 | Alta de una clasificación | `test_crear_registra_la_clasificacion_activa[Tamano]` | `.` | PASÓ | — | — | — |
+| CP-16 | Largo del nombre de una clasificación | `test_largo_del_nombre[Categoria]` | `.` | PASÓ | — | — | — |
+| CP-16 | Largo del nombre de una clasificación | `test_largo_del_nombre[Marca]` | `.` | PASÓ | — | — | — |
+| CP-16 | Largo del nombre de una clasificación | `test_largo_del_nombre[Modelo]` | `.` | PASÓ | — | — | — |
+| CP-16 | Largo del nombre de una clasificación | `test_largo_del_nombre[Tamano]` | `.` | PASÓ | — | — | — |
+| CP-17 | Nombre repetido entre clasificaciones activas | `test_nombre_repetido_entre_activas[Pinturas-Categoria]` | `.` | PASÓ | — | — | — |
+| CP-17 | Nombre repetido entre clasificaciones activas | `test_nombre_repetido_entre_activas[Pinturas-Marca]` | `.` | PASÓ | — | — | — |
+| CP-17 | Nombre repetido entre clasificaciones activas | `test_nombre_repetido_entre_activas[Pinturas-Modelo]` | `.` | PASÓ | — | — | — |
+| CP-17 | Nombre repetido entre clasificaciones activas | `test_nombre_repetido_entre_activas[Pinturas-Tamano]` | `.` | PASÓ | — | — | — |
+| CP-17 | Nombre repetido entre clasificaciones activas | `test_nombre_repetido_entre_activas[pinturas-Categoria]` | `.` | PASÓ | — | — | — |
+| CP-17 | Nombre repetido entre clasificaciones activas | `test_nombre_repetido_entre_activas[pinturas-Marca]` | `.` | PASÓ | — | — | — |
+| CP-17 | Nombre repetido entre clasificaciones activas | `test_nombre_repetido_entre_activas[pinturas-Modelo]` | `.` | PASÓ | — | — | — |
+| CP-17 | Nombre repetido entre clasificaciones activas | `test_nombre_repetido_entre_activas[pinturas-Tamano]` | `.` | PASÓ | — | — | — |
+| CP-17 | Nombre repetido entre clasificaciones activas | `test_nombre_repetido_entre_activas[PINTURAS-Categoria]` | `.` | PASÓ | — | — | — |
+| CP-17 | Nombre repetido entre clasificaciones activas | `test_nombre_repetido_entre_activas[PINTURAS-Marca]` | `.` | PASÓ | — | — | — |
+| CP-17 | Nombre repetido entre clasificaciones activas | `test_nombre_repetido_entre_activas[PINTURAS-Modelo]` | `.` | PASÓ | — | — | — |
+| CP-17 | Nombre repetido entre clasificaciones activas | `test_nombre_repetido_entre_activas[PINTURAS-Tamano]` | `.` | PASÓ | — | — | — |
+| CP-18 | Reutilizar el nombre de una clasificación dada de baja | `test_nombre_dado_de_baja_puede_reutilizarse[Categoria]` | `.` | PASÓ | — | — | — |
+| CP-18 | Reutilizar el nombre de una clasificación dada de baja | `test_nombre_dado_de_baja_puede_reutilizarse[Marca]` | `.` | PASÓ | — | — | — |
+| CP-18 | Reutilizar el nombre de una clasificación dada de baja | `test_nombre_dado_de_baja_puede_reutilizarse[Modelo]` | `.` | PASÓ | — | — | — |
+| CP-18 | Reutilizar el nombre de una clasificación dada de baja | `test_nombre_dado_de_baja_puede_reutilizarse[Tamano]` | `.` | PASÓ | — | — | — |
+| CP-19 | La base rechaza nombres repetidos entre activas | `test_la_base_rechaza_nombres_repetidos_entre_activas[Categoria]` | `.` | PASÓ | — | — | — |
+| CP-19 | La base rechaza nombres repetidos entre activas | `test_la_base_rechaza_nombres_repetidos_entre_activas[Marca]` | `.` | PASÓ | — | — | — |
+| CP-19 | La base rechaza nombres repetidos entre activas | `test_la_base_rechaza_nombres_repetidos_entre_activas[Modelo]` | `.` | PASÓ | — | — | — |
+| CP-19 | La base rechaza nombres repetidos entre activas | `test_la_base_rechaza_nombres_repetidos_entre_activas[Tamano]` | `.` | PASÓ | — | — | — |
+| CP-20 | Baja de una clasificación sin productos | `test_dar_baja_sin_productos_asignados[Categoria]` | `.` | PASÓ | — | — | — |
+| CP-20 | Baja de una clasificación sin productos | `test_dar_baja_sin_productos_asignados[Marca]` | `.` | PASÓ | — | — | — |
+| CP-20 | Baja de una clasificación sin productos | `test_dar_baja_sin_productos_asignados[Modelo]` | `.` | PASÓ | — | — | — |
+| CP-20 | Baja de una clasificación sin productos | `test_dar_baja_sin_productos_asignados[Tamano]` | `.` | PASÓ | — | — | — |
+| CP-21 | Baja de una clasificación con un producto activo | `test_dar_baja_con_un_producto_activo_asignado[categoria]` | `.` | PASÓ | — | — | — |
+| CP-21 | Baja de una clasificación con un producto activo | `test_dar_baja_con_un_producto_activo_asignado[marca]` | `.` | PASÓ | — | — | — |
+| CP-21 | Baja de una clasificación con un producto activo | `test_dar_baja_con_un_producto_activo_asignado[modelo]` | `.` | PASÓ | — | — | — |
+| CP-21 | Baja de una clasificación con un producto activo | `test_dar_baja_con_un_producto_activo_asignado[tamano]` | `.` | PASÓ | — | — | — |
+| CP-22 | Los productos dados de baja no cuentan como asignados | `test_productos_dados_de_baja_no_cuentan_como_asignados[categoria]` | `.` | PASÓ | — | — | — |
+| CP-22 | Los productos dados de baja no cuentan como asignados | `test_productos_dados_de_baja_no_cuentan_como_asignados[marca]` | `.` | PASÓ | — | — | — |
+| CP-22 | Los productos dados de baja no cuentan como asignados | `test_productos_dados_de_baja_no_cuentan_como_asignados[modelo]` | `.` | PASÓ | — | — | — |
+| CP-22 | Los productos dados de baja no cuentan como asignados | `test_productos_dados_de_baja_no_cuentan_como_asignados[tamano]` | `.` | PASÓ | — | — | — |
+| CP-23 | Alta de una categoría raíz | `test_crear_sin_padre_es_categoria_raiz` | `.` | PASÓ | — | — | — |
+| CP-24 | Alta de una subcategoría | `test_crear_con_padre_es_subcategoria` | `.` | PASÓ | — | — | — |
+| CP-25 | Profundidad máxima de subcategorías | `test_profundidad_maxima` | `.` | PASÓ | — | — | — |
+| CP-26 | Subcategoría con el nombre de su padre | `test_subcategoria_no_puede_llamarse_como_su_padre[Herramientas]` | `.` | PASÓ | — | — | — |
+| CP-26 | Subcategoría con el nombre de su padre | `test_subcategoria_no_puede_llamarse_como_su_padre[herramientas]` | `.` | PASÓ | — | — | — |
+| CP-26 | Subcategoría con el nombre de su padre | `test_subcategoria_no_puede_llamarse_como_su_padre[HERRAMIENTAS]` | `.` | PASÓ | — | — | — |
+| CP-27 | Subcategoría con el nombre de otra raíz | `test_subcategoria_puede_llamarse_como_otra_categoria_raiz` | `.` | PASÓ | — | — | — |
+| CP-28 | Subcategorías hermanas con el mismo nombre | `test_subcategorias_hermanas_no_repiten_nombre` | `.` | PASÓ | — | — | — |
+| CP-29 | Subcategorías de padres distintos con el mismo nombre | `test_subcategorias_de_padres_distintos_pueden_repetir_nombre` | `.` | PASÓ | — | — | — |
+| CP-30 | Categorías raíz con el mismo nombre | `test_categorias_raiz_no_repiten_nombre[Herramientas]` | `.` | PASÓ | — | — | — |
+| CP-30 | Categorías raíz con el mismo nombre | `test_categorias_raiz_no_repiten_nombre[herramientas]` | `.` | PASÓ | — | — | — |
+| CP-31 | Baja de una categoría con subcategorías | `test_dar_baja_con_subcategorias` | `.` | PASÓ | — | — | — |
+| CP-32 | La base rechaza subcategorías hermanas repetidas | `test_la_base_rechaza_subcategorias_hermanas_repetidas` | `.` | PASÓ | — | — | — |
+| CP-33 | Alta de un producto empaquetado | `test_alta_registra_los_datos_ingresados` | `.` | PASÓ | — | — | — |
+| CP-34 | Precio de venta calculado en el alta | `test_alta_calcula_el_precio_de_venta` | `.` | PASÓ | — | — | — |
+| CP-35 | Alta sin precio de compra | `test_alta_sin_precio_de_compra` | `.` | PASÓ | — | — | — |
+| CP-36 | Con precio de compra 0 el precio de venta es 0 | `test_precio_de_compra_cero_da_precio_de_venta_cero` | `.` | PASÓ | — | — | — |
+| CP-37 | Valores por defecto de los datos opcionales | `test_valores_por_defecto_de_los_datos_opcionales` | `.` | PASÓ | — | — | — |
+| CP-38 | Alta sin un dato obligatorio | `test_alta_sin_un_dato_obligatorio[nombre]` | `.` | PASÓ | — | — | — |
+| CP-38 | Alta sin un dato obligatorio | `test_alta_sin_un_dato_obligatorio[cod_producto]` | `.` | PASÓ | — | — | — |
+| CP-38 | Alta sin un dato obligatorio | `test_alta_sin_un_dato_obligatorio[marca]` | `.` | PASÓ | — | — | — |
+| CP-38 | Alta sin un dato obligatorio | `test_alta_sin_un_dato_obligatorio[modelo]` | `.` | PASÓ | — | — | — |
+| CP-38 | Alta sin un dato obligatorio | `test_alta_sin_un_dato_obligatorio[categoria]` | `.` | PASÓ | — | — | — |
+| CP-38 | Alta sin un dato obligatorio | `test_alta_sin_un_dato_obligatorio[tamano]` | `.` | PASÓ | — | — | — |
+| CP-38 | Alta sin un dato obligatorio | `test_alta_sin_un_dato_obligatorio[tipo_medicion]` | `.` | PASÓ | — | — | — |
+| CP-38 | Alta sin un dato obligatorio | `test_alta_sin_un_dato_obligatorio[cant_paquete]` | `.` | PASÓ | — | — | — |
+| CP-39 | Formato del código identificador | `test_formato_del_codigo[TOR001-True]` | `.` | PASÓ | — | — | — |
+| CP-39 | Formato del código identificador | `test_formato_del_codigo[7791234567890-True]` | `.` | PASÓ | — | — | — |
+| CP-39 | Formato del código identificador | `test_formato_del_codigo[a1-True]` | `.` | PASÓ | — | — | — |
+| CP-39 | Formato del código identificador | `test_formato_del_codigo[TOR 001-False]` | `.` | PASÓ | — | — | — |
+| CP-39 | Formato del código identificador | `test_formato_del_codigo[ TOR001-False]` | `.` | PASÓ | — | — | — |
+| CP-39 | Formato del código identificador | `test_formato_del_codigo[TOR-001-False]` | `.` | PASÓ | — | — | — |
+| CP-39 | Formato del código identificador | `test_formato_del_codigo[TOR001-F-False]` | `.` | PASÓ | — | — | — |
+| CP-39 | Formato del código identificador | `test_formato_del_codigo[TOR#01-False]` | `.` | PASÓ | — | — | — |
+| CP-39 | Formato del código identificador | `test_formato_del_codigo[TOR.01-False]` | `.` | PASÓ | — | — | — |
+| CP-39 | Formato del código identificador | `test_formato_del_codigo[-False]` | `.` | PASÓ | — | — | — |
+| CP-40 | Código repetido | `test_codigo_repetido[CLV001]` | `.` | PASÓ | — | — | — |
+| CP-40 | Código repetido | `test_codigo_repetido[CLV001F]` | `.` | PASÓ | — | — | — |
+| CP-41 | Largo del nombre del producto | `test_largo_del_nombre` | `.` | PASÓ | — | — | — |
+| CP-42 | Tipo de medición | `test_tipo_de_medicion[Unidades-True]` | `.` | PASÓ | — | — | — |
+| CP-42 | Tipo de medición | `test_tipo_de_medicion[Peso-True]` | `.` | PASÓ | — | — | — |
+| CP-42 | Tipo de medición | `test_tipo_de_medicion[Litros-False]` | `.` | PASÓ | — | — | — |
+| CP-42 | Tipo de medición | `test_tipo_de_medicion[-False]` | `.` | PASÓ | — | — | — |
+| CP-43 | Contenido por paquete | `test_contenido_del_paquete[Unidades-contenido0-True]` | `.` | PASÓ | — | — | — |
+| CP-43 | Contenido por paquete | `test_contenido_del_paquete[Unidades-contenido1-True]` | `.` | PASÓ | — | — | — |
+| CP-43 | Contenido por paquete | `test_contenido_del_paquete[Unidades-contenido2-False]` | `.` | PASÓ | — | — | — |
+| CP-43 | Contenido por paquete | `test_contenido_del_paquete[Unidades-contenido3-False]` | `.` | PASÓ | — | — | — |
+| CP-43 | Contenido por paquete | `test_contenido_del_paquete[Unidades-contenido4-False]` | `.` | PASÓ | — | — | — |
+| CP-43 | Contenido por paquete | `test_contenido_del_paquete[Peso-contenido5-True]` | `.` | PASÓ | — | — | — |
+| CP-43 | Contenido por paquete | `test_contenido_del_paquete[Peso-contenido6-True]` | `.` | PASÓ | — | — | — |
+| CP-43 | Contenido por paquete | `test_contenido_del_paquete[Peso-contenido7-False]` | `.` | PASÓ | — | — | — |
+| CP-43 | Contenido por paquete | `test_contenido_del_paquete[Peso-contenido8-False]` | `.` | PASÓ | — | — | — |
+| CP-44 | Cantidad de reposición | `test_cantidad_de_reposicion[1-True]` | `.` | PASÓ | — | — | — |
+| CP-44 | Cantidad de reposición | `test_cantidad_de_reposicion[50-True]` | `.` | PASÓ | — | — | — |
+| CP-44 | Cantidad de reposición | `test_cantidad_de_reposicion[0-False]` | `.` | PASÓ | — | — | — |
+| CP-44 | Cantidad de reposición | `test_cantidad_de_reposicion[-5-False]` | `.` | PASÓ | — | — | — |
+| CP-44 | Cantidad de reposición | `test_cantidad_de_reposicion[2.5-False]` | `.` | PASÓ | — | — | — |
+| CP-45 | Cantidad en stock del empaquetado | `test_cantidad_en_stock[Unidades-stock0-True]` | `.` | PASÓ | — | — | — |
+| CP-45 | Cantidad en stock del empaquetado | `test_cantidad_en_stock[Unidades-stock1-True]` | `.` | PASÓ | — | — | — |
+| CP-45 | Cantidad en stock del empaquetado | `test_cantidad_en_stock[Unidades-stock2-False]` | `.` | PASÓ | — | — | — |
+| CP-45 | Cantidad en stock del empaquetado | `test_cantidad_en_stock[Unidades-stock3-False]` | `.` | PASÓ | — | — | — |
+| CP-45 | Cantidad en stock del empaquetado | `test_cantidad_en_stock[Peso-stock4-True]` | `.` | PASÓ | — | — | — |
+| CP-45 | Cantidad en stock del empaquetado | `test_cantidad_en_stock[Peso-stock5-False]` | `.` | PASÓ | — | — | — |
+| CP-46 | Precio de compra | `test_precio_de_compra[precio0-True]` | `.` | PASÓ | — | — | — |
+| CP-46 | Precio de compra | `test_precio_de_compra[precio1-True]` | `.` | PASÓ | — | — | — |
+| CP-46 | Precio de compra | `test_precio_de_compra[precio2-True]` | `.` | PASÓ | — | — | — |
+| CP-46 | Precio de compra | `test_precio_de_compra[precio3-False]` | `.` | PASÓ | — | — | — |
+| CP-46 | Precio de compra | `test_precio_de_compra[precio4-False]` | `.` | PASÓ | — | — | — |
+| CP-46 | Precio de compra | `test_precio_de_compra[precio5-False]` | `.` | PASÓ | — | — | — |
+| CP-47 | Umbral mínimo | `test_umbral_minimo[0-True]` | `.` | PASÓ | — | — | — |
+| CP-47 | Umbral mínimo | `test_umbral_minimo[30-True]` | `.` | PASÓ | — | — | — |
+| CP-47 | Umbral mínimo | `test_umbral_minimo[-1-False]` | `.` | PASÓ | — | — | — |
+| CP-47 | Umbral mínimo | `test_umbral_minimo[2.5-False]` | `.` | PASÓ | — | — | — |
+| CP-48 | Estado de stock registrado en el alta | `test_alta_registra_el_estado_de_stock[stock0-10-Stock ideal]` | `.` | PASÓ | — | — | — |
+| CP-48 | Estado de stock registrado en el alta | `test_alta_registra_el_estado_de_stock[stock1-10-Stock bajo]` | `.` | PASÓ | — | — | — |
+| CP-48 | Estado de stock registrado en el alta | `test_alta_registra_el_estado_de_stock[stock2-10-Sin stock]` | `.` | PASÓ | — | — | — |
+| CP-49 | Cálculo del estado de stock | `test_calcular_estado_stock[stock0-30-Stock ideal]` | `.` | PASÓ | — | — | — |
+| CP-49 | Cálculo del estado de stock | `test_calcular_estado_stock[stock1-30-Stock ideal]` | `.` | PASÓ | — | — | — |
+| CP-49 | Cálculo del estado de stock | `test_calcular_estado_stock[stock2-30-Stock bajo]` | `.` | PASÓ | — | — | — |
+| CP-49 | Cálculo del estado de stock | `test_calcular_estado_stock[stock3-30-Stock bajo]` | `.` | PASÓ | — | — | — |
+| CP-49 | Cálculo del estado de stock | `test_calcular_estado_stock[stock4-30-Sin stock]` | `.` | PASÓ | — | — | — |
+| CP-49 | Cálculo del estado de stock | `test_calcular_estado_stock[stock5-0-Sin stock]` | `.` | PASÓ | — | — | — |
+| CP-49 | Cálculo del estado de stock | `test_calcular_estado_stock[stock6-0-Stock ideal]` | `.` | PASÓ | — | — | — |
+| CP-50 | El paquete fraccionable crea su fraccionado | `test_paquete_fraccionable_crea_su_fraccionado` | `.` | PASÓ | — | — | — |
+| CP-51 | Nombre y código del fraccionado | `test_nombre_y_codigo_del_fraccionado` | `.` | PASÓ | — | — | — |
+| CP-52 | Datos heredados del paquete | `test_hereda_los_datos_del_paquete[paquete_fraccionable]` | `.` | PASÓ | — | — | — |
+| CP-52 | Datos heredados del paquete | `test_hereda_los_datos_del_paquete[paquete_expirable]` | `.` | PASÓ | — | — | — |
+| CP-53 | Estado inicial del fraccionado | `test_estado_inicial_del_fraccionado` | `.` | PASÓ | — | — | — |
+| CP-54 | Precio del fraccionado | `test_precio_del_fraccionado` | `.` | PASÓ | — | — | — |
+| CP-55 | Paquete no fraccionable | `test_paquete_no_fraccionable_no_crea_fraccionado` | `.` | PASÓ | — | — | — |
+| CP-56 | Paquete fraccionable sin código de fraccionado | `test_fraccionable_sin_codigo_del_fraccionado` | `.` | PASÓ | — | — | — |
+| CP-57 | Código del fraccionado repetido | `test_codigo_del_fraccionado_repetido` | `.` | PASÓ | — | — | — |
+| CP-58 | Formato del código del fraccionado | `test_formato_del_codigo_del_fraccionado[CLV-001F]` | `.` | PASÓ | — | — | — |
+| CP-58 | Formato del código del fraccionado | `test_formato_del_codigo_del_fraccionado[CLV 001F]` | `.` | PASÓ | — | — | — |
+| CP-58 | Formato del código del fraccionado | `test_formato_del_codigo_del_fraccionado[CLV#1]` | `.` | PASÓ | — | — | — |
+| CP-59 | Nombre del fraccionado de 100 caracteres | `test_nombre_compuesto_de_cien_caracteres` | `.` | PASÓ | — | — | — |
+| CP-60 | La base impide dos fraccionados del mismo paquete | `test_la_base_rechaza_dos_fraccionados_del_mismo_paquete` | `.` | PASÓ | — | — | — |
+| CP-61 | Modificar los datos permitidos | `test_modifica_los_datos_permitidos` | `.` | PASÓ | — | — | — |
+| CP-62 | Recalcular el precio de venta al modificar | `test_recalcula_el_precio_de_venta` | `.` | PASÓ | — | — | — |
+| CP-63 | Propagar los cambios al fraccionado | `test_propaga_los_cambios_al_fraccionado` | `.` | PASÓ | — | — | — |
+| CP-64 | No alterar los datos propios del fraccionado | `test_no_altera_los_datos_propios_del_fraccionado` | `.` | PASÓ | — | — | — |
+| CP-65 | Precio de compra vacío o en 0 al modificar | `test_precio_de_compra_vacio_o_cero` | `.` | PASÓ | — | — | — |
+| CP-66 | Recalcular el estado de stock al modificar | `test_recalcula_el_estado_de_stock` | `.` | PASÓ | — | — | — |
+| CP-67 | Modificar con datos inválidos | `test_datos_invalidos_no_modifican_el_producto[cant_stock-valor0]` | `.` | PASÓ | — | — | — |
+| CP-67 | Modificar con datos inválidos | `test_datos_invalidos_no_modifican_el_producto[cant_stock-valor1]` | `.` | PASÓ | — | — | — |
+| CP-67 | Modificar con datos inválidos | `test_datos_invalidos_no_modifican_el_producto[precio_compra-valor2]` | `.` | PASÓ | — | — | — |
+| CP-67 | Modificar con datos inválidos | `test_datos_invalidos_no_modifican_el_producto[precio_compra-valor3]` | `.` | PASÓ | — | — | — |
+| CP-67 | Modificar con datos inválidos | `test_datos_invalidos_no_modifican_el_producto[cant_reposicion-0]` | `.` | PASÓ | — | — | — |
+| CP-67 | Modificar con datos inválidos | `test_datos_invalidos_no_modifican_el_producto[nombre-]` | `.` | PASÓ | — | — | — |
+| CP-67 | Modificar con datos inválidos | `test_datos_invalidos_no_modifican_el_producto[nombre-xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx]` | `.` | PASÓ | — | — | — |
+| CP-67 | Modificar con datos inválidos | `test_datos_invalidos_no_modifican_el_producto[marca-None]` | `.` | PASÓ | — | — | — |
+| CP-67 | Modificar con datos inválidos | `test_datos_invalidos_no_modifican_el_producto[nombre-None]` | `.` | PASÓ | — | — | — |
+| CP-67 | Modificar con datos inválidos | `test_datos_invalidos_no_modifican_el_producto[modelo-None]` | `.` | PASÓ | — | — | — |
+| CP-67 | Modificar con datos inválidos | `test_datos_invalidos_no_modifican_el_producto[categoria-None]` | `.` | PASÓ | — | — | — |
+| CP-67 | Modificar con datos inválidos | `test_datos_invalidos_no_modifican_el_producto[tamano-None]` | `.` | PASÓ | — | — | — |
+| CP-67 | Modificar con datos inválidos | `test_datos_invalidos_no_modifican_el_producto[cant_reposicion-None]` | `.` | PASÓ | — | — | — |
+| CP-67 | Modificar con datos inválidos | `test_datos_invalidos_no_modifican_el_producto[cant_stock-None]` | `.` | PASÓ | — | — | — |
+| CP-68 | Modificar el umbral mínimo | `test_modifica_el_umbral_y_recalcula_el_estado` | `.` | PASÓ | — | — | — |
+| CP-69 | Valores del umbral mínimo | `test_valores_del_umbral[0-True]` | `.` | PASÓ | — | — | — |
+| CP-69 | Valores del umbral mínimo | `test_valores_del_umbral[-1-False]` | `.` | PASÓ | — | — | — |
+| CP-69 | Valores del umbral mínimo | `test_valores_del_umbral[2.5-False]` | `.` | PASÓ | — | — | — |
+| CP-69 | Valores del umbral mínimo | `test_valores_del_umbral[None-False]` | `.` | PASÓ | — | — | — |
+| CP-70 | Unidades que resultan de fraccionar | `test_unidades_al_fraccionar` | `.` | PASÓ | — | — | — |
+| CP-71 | Fraccionar un paquete no fraccionable | `test_un_paquete_no_fraccionable_no_se_puede_fraccionar` | `.` | PASÓ | — | — | — |
+| CP-72 | Descontar paquetes del stock | `test_descontar_stock` | `.` | PASÓ | — | — | — |
+| CP-73 | Descontar una cantidad inválida | `test_descontar_stock_invalido[0]` | `.` | PASÓ | — | — | — |
+| CP-73 | Descontar una cantidad inválida | `test_descontar_stock_invalido[-1]` | `.` | PASÓ | — | — | — |
+| CP-73 | Descontar una cantidad inválida | `test_descontar_stock_invalido[1.5]` | `.` | PASÓ | — | — | — |
+| CP-73 | Descontar una cantidad inválida | `test_descontar_stock_invalido[41]` | `.` | PASÓ | — | — | — |
+| CP-74 | Aumentar el stock del fraccionado | `test_aumentar_stock` | `.` | PASÓ | — | — | — |
+| CP-75 | Aumentar el stock con valores inválidos | `test_aumentar_stock_valores[fraccionado-cantidad0-True]` | `.` | PASÓ | — | — | — |
+| CP-75 | Aumentar el stock con valores inválidos | `test_aumentar_stock_valores[fraccionado-cantidad1-False]` | `.` | PASÓ | — | — | — |
+| CP-75 | Aumentar el stock con valores inválidos | `test_aumentar_stock_valores[fraccionado-cantidad2-False]` | `.` | PASÓ | — | — | — |
+| CP-75 | Aumentar el stock con valores inválidos | `test_aumentar_stock_valores[fraccionado-cantidad3-False]` | `.` | PASÓ | — | — | — |
+| CP-75 | Aumentar el stock con valores inválidos | `test_aumentar_stock_valores[fraccionado_por_peso-cantidad4-True]` | `.` | PASÓ | — | — | — |
+| CP-75 | Aumentar el stock con valores inválidos | `test_aumentar_stock_valores[fraccionado_por_peso-cantidad5-False]` | `.` | PASÓ | — | — | — |
+| CP-76 | Modificar nombre y stock del fraccionado | `test_modifica_nombre_y_stock` | `.` | PASÓ | — | — | — |
+| CP-77 | Modificar el fraccionado con datos inválidos | `test_datos_invalidos[-stock0-nombre]` | `.` | PASÓ | — | — | — |
+| CP-77 | Modificar el fraccionado con datos inválidos | `test_datos_invalidos[None-stock1-nombre]` | `.` | PASÓ | — | — | — |
+| CP-77 | Modificar el fraccionado con datos inválidos | `test_datos_invalidos[Clavos-stock2-cant_stock]` | `.` | PASÓ | — | — | — |
+| CP-77 | Modificar el fraccionado con datos inválidos | `test_datos_invalidos[Clavos-None-cant_stock]` | `.` | PASÓ | — | — | — |
+| CP-78 | Precisión del stock del fraccionado | `test_precision_del_stock[fraccionado-stock0-True]` | `.` | PASÓ | — | — | — |
+| CP-78 | Precisión del stock del fraccionado | `test_precision_del_stock[fraccionado-stock1-False]` | `.` | PASÓ | — | — | — |
+| CP-78 | Precisión del stock del fraccionado | `test_precision_del_stock[fraccionado_por_peso-stock2-True]` | `.` | PASÓ | — | — | — |
+| CP-78 | Precisión del stock del fraccionado | `test_precision_del_stock[fraccionado_por_peso-stock3-False]` | `.` | PASÓ | — | — | — |
+| CP-79 | Sincronizar el fraccionado con su origen | `test_sincronizar_con_origen` | `.` | PASÓ | — | — | — |
+| CP-80 | Estados posibles del fraccionado | `test_calcular_estado_stock[fraccionado-stock0-Sin stock]` | `.` | PASÓ | — | — | — |
+| CP-80 | Estados posibles del fraccionado | `test_calcular_estado_stock[fraccionado-stock1-Stock ideal]` | `.` | PASÓ | — | — | — |
+| CP-80 | Estados posibles del fraccionado | `test_calcular_estado_stock[fraccionado-stock2-Stock ideal]` | `.` | PASÓ | — | — | — |
+| CP-80 | Estados posibles del fraccionado | `test_calcular_estado_stock[fraccionado_por_peso-stock3-Stock ideal]` | `.` | PASÓ | — | — | — |
+| CP-81 | Baja de un paquete con fraccionado | `test_baja_del_paquete_y_su_fraccionado` | `.` | PASÓ | — | — | — |
+| CP-82 | Baja de un paquete sin fraccionado | `test_baja_de_un_paquete_sin_fraccionado` | `.` | PASÓ | — | — | — |
+| CP-83 | El fraccionado no se da de baja por separado | `test_el_fraccionado_no_se_da_de_baja_por_separado` | `.` | PASÓ | — | — | — |
+| CP-84 | Guardar un dato inválido | `test_guardar_un_dato_invalido` | `.` | PASÓ | — | — | — |
+| CP-85 | La base rechaza valores fuera de rango | `test_la_base_rechaza_valores_fuera_de_rango[cant_stock-valor0]` | `.` | PASÓ | — | — | — |
+| CP-85 | La base rechaza valores fuera de rango | `test_la_base_rechaza_valores_fuera_de_rango[precio_compra-valor1]` | `.` | PASÓ | — | — | — |
+| CP-85 | La base rechaza valores fuera de rango | `test_la_base_rechaza_valores_fuera_de_rango[cant_paquete-valor2]` | `.` | PASÓ | — | — | — |
+| CP-85 | La base rechaza valores fuera de rango | `test_la_base_rechaza_valores_fuera_de_rango[cant_reposicion-0]` | `.` | PASÓ | — | — | — |
+| CP-86 | La base rechaza códigos repetidos | `test_la_base_rechaza_codigos_repetidos` | `.` | PASÓ | — | — | — |
+| CP-87 | La base rechaza un producto sin tamaño | `test_la_base_rechaza_un_producto_sin_tamano` | `.` | PASÓ | — | — | — |
+| CP-88 | Baja rechazada por un pedido pendiente | `test_baja_rechazada_por_pedido_pendiente` | `.` | PASÓ | — | — | — |
+| CP-89 | Baja rechazada por una consulta de disponibilidad pendiente | `test_baja_rechazada_por_consulta_pendiente` | `.` | PASÓ | — | — | — |
+| CP-90 | Baja rechazada por una reserva pendiente del paquete | `test_baja_rechazada_por_reserva_pendiente_del_paquete` | `.` | PASÓ | — | — | — |
+| CP-91 | Baja rechazada por una reserva pendiente del fraccionado | `test_baja_rechazada_por_reserva_pendiente_del_fraccionado` | `.` | PASÓ | — | — | — |
+| CP-92 | Baja correcta: consultas y aviso a descuentos | `test_baja_correcta_consulta_y_avisa_a_descuentos` | `.` | PASÓ | — | — | — |
+| CP-93 | Falla de un módulo durante la baja | `test_falla_de_un_modulo_durante_la_baja[pedidos]` | `.` | PASÓ | — | — | — |
+| CP-93 | Falla de un módulo durante la baja | `test_falla_de_un_modulo_durante_la_baja[consultas]` | `.` | PASÓ | — | — | — |
+| CP-93 | Falla de un módulo durante la baja | `test_falla_de_un_modulo_durante_la_baja[reservas]` | `.` | PASÓ | — | — | — |
+| CP-93 | Falla de un módulo durante la baja | `test_falla_de_un_modulo_durante_la_baja[descuentos]` | `.` | PASÓ | — | — | — |
+| CP-94 | Baja de un producto ya dado de baja | `test_baja_de_un_producto_ya_dado_de_baja[paquete]` | `.` | PASÓ | — | — | — |
+| CP-94 | Baja de un producto ya dado de baja | `test_baja_de_un_producto_ya_dado_de_baja[paquete_fraccionable]` | `.` | PASÓ | — | — | — |
+| CP-95 | Baja de una clasificación ya dada de baja | `test_baja_de_una_clasificacion_ya_dada_de_baja[Categoria]` | `.` | PASÓ | — | — | — |
+| CP-95 | Baja de una clasificación ya dada de baja | `test_baja_de_una_clasificacion_ya_dada_de_baja[Marca]` | `.` | PASÓ | — | — | — |
+| CP-95 | Baja de una clasificación ya dada de baja | `test_baja_de_una_clasificacion_ya_dada_de_baja[Modelo]` | `.` | PASÓ | — | — | — |
+| CP-95 | Baja de una clasificación ya dada de baja | `test_baja_de_una_clasificacion_ya_dada_de_baja[Tamano]` | `.` | PASÓ | — | — | — |
+| CP-96 | Fraccionar dejando el paquete bajo el umbral inicia la reposición | `test_fraccionar_bajo_el_umbral_inicia_la_reposicion` | `F` | FALLÓ | En la prueba | `AssertionError` | Expected 'iniciar_reposicion_automatica' to be called once. Called 0 times. |
+| CP-97 | Fraccionar sin quedar bajo el umbral no inicia la reposición | `test_fraccionar_sin_quedar_bajo_el_umbral_no_la_inicia[30]` | `.` | PASÓ | — | — | — |
+| CP-97 | Fraccionar sin quedar bajo el umbral no inicia la reposición | `test_fraccionar_sin_quedar_bajo_el_umbral_no_la_inicia[1]` | `.` | PASÓ | — | — | — |
+| CP-98 | Operaciones que no inician la reposición | `test_operaciones_que_no_inician_la_reposicion[alta]` | `.` | PASÓ | — | — | — |
+| CP-98 | Operaciones que no inician la reposición | `test_operaciones_que_no_inician_la_reposicion[modificar_umbral]` | `.` | PASÓ | — | — | — |
+| CP-98 | Operaciones que no inician la reposición | `test_operaciones_que_no_inician_la_reposicion[modificar_stock]` | `.` | PASÓ | — | — | — |
+| CP-98 | Operaciones que no inician la reposición | `test_operaciones_que_no_inician_la_reposicion[cambiar_formula]` | `.` | PASÓ | — | — | — |
+| CP-99 | Si falla la reposición, el fraccionamiento se mantiene | `test_falla_de_la_reposicion_no_deshace_el_fraccionamiento` | `F` | FALLÓ | En la prueba | `AssertionError` | Expected 'iniciar_reposicion_automatica' to have been called once. Called 0 times. |
+| CP-100 | El alta de un producto expirable solicita su descuento por expiración | `test_alta_de_un_producto_expirable_solicita_su_descuento[descuento creado]` | `.` | PASÓ | — | — | — |
+| CP-100 | El alta de un producto expirable solicita su descuento por expiración | `test_alta_de_un_producto_expirable_solicita_su_descuento[None]` | `.` | PASÓ | — | — | — |
+| CP-101 | El alta de un producto no expirable no solicita descuento | `test_alta_de_un_producto_no_expirable` | `.` | PASÓ | — | — | — |
+| CP-102 | Falla del módulo de descuentos en el alta | `test_falla_del_modulo_de_descuentos_en_el_alta` | `.` | PASÓ | — | — | — |
+| CP-103 | Un aumento de stock de un producto expirable solicita cargar lotes | `test_aumento_de_stock_solicita_cargar_lotes[paquete]` | `F` | FALLÓ | En la prueba | `AttributeError` | <module 'apps.inventario.models' from 'C:\\Users\\herna\\OneDrive\\Desktop\\GamaGestion\\GestionGama_TrabajoFinal\\apps\\inventario\\models.py'> does not have the attribute 'solicitar_carga_de_lotes' |
+| CP-103 | Un aumento de stock de un producto expirable solicita cargar lotes | `test_aumento_de_stock_solicita_cargar_lotes[fraccionado]` | `F` | FALLÓ | En la prueba | `AttributeError` | <module 'apps.inventario.models' from 'C:\\Users\\herna\\OneDrive\\Desktop\\GamaGestion\\GestionGama_TrabajoFinal\\apps\\inventario\\models.py'> does not have the attribute 'solicitar_carga_de_lotes' |
+| CP-104 | Sin aumento de stock o producto no expirable: no se solicitan lotes | `test_sin_aumento_o_no_expirable_no_solicita_lotes[disminucion]` | `F` | FALLÓ | En la prueba | `AttributeError` | <module 'apps.inventario.models' from 'C:\\Users\\herna\\OneDrive\\Desktop\\GamaGestion\\GestionGama_TrabajoFinal\\apps\\inventario\\models.py'> does not have the attribute 'solicitar_carga_de_lotes' |
+| CP-104 | Sin aumento de stock o producto no expirable: no se solicitan lotes | `test_sin_aumento_o_no_expirable_no_solicita_lotes[no_expirable]` | `F` | FALLÓ | En la prueba | `AttributeError` | <module 'apps.inventario.models' from 'C:\\Users\\herna\\OneDrive\\Desktop\\GamaGestion\\GestionGama_TrabajoFinal\\apps\\inventario\\models.py'> does not have the attribute 'solicitar_carga_de_lotes' |
+| CP-105 | Falla al solicitar la carga de lotes | `test_falla_al_solicitar_la_carga_de_lotes` | `F` | FALLÓ | En la prueba | `AttributeError` | <module 'apps.inventario.models' from 'C:\\Users\\herna\\OneDrive\\Desktop\\GamaGestion\\GestionGama_TrabajoFinal\\apps\\inventario\\models.py'> does not have the attribute 'solicitar_carga_de_lotes' |
+| CP-106 | Integración: baja con un pedido pendiente real | `test_baja_con_pedido_pendiente` | `s` | OMITIDA | No se ejecuta | — | — |
+| CP-107 | Integración: baja con una consulta pendiente real | `test_baja_con_consulta_pendiente` | `s` | OMITIDA | No se ejecuta | — | — |
+| CP-108 | Integración: baja con una reserva pendiente real | `test_baja_con_reserva_pendiente` | `s` | OMITIDA | No se ejecuta | — | — |
+| CP-109 | Integración: la baja quita el producto de sus descuentos | `test_baja_quita_el_producto_de_sus_descuentos` | `s` | OMITIDA | No se ejecuta | — | — |
+| CP-110 | Integración: fraccionar bajo el umbral crea una consulta automática | `test_fraccionar_bajo_el_umbral_inicia_una_consulta` | `s` | OMITIDA | No se ejecuta | — | — |
+| CP-111 | Integración: el alta de un expirable crea su descuento | `test_alta_de_un_expirable_crea_su_descuento` | `s` | OMITIDA | No se ejecuta | — | — |
+| CP-112 | Integración: un aumento de stock pide cargar lotes | `test_aumento_de_stock_pide_cargar_lotes` | `s` | OMITIDA | No se ejecuta | — | — |
+| CP-113 | Código de fraccionado en un paquete no fraccionable | `test_codigo_de_fraccionado_en_un_paquete_no_fraccionable` | `.` | PASÓ | — | — | — |
+| CP-114 | Precio de venta fuera de rango en el alta | `test_precio_de_venta_fuera_de_rango[precio0-True]` | `.` | PASÓ | — | — | — |
+| CP-114 | Precio de venta fuera de rango en el alta | `test_precio_de_venta_fuera_de_rango[precio1-False]` | `.` | PASÓ | — | — | — |
+| CP-115 | Precio de venta fuera de rango al modificar | `test_precio_de_venta_fuera_de_rango_al_modificar[precio0-True]` | `.` | PASÓ | — | — | — |
+| CP-115 | Precio de venta fuera de rango al modificar | `test_precio_de_venta_fuera_de_rango_al_modificar[precio1-False]` | `.` | PASÓ | — | — | — |
+| CP-116 | Fórmula que llevaría un precio de venta fuera de rango | `test_formula_que_supera_el_precio_de_venta_maximo[9879-True]` | `.` | PASÓ | — | — | — |
+| CP-116 | Fórmula que llevaría un precio de venta fuera de rango | `test_formula_que_supera_el_precio_de_venta_maximo[9880-False]` | `.` | PASÓ | — | — | — |
+| CP-117 | El recálculo omite los productos dados de baja | `test_recalculo_omite_productos_dados_de_baja` | `.` | PASÓ | — | — | — |
+| CP-118 | Redondeo de un resultado que cae justo en la mitad | `test_aplicar_redondea_la_mitad_hacia_arriba[precio_compra0-esperado0]` | `.` | PASÓ | — | — | — |
+| CP-118 | Redondeo de un resultado que cae justo en la mitad | `test_aplicar_redondea_la_mitad_hacia_arriba[precio_compra1-esperado1]` | `.` | PASÓ | — | — | — |
+| CP-119 | Redondeo del precio del fraccionado cuando cae justo en la mitad | `test_precio_del_fraccionado_redondea_la_mitad_hacia_arriba` | `.` | PASÓ | — | — | — |
+| CP-120 | Fraccionar un producto no expirable | `test_fraccionar` | `.` | PASÓ | — | — | — |
+| CP-121 | Fraccionar con datos inválidos | `test_fraccionar_cantidad_invalida[0]` | `.` | PASÓ | — | — | — |
+| CP-121 | Fraccionar con datos inválidos | `test_fraccionar_cantidad_invalida[41]` | `.` | PASÓ | — | — | — |
+| CP-121 | Fraccionar con datos inválidos | `test_fraccionar_un_producto_no_fraccionable` | `.` | PASÓ | — | — | — |
+| CP-121 | Fraccionar con datos inválidos | `test_fraccionar_un_producto_dado_de_baja` | `.` | PASÓ | — | — | — |
+| CP-122 | Fraccionar un producto expirable avisa a descuentos | `test_fraccionar_un_expirable_avisa_a_descuentos[propuesta0]` | `.` | PASÓ | — | — | — |
+| CP-122 | Fraccionar un producto expirable avisa a descuentos | `test_fraccionar_un_expirable_avisa_a_descuentos[propuesta1]` | `.` | PASÓ | — | — | — |
+| CP-122 | Fraccionar un producto expirable avisa a descuentos | `test_fraccionar_un_expirable_avisa_a_descuentos[None]` | `.` | PASÓ | — | — | — |
+| CP-123 | Falla del módulo de descuentos al fraccionar | `test_falla_de_descuentos_al_fraccionar` | `.` | PASÓ | — | — | — |
+| CP-124 | Integración: fraccionar descuenta lotes y propone los del fraccionado | `test_fraccionar_descuenta_lotes_y_propone_los_del_fraccionado[True-True]` | `s` | OMITIDA | No se ejecuta | — | — |
+| CP-124 | Integración: fraccionar descuenta lotes y propone los del fraccionado | `test_fraccionar_descuenta_lotes_y_propone_los_del_fraccionado[True-False]` | `s` | OMITIDA | No se ejecuta | — | — |
+| CP-124 | Integración: fraccionar descuenta lotes y propone los del fraccionado | `test_fraccionar_descuenta_lotes_y_propone_los_del_fraccionado[False-True]` | `s` | OMITIDA | No se ejecuta | — | — |
+| CP-124 | Integración: fraccionar descuenta lotes y propone los del fraccionado | `test_fraccionar_descuenta_lotes_y_propone_los_del_fraccionado[False-False]` | `s` | OMITIDA | No se ejecuta | — | — |
+| CP-125 | Si la operación falla, no se inicia la reposición | `test_si_la_operacion_falla_no_se_inicia_la_reposicion` | `.` | PASÓ | — | — | — |
+
+---
+
+## 4. Próximo paso
+
+Implementar la condición de la reposición en `ProductoEmpaquetado.save()` y la excepción de `modificar()`.
