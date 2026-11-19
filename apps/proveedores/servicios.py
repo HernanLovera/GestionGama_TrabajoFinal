@@ -22,15 +22,16 @@ def producto_en_consulta_pendiente(producto):
 
     Recibe: el producto empaquetado.
     Devuelve: True si es un item de alguna consulta con estado Pendiente (una
-    vencida cuenta hasta que se la cierre); si no, False. Una consulta
-    finalizada o errónea no cuenta.
+    vencida cuenta hasta que se la cierre) o Respondida (todavía puede terminar
+    en un pedido); si no, False. Una consulta finalizada o errónea no cuenta.
     """
     # Se importa acá: el modelo de proveedores usa el de inventario, que usa
     # esta función.
     from .models import Consulta, ItemConsulta
 
     return ItemConsulta.objects.filter(
-        producto=producto, respuesta__consulta__estado=Consulta.Estado.PENDIENTE
+        producto=producto,
+        respuesta__consulta__estado__in=[Consulta.Estado.PENDIENTE, Consulta.Estado.RESPONDIDA],
     ).exists()
 
 

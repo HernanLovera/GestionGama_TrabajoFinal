@@ -275,6 +275,13 @@ CELERY_BEAT_SCHEDULE = {
         # las ventanas que se cerraron sin aceptar ni cancelar).
         "schedule": crontab(hour=0, minute=0),
     },
+    "cerrar-consultas-vencidas": {
+        "task": "apps.proveedores.tasks.cerrar_consultas_vencidas",
+        # Cada hora en punto: cierra las consultas de disponibilidad que pasaron
+        # las 48 horas sin todas las respuestas, aunque nadie esté usando el
+        # sistema.
+        "schedule": crontab(minute=0),
+    },
 }
 
 # ============================================================================
@@ -337,3 +344,6 @@ DETRAS_DE_PROXY = False
 # Archivos que suben los usuarios (los catálogos de los proveedores). No se
 # publican: se descargan con su permiso.
 MEDIA_ROOT = config("MEDIA_ROOT", default=str(BASE_DIR / "media"))
+
+# Cuántos campos puede traer un envío de formulario.
+DATA_UPLOAD_MAX_NUMBER_FIELDS = 10000

@@ -1,5 +1,6 @@
 import os
 import re
+from decimal import Decimal, InvalidOperation
 
 from django import forms
 from django.conf import settings
@@ -10,8 +11,8 @@ from django.core.validators import MaxLengthValidator
 
 from apps.inventario.models import ProductoEmpaquetado
 
-from .catalogo import leer_catalogo
-from .models import Consulta, ItemCatalogoPrecios, Proveedor
+from .catalogo import leer_catalogo, muestra_del_catalogo
+from .models import Consulta, ItemCatalogoPrecios, Proveedor, error_del_precio
 
 # La firma de la referencia al archivo temporal de un catálogo: identifica para
 # qué es la firma, y vence a las 5 horas.
@@ -28,6 +29,23 @@ def ruta_del_temporal(nombre):
     if not re.fullmatch(r"[0-9a-f]{32}\.(xlsx|csv)", nombre or ""):
         raise ValidationError(NO_DISPONIBLE)
     return os.path.join(settings.MEDIA_ROOT, "temporales", nombre)
+
+
+def abrir_temporal(referencia):
+    """
+    Abre el archivo temporal de la referencia firmada: controla la firma y que
+    no haya vencido (5 horas) y que el archivo siga estando. Devuelve lo que
+    lleva la referencia (el nombre del temporal, el original y, si ya se
+    eligieron, las columnas), la ruta y el archivo, con su nombre original.
+    """
+    try:
+        datos = signing.loads(referencia, salt=SAL_DEL_TEMPORAL, max_age=5 * 60 * 60)
+        ruta = ruta_del_temporal(datos.get("temporal"))
+        with open(ruta, "rb") as guardado:
+            archivo = ContentFile(guardado.read(), name=datos["original"])
+    except (signing.BadSignature, OSError, KeyError, TypeError, AttributeError) as error:
+        raise ValidationError(NO_DISPONIBLE) from error
+    return datos, ruta, archivo
 
 
 class FiltroProveedoresForm(forms.Form):
@@ -102,17 +120,25 @@ class ProveedorAltaForm(forms.ModelForm):
     def clean_archivo_excel(self):
         """
         Lee el catálogo elegido: si se puede usar, quedan sus productos; si no,
-        el error con los problemas, y el rechazo, para avisarle al gerente. Se
-        acepta un solo archivo.
+        el error con los problemas, y el rechazo, para avisarle al gerente. Si
+        lo único que falta es reconocer alguna columna por su título, no es un
+        rechazo: queda la muestra del archivo, para que el usuario elija las
+        columnas. Se acepta un solo archivo.
         """
         archivo = self.cleaned_data.get("archivo_excel")
         self.filas_catalogo = None
         self.catalogo_rechazado = None
+        self.muestra_catalogo = None
         if len(self.files.getlist(self.add_prefix("archivo_excel"))) > 1:
             raise ValidationError("Solo se puede subir un archivo.")
         if archivo:
             try:
-                self.filas_catalogo = leer_catalogo(archivo)
+                try:
+                    self.filas_catalogo = leer_catalogo(archivo)
+                except ValidationError as error:
+                    if not any(e.code == "faltan_columnas" for e in error.error_list):
+                        raise
+                    self.muestra_catalogo = muestra_del_catalogo(archivo)
             except ValidationError as error:
                 self.catalogo_rechazado = (os.path.basename(archivo.name), error.messages)
                 raise
@@ -122,22 +148,26 @@ class ProveedorAltaForm(forms.ModelForm):
         """
         Controla la referencia al archivo temporal que trae la confirmación: que
         la firma sea válida y no haya vencido (5 horas), que el archivo siga
-        estando y que se pueda volver a leer. Deja el archivo, con su nombre
-        original, y sus productos.
+        estando y que se pueda volver a leer, con las columnas elegidas si las
+        lleva la referencia. Deja el archivo, con su nombre original, y sus
+        productos. Si el archivo está pero no se puede leer, igual queda su ruta,
+        para borrarlo al cancelar.
         """
         referencia = self.cleaned_data.get("catalogo_temporal")
         self.temporal = None
         if not referencia:
             return ""
+        datos, ruta, archivo = abrir_temporal(referencia)
+        self.temporal = {
+            "ruta": ruta,
+            "archivo": archivo,
+            "filas": None,
+            "columnas": datos.get("columnas"),
+        }
         try:
-            datos = signing.loads(referencia, salt=SAL_DEL_TEMPORAL, max_age=5 * 60 * 60)
-            ruta = ruta_del_temporal(datos.get("temporal"))
-            with open(ruta, "rb") as guardado:
-                archivo = ContentFile(guardado.read(), name=datos["original"])
-            filas = leer_catalogo(archivo)
-        except (signing.BadSignature, OSError, KeyError, TypeError, ValidationError) as error:
+            self.temporal["filas"] = leer_catalogo(archivo, columnas=datos.get("columnas"))
+        except ValidationError as error:
             raise ValidationError(NO_DISPONIBLE) from error
-        self.temporal = {"ruta": ruta, "archivo": archivo, "filas": filas}
         return referencia
 
     def agregar_errores(self, error):
@@ -245,11 +275,10 @@ def oferta_vigente(item_pk, producto):
 def aviso_del_nombre(producto, oferta):
     """
     Por qué no se puede usar el nombre del catálogo para el producto, o None si
-    se puede: vacío, igual al del producto o más largo que el máximo.
+    se puede: igual al del producto o más largo que el máximo (vacío no puede
+    estar: el nombre del catálogo es obligatorio).
     """
     nombre = (oferta.nombre_producto or "").strip()
-    if not nombre:
-        return "El nombre del producto en el catálogo está vacío"
     if nombre == producto.nombre:
         return "El nombre del producto ya es igual al del catálogo"
     # El nombre de un empaquetado se ingresa con hasta 89 caracteres, para que el
@@ -471,3 +500,181 @@ class BusquedaProductoConsultaForm(forms.Form):
     def termino(self):
         self.is_valid()
         return self.cleaned_data.get("busqueda", "")
+
+
+# ############################################################################
+# RESPUESTA DEL PROVEEDOR
+# ############################################################################
+
+
+class RespuestaConsultaForm(forms.Form):
+    """
+    Lo que envía la página de la respuesta del proveedor: por cada producto de
+    la consulta, el botón marcado (`disponible_<código>`, "si" o "no"; sin
+    marcar no llega) y el precio unitario escrito (`precio_<código>`).
+
+    Se arma con los productos de la respuesta. El precio de un producto
+    marcado "No" se ignora, y los datos que el formulario no tiene también:
+    los totales los calcula el sistema. Validado, deja en cleaned_data los
+    productos respondidos ({código: (disponible, precio unitario)}), como los
+    recibe RespuestaProveedor.responder.
+    """
+
+    def __init__(self, productos, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.productos = productos
+        for item in productos:
+            codigo = item.producto.cod_producto
+            self.fields[f"disponible_{codigo}"] = forms.ChoiceField(
+                required=False,
+                choices=[("si", "Sí"), ("no", "No")],
+                error_messages={"invalid_choice": "Indicá si tenés disponible el producto."},
+            )
+            self.fields[f"precio_{codigo}"] = forms.CharField(required=False)
+
+    def clean(self):
+        datos = super().clean()
+        items = {}
+        suma = Decimal("0")
+        for item in self.productos:
+            codigo = item.producto.cod_producto
+            if self.has_error(f"disponible_{codigo}"):
+                continue
+            marca = datos.get(f"disponible_{codigo}")
+            if not marca:
+                self.add_error(f"disponible_{codigo}", "Indicá si tenés disponible el producto.")
+                continue
+            if marca == "no":
+                items[codigo] = (False, None)
+                continue
+            texto = datos.get(f"precio_{codigo}", "").strip()
+            try:
+                precio = Decimal(texto) if texto else None
+            except InvalidOperation:
+                self.add_error(f"precio_{codigo}", "El precio unitario debe ser un número.")
+                continue
+            error = error_del_precio(precio, item.cant_solicitada)
+            if error:
+                self.add_error(f"precio_{codigo}", error)
+                continue
+            items[codigo] = (True, precio)
+            suma += precio * item.cant_solicitada
+        if not self.errors and suma > Decimal("99999999.99"):
+            raise ValidationError("El total de la respuesta no puede superar 99.999.999,99.")
+        datos["items"] = items
+        return datos
+
+
+# ############################################################################
+# LAS COLUMNAS DEL CATÁLOGO
+# ############################################################################
+
+
+class ColumnasCatalogoForm(forms.Form):
+    """
+    La ventana para elegir las columnas del catálogo: la referencia firmada al
+    archivo temporal y, para el código, el nombre y el precio, el número de su
+    columna (desde 1), elegido en un desplegable.
+
+    Validado, deja en cleaned_data las columnas ({"codigo": 3, "nombre": 2,
+    "precio": 5}); y en el formulario, lo que lleva la referencia, el temporal
+    (ruta y archivo) y la muestra del archivo, que la ventana vuelve a mostrar
+    si hay errores.
+    """
+
+    catalogo_temporal = forms.CharField(required=False, widget=forms.HiddenInput)
+    columna_codigo = forms.CharField(required=False)
+    columna_nombre = forms.CharField(required=False)
+    columna_precio = forms.CharField(required=False)
+
+    def clean_catalogo_temporal(self):
+        """El temporal de la referencia y la muestra de su archivo."""
+        referencia = self.cleaned_data.get("catalogo_temporal")
+        self.referencia = self.temporal = self.muestra = None
+        datos, ruta, archivo = abrir_temporal(referencia)
+        try:
+            self.muestra = muestra_del_catalogo(archivo)
+        except ValidationError as error:
+            raise ValidationError(NO_DISPONIBLE) from error
+        self.referencia = datos
+        self.temporal = {"ruta": ruta, "archivo": archivo}
+        return referencia
+
+    def clean(self):
+        datos = super().clean()
+        if self.muestra is None:
+            return datos
+        ancho = len(self.muestra[0])
+        columnas = {}
+        for dato, nombre in (("codigo", "código"), ("nombre", "nombre"), ("precio", "precio")):
+            valor = (datos.get(f"columna_{dato}") or "").strip()
+            if not re.fullmatch(r"[0-9]{1,4}", valor) or not 1 <= int(valor) <= ancho:
+                self.add_error(f"columna_{dato}", f"Seleccione la columna del {nombre}.")
+            else:
+                columnas[dato] = int(valor)
+        if len(columnas) == 3 and len(set(columnas.values())) < 3:
+            raise ValidationError("Cada dato debe estar en una columna distinta.")
+        datos["columnas"] = columnas
+        return datos
+
+
+# ############################################################################
+# LA EDICIÓN MANUAL DEL CATÁLOGO
+# ############################################################################
+
+
+class EdicionCatalogoForm(forms.Form):
+    """
+    Lo que envía el modo edición del catálogo: solo las filas cambiadas, en
+    listas paralelas (`fila`, el código del proveedor; `cod_producto`, `nombre`
+    y `precio`, lo nuevo; `antes_cod_producto`, `antes_nombre` y
+    `antes_precio`, lo que mostraba la pantalla).
+
+    Controla solo la forma de lo enviado: las listas del mismo largo, sin filas
+    repetidas y con precios que se puedan leer (el navegador manda el precio
+    con punto decimal, o vacío). Si no, lo enviado está alterado y se trata
+    como un catálogo que cambió. Los datos de cada fila los controla el
+    catálogo (revisar_cambios). Validado, deja en cleaned_data los cambios y lo
+    mostrado, como los recibe CatalogoPrecios.modificar_filas.
+    """
+
+    def clean(self):
+        datos = super().clean()
+        listas = [
+            self.data.getlist(nombre)
+            for nombre in (
+                "fila",
+                "cod_producto",
+                "nombre",
+                "precio",
+                "antes_cod_producto",
+                "antes_nombre",
+                "antes_precio",
+            )
+        ]
+        cambio = ValidationError(
+            "El catálogo cambió mientras lo editaba: revise los datos y vuelva a confirmar.",
+            code="cambio",
+        )
+        if len({len(lista) for lista in listas}) != 1 or len(set(listas[0])) != len(listas[0]):
+            raise cambio
+
+        def precio(texto, obligatorio):
+            texto = (texto or "").strip()
+            if not texto and not obligatorio:
+                return None
+            try:
+                valor = Decimal(texto)
+            except InvalidOperation:
+                raise cambio from None
+            if not valor.is_finite():
+                raise cambio
+            return valor
+
+        cambios, mostrados = {}, {}
+        for fila, cod, nombre, nuevo, antes_cod, antes_nombre, antes in zip(*listas):
+            cambios[fila] = (cod, nombre, precio(nuevo, obligatorio=False))
+            mostrados[fila] = (antes_cod, antes_nombre, precio(antes, obligatorio=True))
+        datos["cambios"] = cambios
+        datos["mostrados"] = mostrados
+        return datos

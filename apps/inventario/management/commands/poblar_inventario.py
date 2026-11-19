@@ -45,6 +45,15 @@ from apps.inventario.models import (
     ProductoFraccionado,
     Tamano,
 )
+from apps.proveedores.models import (
+    ArchivoExcel,
+    CatalogoPrecios,
+    Consulta,
+    ItemCatalogoPrecios,
+    ItemConsulta,
+    Proveedor,
+    RespuestaProveedor,
+)
 
 # El catálogo está en la carpeta management de inventario, junto a este comando.
 CATALOGO = Path(__file__).resolve().parent.parent / "articulos_ferreteria.md"
@@ -143,6 +152,24 @@ class Command(BaseCommand):
         empaquetado con la misma protección. Las categorías se borran de la
         más profunda a la raíz, porque cada subcategoría protege a su padre.
         """
+        # Lo de proveedores se borra antes que los productos, porque los
+        # productos consultados están protegidos; y de lo que depende a lo que
+        # protege: los productos de cada respuesta, las respuestas, las
+        # consultas, las filas de los catálogos, los catálogos, los archivos y
+        # los proveedores. Los archivos se borran del disco recién cuando
+        # termina bien la limpieza: si algo falla, la base vuelve atrás y los
+        # archivos siguen estando.
+        rutas = [archivo.archivo.name for archivo in ArchivoExcel.objects.all()]
+        ItemConsulta.objects.all().delete()
+        RespuestaProveedor.objects.all().delete()
+        Consulta.objects.all().delete()
+        ItemCatalogoPrecios.objects.all().delete()
+        CatalogoPrecios.objects.all().delete()
+        ArchivoExcel.objects.all().delete()
+        borrados_p, _ = Proveedor.objects.all().delete()
+        almacen = ArchivoExcel._meta.get_field("archivo").storage
+        transaction.on_commit(lambda: [almacen.delete(ruta) for ruta in rutas])
+
         # Los descuentos dependen de los productos (el por expiración los
         # protege): se borran antes. Los lotes se borran con su producto.
         borrados_d = Descuento.objects.count()
@@ -159,7 +186,8 @@ class Command(BaseCommand):
 
         self.stdout.write(
             self.style.WARNING(
-                f"Eliminados {borrados_d} descuentos, {borrados_e} empaquetados, "
+                f"Eliminados {borrados_p} proveedores, {borrados_d} descuentos, "
+                f"{borrados_e} empaquetados, "
                 f"{borrados_f} fraccionados, "
                 f"{borradas_c} categorías, {borradas_m} marcas, {borrados_mo} modelos "
                 f"y {borrados_t} tamaños."

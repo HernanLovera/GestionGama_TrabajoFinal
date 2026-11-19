@@ -15,6 +15,7 @@ Nada de esto se borra si otro dato lo usa: la baja siempre es lógica.
 import hashlib
 import os
 import secrets
+from collections import Counter
 from datetime import timedelta
 from decimal import Decimal
 
@@ -36,7 +37,7 @@ from apps.comun.operaciones import operacion_realizada
 from apps.inventario.models import validar_codigo
 from apps.pedidos.servicios import pedidos_pendientes_del_proveedor
 
-from .catalogo import leer_catalogo
+from .catalogo import leer_catalogo, sin_tildes
 
 # Lo que dura una consulta de disponibilidad: a las 48 horas de creada vence.
 PLAZO_DE_LA_CONSULTA = timedelta(hours=48)
@@ -145,7 +146,9 @@ class Proveedor(models.Model):
             ) from error
 
     @classmethod
-    def crear(cls, nombre, correo, direccion, telefono, archivo=None, responsable=None):
+    def crear(
+        cls, nombre, correo, direccion, telefono, archivo=None, responsable=None, columnas=None
+    ):
         """
         Registra un proveedor activo con esos datos, sin los espacios de los
         extremos, y lo devuelve. Si algún dato es inválido, informa todos los
@@ -153,7 +156,8 @@ class Proveedor(models.Model):
 
         Con el archivo de su catálogo, lo carga en la misma operación: si el
         catálogo se rechaza, tampoco se registra el proveedor. `responsable` es
-        quien hace el alta, para el anuncio del catálogo.
+        quien hace el alta, para el anuncio del catálogo; `columnas`, las que
+        eligió el usuario, si las eligió (cargar_catalogo).
 
         Si otro alta con el mismo correo se registró mientras tanto, la base lo
         rechaza: se vuelve a validar, para informar el error del correo repetido.
@@ -169,18 +173,18 @@ class Proveedor(models.Model):
             with transaction.atomic():
                 proveedor.save()
                 if archivo is not None:
-                    proveedor.cargar_catalogo(archivo, responsable=responsable)
+                    proveedor.cargar_catalogo(archivo, responsable=responsable, columnas=columnas)
         except IntegrityError:
             proveedor.full_clean()
             raise
         return proveedor
 
-    def modificar(self, nombre, direccion, telefono, archivo=None, responsable=None):
+    def modificar(self, nombre, direccion, telefono, archivo=None, responsable=None, columnas=None):
         """
         Modifica el nombre, la dirección y el teléfono, sin los espacios de los
         extremos, y devuelve el proveedor. El correo no se modifica. Con el
-        archivo de un catálogo, lo carga en la misma operación: si se rechaza,
-        no cambia nada.
+        archivo de un catálogo, lo carga en la misma operación (con las columnas
+        elegidas, si las hay): si se rechaza, no cambia nada.
 
         Se hace con el proveedor bloqueado y releído, para que una baja
         simultánea no se pierda: un proveedor dado de baja no se modifica. Si
@@ -199,7 +203,7 @@ class Proveedor(models.Model):
                     update_fields=["nombre_proveedor", "direccion_proveedor", "telefono_proveedor"]
                 )
                 if archivo is not None:
-                    self.cargar_catalogo(archivo, responsable=responsable)
+                    self.cargar_catalogo(archivo, responsable=responsable, columnas=columnas)
         except ValidationError:
             self.refresh_from_db()
             raise
@@ -210,98 +214,195 @@ class Proveedor(models.Model):
     def resumen_catalogo(self, filas):
         """
         Qué cambiaría en el catálogo del proveedor con estos productos (los que
-        devuelve leer_catalogo), sin cambiar nada: el total de productos, los
-        códigos nuevos, los que cambian de precio y los que ya no están
-        (ordenados), y si no tiene ningún cambio.
+        devuelve leer_catalogo), sin cambiar nada.
+
+        Las filas del archivo se comparan con las guardadas por el código del
+        proveedor: las que ya estaban toman el precio nuevo y conservan su
+        nombre (que pudo cambiarse a mano); las demás se agregan; las guardadas
+        que no vienen se conservan. Las filas
+        idénticas cuentan una vez y las que repiten el código con otros datos no
+        se cargan. Una fila sin código del sistema toma el del producto activo
+        del inventario con el mismo nombre (sin mayúsculas, tildes ni espacios
+        de más), salvo que otra fila del catálogo tenga ese nombre o que no haya
+        uno solo; las que ya lo tienen lo conservan.
+
+        Devuelve: el total de productos del archivo, los códigos nuevos y los que
+        cambian de precio (ordenados), si no tiene ningún cambio, las
+        observaciones para el gerente y las filas que quedarían, como
+        {código del proveedor: (nombre, precio, código del sistema)}.
         """
-        actuales = {}
+        from apps.inventario.models import Producto
+
         catalogo = CatalogoPrecios.objects.filter(proveedor=self).first() if self.pk else None
+        actuales = {}
         if catalogo is not None:
             actuales = {
-                item.cod_producto: (item.nombre_producto, item.precio_compra)
+                item.cod_prod_prov: (item.nombre_producto, item.precio_compra, item.cod_producto)
                 for item in catalogo.items.all()
             }
-        nuevos = {codigo: (nombre, precio) for codigo, nombre, precio in filas}
+
+        # Las filas del archivo por código: las idénticas cuentan una vez.
+        por_codigo = {}
+        for codigo, nombre, precio in filas:
+            por_codigo.setdefault(codigo, []).append((nombre, precio))
+        observaciones = []
+        recibidas = {}
+        for codigo, datos in por_codigo.items():
+            if len(set(datos)) == 1:
+                recibidas[codigo] = datos[0]
+            else:
+                observaciones.append(
+                    f'{codigo} "{datos[0][0]}": no se cargó, el código está repetido con '
+                    "otros datos."
+                )
+
+        quedan = dict(actuales)
+        nuevos, cambiados = [], []
+        for codigo, (nombre, precio) in recibidas.items():
+            if codigo in actuales:
+                if precio != actuales[codigo][1]:
+                    cambiados.append(codigo)
+                quedan[codigo] = (actuales[codigo][0], precio, actuales[codigo][2])
+            else:
+                nuevos.append(codigo)
+                quedan[codigo] = (nombre, precio, "")
+
+        # El código del sistema de las filas que no lo tienen.
+        en_el_archivo = Counter(sin_tildes(nombre) for nombre, _ in recibidas.values())
+        en_el_catalogo = Counter(sin_tildes(nombre) for nombre, _, _ in quedan.values())
+        del_inventario = {}
+        for cod_producto, nombre in Producto.objects.filter(baja=False).values_list(
+            "cod_producto", "nombre"
+        ):
+            del_inventario.setdefault(sin_tildes(nombre), []).append(cod_producto)
+        usados = {cod for _, _, cod in quedan.values() if cod}
+        vinculados = []
+        for codigo in sorted(quedan):
+            nombre, precio, cod_producto = quedan[codigo]
+            if cod_producto:
+                continue
+            clave = sin_tildes(nombre)
+            encontrados = del_inventario.get(clave, []) if clave else []
+            if clave and en_el_catalogo[clave] > 1:
+                motivo = (
+                    "el nombre está repetido en el catálogo recibido"
+                    if en_el_archivo[clave] > 1
+                    else "otra fila del catálogo tiene el mismo nombre"
+                )
+            elif len(encontrados) == 1 and encontrados[0] not in usados:
+                quedan[codigo] = (nombre, precio, encontrados[0])
+                usados.add(encontrados[0])
+                vinculados.append(codigo)
+                continue
+            elif len(encontrados) == 1:
+                motivo = "otra fila del catálogo ya está vinculada a ese producto"
+            elif encontrados:
+                motivo = "más de un producto activo con ese nombre"
+            else:
+                motivo = "ningún producto activo con ese nombre"
+            observaciones.append(f'{codigo} "{nombre}": sin código del sistema, {motivo}.')
+
         return {
-            "total": len(nuevos),
-            "nuevos": sorted(set(nuevos) - set(actuales)),
-            "cambiados": sorted(
-                codigo
-                for codigo in set(nuevos) & set(actuales)
-                if nuevos[codigo][1] != actuales[codigo][1]
-            ),
-            "quitados": sorted(set(actuales) - set(nuevos)),
-            "sin_cambios": catalogo is not None and nuevos == actuales,
+            "total": len(recibidas),
+            "nuevos": sorted(nuevos),
+            "cambiados": sorted(cambiados),
+            "sin_cambios": catalogo is not None
+            and not nuevos
+            and not vinculados
+            and all(quedan[codigo][:2] == actuales[codigo][:2] for codigo in actuales),
+            "observaciones": observaciones,
+            "filas": quedan,
         }
 
-    def cargar_catalogo(self, archivo, responsable=None):
+    def cargar_catalogo(self, archivo, responsable=None, columnas=None):
         """
-        Lee el catálogo del archivo y lo deja como el catálogo del proveedor:
-        agrega los productos nuevos, actualiza el precio y el nombre de los que
-        ya estaban y quita los que ya no vienen (el proveedor envía el catálogo
-        completo). Guarda el archivo, con su nombre original, su huella y la
-        fecha y hora, como el más reciente, y anuncia la actualización.
+        Lee el catálogo del archivo y lo deja como el catálogo del proveedor,
+        según resumen_catalogo: actualiza el precio de las filas que ya estaban
+        (por el código del proveedor; el nombre se conserva), agrega las nuevas, conserva
+        las que no vienen y guarda el código del sistema de las que se
+        vincularon. Guarda el archivo, con su nombre original, su huella y la
+        fecha y hora, como el más reciente, y anuncia la actualización. Si
+        quedan filas sin cargar o sin código del sistema, avisa al gerente, en
+        cada carga (también sin cambios). El inventario no cambia.
 
         Si el archivo se rechaza, no cambia nada. Si no trae ningún cambio, no
         se guarda ni se anuncia. Devuelve el resumen (resumen_catalogo).
+
+        `columnas` son las que eligió el usuario en la carga manual, cuando no
+        se reconocían por su título (leer_catalogo).
         """
-        filas = leer_catalogo(archivo)
+        # Se importa acá: las tareas del módulo usan sus modelos.
+        from .tasks import avisar_observaciones_del_catalogo
+
+        filas = leer_catalogo(archivo, columnas=columnas)
         archivo.seek(0)
         contenido = archivo.read()
         nombre_archivo = os.path.basename(archivo.name)
         with transaction.atomic():
             resumen = self.resumen_catalogo(filas)
-            if resumen["sin_cambios"]:
-                return resumen
-            catalogo, _ = CatalogoPrecios.objects.get_or_create(proveedor=self)
-            nuevos = {codigo: (nombre, precio) for codigo, nombre, precio in filas}
-            catalogo.items.filter(cod_producto__in=resumen["quitados"]).delete()
-            actualizados = []
-            for item in catalogo.items.all():
-                nombre, precio = nuevos[item.cod_producto]
-                if (item.nombre_producto, item.precio_compra) != (nombre, precio):
-                    item.nombre_producto, item.precio_compra = nombre, precio
-                    actualizados.append(item)
-            ItemCatalogoPrecios.objects.bulk_update(
-                actualizados, ["nombre_producto", "precio_compra"]
-            )
-            ItemCatalogoPrecios.objects.bulk_create(
-                ItemCatalogoPrecios(
-                    catalogo=catalogo,
-                    cod_producto=codigo,
-                    nombre_producto=nuevos[codigo][0],
-                    precio_compra=nuevos[codigo][1],
+            if not resumen["sin_cambios"]:
+                catalogo, _ = CatalogoPrecios.objects.get_or_create(proveedor=self)
+                guardados = {item.cod_prod_prov: item for item in catalogo.items.all()}
+                actualizados, nuevos = [], []
+                for codigo, (nombre, precio, cod_producto) in resumen["filas"].items():
+                    item = guardados.get(codigo)
+                    if item is None:
+                        nuevos.append(
+                            ItemCatalogoPrecios(
+                                catalogo=catalogo,
+                                cod_prod_prov=codigo,
+                                cod_producto=cod_producto,
+                                nombre_producto=nombre,
+                                precio_compra=precio,
+                            )
+                        )
+                    elif (item.nombre_producto, item.precio_compra, item.cod_producto) != (
+                        nombre,
+                        precio,
+                        cod_producto,
+                    ):
+                        item.nombre_producto, item.precio_compra = nombre, precio
+                        item.cod_producto = cod_producto
+                        actualizados.append(item)
+                ItemCatalogoPrecios.objects.bulk_update(
+                    actualizados, ["nombre_producto", "precio_compra", "cod_producto"]
                 )
-                for codigo in resumen["nuevos"]
+                ItemCatalogoPrecios.objects.bulk_create(nuevos)
+                ArchivoExcel.objects.filter(proveedor=self, mas_reciente=True).update(
+                    mas_reciente=False
+                )
+                ArchivoExcel.objects.create(
+                    proveedor=self,
+                    archivo=ContentFile(contenido, name=nombre_archivo),
+                    nombre_archivo=nombre_archivo[:100],
+                    hash_sha256=hashlib.sha256(contenido).hexdigest(),
+                    fecha_subida=timezone.now(),
+                    mas_reciente=True,
+                )
+        if not resumen["sin_cambios"]:
+            operacion_realizada.send_robust(
+                sender=None,
+                usuario=responsable,
+                operacion="Actualización de catálogo",
+                detalle=f"{self.nombre_proveedor}: {detalle_de_la_actualizacion(resumen)}",
+                exito=True,
+                error=None,
             )
-            ArchivoExcel.objects.filter(proveedor=self, mas_reciente=True).update(
-                mas_reciente=False
+        if resumen["observaciones"]:
+            avisar_observaciones_del_catalogo(
+                self.nombre_proveedor, nombre_archivo, resumen["observaciones"], responsable
             )
-            ArchivoExcel.objects.create(
-                proveedor=self,
-                archivo=ContentFile(contenido, name=nombre_archivo),
-                nombre_archivo=nombre_archivo[:100],
-                hash_sha256=hashlib.sha256(contenido).hexdigest(),
-                fecha_subida=timezone.now(),
-                mas_reciente=True,
-            )
-        operacion_realizada.send_robust(
-            sender=None,
-            usuario=responsable,
-            operacion="Actualización de catálogo",
-            detalle=f"{self.nombre_proveedor}: {detalle_de_la_actualizacion(resumen)}",
-            exito=True,
-            error=None,
-        )
         return resumen
 
     def consultas_pendientes(self):
         """
         Las consultas de disponibilidad pendientes en las que participa el
-        proveedor, aunque ya haya respondido, ordenadas por código.
+        proveedor, aunque ya haya respondido, ordenadas por código. Una
+        respondida también cuenta: todavía puede terminar en un pedido.
         """
         return Consulta.objects.filter(
-            respuestas__proveedor=self, estado=Consulta.Estado.PENDIENTE
+            respuestas__proveedor=self,
+            estado__in=[Consulta.Estado.PENDIENTE, Consulta.Estado.RESPONDIDA],
         ).order_by("cod_consulta")
 
     def controlar_estado(self, para_la_baja=False):
@@ -347,8 +448,7 @@ class Proveedor(models.Model):
 def detalle_de_la_actualizacion(resumen):
     """
     Lo que cambió en un catálogo, para el anuncio: "2 nuevos (TOR003, TOR004),
-    1 con el precio cambiado (TOR001), 1 que ya no está (TOR002)", sin las
-    partes que no pasaron.
+    1 con el precio cambiado (TOR001)", sin las partes que no pasaron.
     """
     partes = []
     if resumen["nuevos"]:
@@ -361,10 +461,6 @@ def detalle_de_la_actualizacion(resumen):
             f"{len(resumen['cambiados'])} con el precio cambiado "
             f"({', '.join(resumen['cambiados'])})"
         )
-    if resumen["quitados"]:
-        cantidad = len(resumen["quitados"])
-        ya_no = "que ya no está" if cantidad == 1 else "que ya no están"
-        partes.append(f"{cantidad} {ya_no} ({', '.join(resumen['quitados'])})")
     return ", ".join(partes) if partes else "sin cambios de precios ni de productos"
 
 
@@ -384,6 +480,8 @@ class Consulta(models.Model):
 
     class Estado(models.TextChoices):
         PENDIENTE = "Pendiente", "Pendiente"
+        # Cerrada con al menos una oferta: espera que el usuario la finalice.
+        RESPONDIDA = "Respondida", "Respondida"
         FINALIZADA = "Finalizada", "Finalizada"
         ERRONEA = "Errónea", "Errónea"
 
@@ -417,7 +515,7 @@ class Consulta(models.Model):
         verbose_name_plural = "Consultas de disponibilidad"
         constraints = [
             models.CheckConstraint(
-                condition=Q(estado__in=["Pendiente", "Finalizada", "Errónea"]),
+                condition=Q(estado__in=["Pendiente", "Respondida", "Finalizada", "Errónea"]),
                 name="consulta_estado_valido",
             ),
             models.CheckConstraint(
@@ -541,6 +639,177 @@ class Consulta(models.Model):
             )
         return consulta
 
+    def analisis(self):
+        """
+        El análisis de las respuestas: las ofertas (las respuestas con al menos
+        un producto disponible), de la mejor a la peor: primero las que tienen
+        más productos disponibles, después las de menor precio total y, si
+        empatan, por el nombre del proveedor. Aparte, por nombre, los que
+        respondieron sin nada disponible (sin oferta), los que no respondieron
+        (les llegó el correo) y aquellos a los que no se les pudo enviar.
+
+        Devuelve un diccionario: "ofertas" (cada una con el proveedor, la
+        respuesta, sus productos, cuántos están disponibles, de cuántos
+        —"cantidad_productos"— y el precio total), "sin_oferta",
+        "no_respondieron", "no_enviados" (los proveedores), y "respondieron" de
+        "consultados" (los que recibieron el correo).
+        """
+        ofertas, sin_oferta, no_respondieron, no_enviados = [], [], [], []
+        respuestas = self.respuestas.select_related("proveedor").prefetch_related("items__producto")
+        for respuesta in respuestas:
+            if not respuesta.enviado:
+                no_enviados.append(respuesta.proveedor)
+            elif respuesta.estado == RespuestaProveedor.Estado.PENDIENTE:
+                no_respondieron.append(respuesta.proveedor)
+            else:
+                productos = sorted(respuesta.items.all(), key=lambda item: item.pk)
+                disponibles = sum(1 for item in productos if item.hay_disponible)
+                if disponibles:
+                    ofertas.append(
+                        {
+                            "proveedor": respuesta.proveedor,
+                            "respuesta": respuesta,
+                            "productos": productos,
+                            "disponibles": disponibles,
+                            "cantidad_productos": len(productos),
+                            "total": respuesta.precio_total_consulta,
+                        }
+                    )
+                else:
+                    sin_oferta.append(respuesta.proveedor)
+
+        def por_nombre(proveedor):
+            return proveedor.nombre_proveedor.lower()
+
+        ofertas.sort(
+            key=lambda oferta: (
+                -oferta["disponibles"],
+                oferta["total"],
+                por_nombre(oferta["proveedor"]),
+            )
+        )
+        respondieron = len(ofertas) + len(sin_oferta)
+        return {
+            "ofertas": ofertas,
+            "sin_oferta": sorted(sin_oferta, key=por_nombre),
+            "no_respondieron": sorted(no_respondieron, key=por_nombre),
+            "no_enviados": sorted(no_enviados, key=por_nombre),
+            "respondieron": respondieron,
+            "consultados": respondieron + len(no_respondieron),
+        }
+
+    def cerrar(self, ahora=None):
+        """
+        Cierra la consulta pendiente si ya respondieron todos los proveedores a
+        los que les llegó el correo o si pasó su vencimiento (a la hora justa
+        todavía no): queda respondida si hay al menos una oferta, o finalizada
+        si no hay ninguna. Lo avisa y, al terminar de guardar, pide el correo
+        para quien la hizo. Devuelve si la cerró.
+
+        Con la consulta bloqueada y releída: dos cierres al mismo tiempo la
+        cierran una sola vez (el segundo la encuentra cerrada).
+        """
+        # Se importa acá: las tareas del módulo usan sus modelos.
+        from .tasks import enviar_correo_de_respuestas
+
+        ahora = ahora or timezone.now()
+        with transaction.atomic():
+            consulta = Consulta.objects.select_for_update().get(pk=self.pk)
+            if consulta.estado != Consulta.Estado.PENDIENTE:
+                return False
+            faltan = consulta.respuestas.filter(
+                enviado=True, estado=RespuestaProveedor.Estado.PENDIENTE
+            ).exists()
+            if faltan and ahora <= consulta.fecha_hora_expiracion:
+                return False
+            analisis = consulta.analisis()
+            consulta.estado = (
+                Consulta.Estado.RESPONDIDA if analisis["ofertas"] else Consulta.Estado.FINALIZADA
+            )
+            consulta.save(update_fields=["estado"])
+            # robust: si no se puede pedir el correo, la consulta queda cerrada y
+            # el error, en el log.
+            transaction.on_commit(
+                lambda: enviar_correo_de_respuestas.delay(consulta.pk), robust=True
+            )
+        self.refresh_from_db()
+        if analisis["ofertas"]:
+            detalle = (
+                f"{self.cod_consulta}: respondieron {analisis['respondieron']} de "
+                f"{analisis['consultados']} proveedores"
+            )
+        else:
+            detalle = f"{self.cod_consulta}: ningún proveedor tiene los productos disponibles"
+        operacion_realizada.send_robust(
+            sender=None,
+            usuario=None,
+            operacion="Respuestas de consulta listas",
+            detalle=detalle,
+            exito=True,
+            error=None,
+        )
+        return True
+
+    @classmethod
+    def cerrar_vencidas(cls, ahora=None):
+        """
+        Cierra las consultas pendientes que pasaron su vencimiento (las 48
+        horas), aunque falten respuestas. La usan la tarea de cada hora y las
+        pantallas de las consultas al abrirse.
+        """
+        ahora = ahora or timezone.now()
+        vencidas = cls.objects.filter(
+            estado=cls.Estado.PENDIENTE, fecha_hora_expiracion__lt=ahora
+        ).order_by("pk")
+        for consulta in vencidas:
+            consulta.cerrar(ahora)
+
+    def finalizar(self, usuario):
+        """
+        Finaliza la consulta respondida, sin hacer ningún pedido, y lo anuncia.
+        Con la consulta bloqueada y releída; si ya no está respondida (por
+        ejemplo, otro usuario la finalizó), lo informa.
+        """
+        with transaction.atomic():
+            consulta = Consulta.objects.select_for_update().get(pk=self.pk)
+            if consulta.estado != Consulta.Estado.RESPONDIDA:
+                raise ValidationError("La consulta ya no se puede finalizar: no está respondida.")
+            consulta.estado = Consulta.Estado.FINALIZADA
+            consulta.save(update_fields=["estado"])
+        self.refresh_from_db()
+        operacion_realizada.send_robust(
+            sender=None,
+            usuario=usuario,
+            operacion="Consulta finalizada",
+            detalle=self.cod_consulta,
+            exito=True,
+            error=None,
+        )
+
+
+def error_del_precio(precio, cantidad):
+    """
+    Controla el precio unitario de un producto disponible de la respuesta y el
+    total que da con la cantidad solicitada. Devuelve el mensaje del primer
+    problema, o None si está bien. La usan la respuesta y su formulario, para
+    que los dos informen lo mismo.
+    """
+    if precio is None:
+        return "El precio unitario es obligatorio."
+    if not precio.is_finite():
+        return "El precio unitario debe ser un número."
+    if precio <= 0:
+        return "El precio debe ser mayor a 0."
+    # Se mira el exponente y no se hacen cuentas: un número enorme no las
+    # soporta.
+    if precio.normalize().as_tuple().exponent < -2:
+        return "El precio admite hasta dos decimales."
+    if precio > Decimal("99999999.99"):
+        return "El precio no puede superar 99.999.999,99."
+    if precio * cantidad > Decimal("99999999.99"):
+        return "El precio total no puede superar 99.999.999,99."
+    return None
+
 
 class RespuestaProveedor(models.Model):
     """
@@ -622,6 +891,105 @@ class RespuestaProveedor(models.Model):
                 errores["precio_total_consulta"] = "Una respuesta pendiente no tiene precio total."
         if errores:
             raise ValidationError(errores)
+
+    @classmethod
+    def abrir(cls, codigo, ahora=None, bloquear=False):
+        """
+        Busca la respuesta por el código de su enlace y controla que se pueda
+        usar. Devuelve la respuesta, sin cambiar nada.
+
+        Si no se puede usar, lanza el error con el mensaje para el proveedor, en
+        este orden: un código que no existe, el de un correo que no salió o el
+        de un proveedor dado de baja no son válidos (el mismo mensaje, para no
+        dar información a quien pruebe códigos); después, si ya se respondió; y
+        si pasaron más de 48 horas desde la consulta (a la hora justa del
+        vencimiento todavía vale) o la consulta ya no está pendiente.
+
+        Con bloquear, dentro de una transacción, bloquea la respuesta y la lee
+        después de bloquearla: dos respuestas con el mismo enlace se hacen de a
+        una, y la segunda lo encuentra usado.
+        """
+        ahora = ahora or timezone.now()
+        # Solo se bloquea la respuesta, no su consulta ni su proveedor: así las
+        # respuestas de los otros proveedores de la consulta no esperan.
+        respuestas = cls.objects.select_for_update(of=("self",)) if bloquear else cls.objects
+        respuesta = (
+            respuestas.select_related("proveedor", "consulta")
+            .filter(codigo_enlace=hashlib.sha256(codigo.encode()).hexdigest())
+            .first()
+        )
+        if respuesta is None or not respuesta.enviado or respuesta.proveedor.baja:
+            raise ValidationError("El enlace no es válido.", code="enlace")
+        if respuesta.estado == cls.Estado.RESPONDIDA:
+            raise ValidationError(
+                "El enlace ya fue utilizado para responder la consulta.", code="enlace"
+            )
+        consulta = respuesta.consulta
+        if ahora > consulta.fecha_hora_expiracion or consulta.estado != Consulta.Estado.PENDIENTE:
+            raise ValidationError(
+                "El enlace venció: pasaron más de 48 horas desde la consulta.", code="enlace"
+            )
+        return respuesta
+
+    @classmethod
+    def responder(cls, codigo, items):
+        """
+        Registra la respuesta del enlace. items tiene, por código de producto
+        de la consulta, la disponibilidad y el precio unitario:
+        {"MAR001": (True, Decimal("1500.00")), "CLV001": (False, None)}. El
+        precio total de cada producto lo calcula el sistema (precio unitario
+        por cantidad solicitada); el precio de un producto no disponible se
+        ignora, y los códigos que no son de la consulta también.
+
+        Todo en una transacción, con la respuesta bloqueada y releída (abrir):
+        si el enlace ya no se puede usar, o algún dato no se acepta, no guarda
+        nada y lanza el error (los de cada producto, en su código; el de la
+        suma, general). Si todo está bien, guarda cada producto y la respuesta:
+        respondida, con la fecha y hora y la suma de los disponibles (vacía si
+        no tiene ninguno: sin oferta). La consulta sigue pendiente. Devuelve la
+        respuesta.
+        """
+        with transaction.atomic():
+            respuesta = cls.abrir(codigo, bloquear=True)
+            productos = list(respuesta.items.select_related("producto").order_by("pk"))
+
+            errores = {}
+            for item in productos:
+                codigo_producto = item.producto.cod_producto
+                hay_disponible, precio = items.get(codigo_producto, (None, None))
+                if hay_disponible is None:
+                    errores[codigo_producto] = ["Indicá si tenés disponible el producto."]
+                    continue
+                item.hay_disponible = bool(hay_disponible)
+                item.precio_unit = item.precio_total = None
+                if item.hay_disponible:
+                    error = error_del_precio(precio, item.cant_solicitada)
+                    if error:
+                        errores[codigo_producto] = [error]
+                        continue
+                    item.precio_unit = precio
+                    item.precio_total = precio * item.cant_solicitada
+            if errores:
+                raise ValidationError(errores)
+
+            disponibles = [item.precio_total for item in productos if item.hay_disponible]
+            suma = sum(disponibles) if disponibles else None
+            if suma is not None and suma > Decimal("99999999.99"):
+                raise ValidationError(
+                    {"__all__": ["El total de la respuesta no puede superar 99.999.999,99."]}
+                )
+
+            for item in productos:
+                item.full_clean()
+                item.save()
+            respuesta.precio_total_consulta = suma
+            respuesta.estado = cls.Estado.RESPONDIDA
+            respuesta.fecha_hora_respuesta = timezone.now()
+            respuesta.full_clean()
+            respuesta.save()
+        # Si era la última que faltaba, la consulta se cierra.
+        respuesta.consulta.cerrar()
+        return respuesta
 
 
 class ItemConsulta(models.Model):
@@ -749,12 +1117,143 @@ class CatalogoPrecios(models.Model):
     def __str__(self):
         return f"Catálogo de {self.proveedor}"
 
+    def revisar_cambios(self, cambios, mostrados):
+        """
+        Controla los cambios a mano de las filas del catálogo, sin guardar nada.
+        `cambios` tiene, por código del proveedor, el código del sistema, el
+        nombre y el precio nuevos; `mostrados`, con la misma forma, lo que
+        mostraba la pantalla. Devuelve los cambios como se guardarían (el código
+        sin los espacios de los extremos y en mayúsculas, el nombre sin los
+        espacios de los extremos), solo de las filas que cambian.
+
+        Si no se puede, lanza el error, en este orden: el proveedor dado de
+        baja; una fila que no es del catálogo o que ya no es como se mostró (el
+        catálogo cambió mientras se editaba); ningún cambio; y los datos de cada
+        fila, por código del proveedor. El código del sistema puede quedar vacío
+        o ser el de un producto empaquetado activo, y no puede quedar repetido en
+        el catálogo (dos filas pueden intercambiar los suyos).
+        """
+        from apps.inventario.models import ProductoEmpaquetado
+
+        if Proveedor.objects.get(pk=self.proveedor_id).baja:
+            raise ValidationError("El proveedor ya está dado de baja.")
+        filas = {item.cod_prod_prov: item for item in self.items.all()}
+
+        def actual(codigo):
+            item = filas[codigo]
+            return (item.cod_producto, item.nombre_producto, item.precio_compra)
+
+        if (
+            set(cambios) != set(mostrados)
+            or any(codigo not in filas for codigo in cambios)
+            or any(tuple(mostrados[codigo]) != actual(codigo) for codigo in cambios)
+        ):
+            raise ValidationError(
+                "El catálogo cambió mientras lo editaba: revise los datos y vuelva a confirmar.",
+                code="cambio",
+            )
+
+        nuevos = {
+            codigo: ((cod_producto or "").strip().upper(), (nombre or "").strip(), precio)
+            for codigo, (cod_producto, nombre, precio) in cambios.items()
+        }
+        nuevos = {codigo: datos for codigo, datos in nuevos.items() if datos != actual(codigo)}
+        if not nuevos:
+            raise ValidationError("No se modificó ninguna fila.")
+
+        activos = set(
+            ProductoEmpaquetado.objects.filter(
+                baja=False, cod_producto__in=[datos[0] for datos in nuevos.values() if datos[0]]
+            ).values_list("cod_producto", flat=True)
+        )
+        # Los códigos del sistema como quedarían, para no repetir ninguno.
+        quedarian = Counter(
+            nuevos[codigo][0] if codigo in nuevos else item.cod_producto
+            for codigo, item in filas.items()
+        )
+        errores = {}
+        for codigo, (cod_producto, nombre, precio) in nuevos.items():
+            if cod_producto and cod_producto not in activos:
+                errores[codigo] = ["El código no existe en el inventario."]
+            elif cod_producto and quedarian[cod_producto] > 1:
+                errores[codigo] = ["Otra fila del catálogo ya tiene ese código."]
+            elif not nombre:
+                errores[codigo] = ["El nombre es obligatorio."]
+            elif len(nombre) > 300:
+                errores[codigo] = ["El nombre no puede superar los 300 caracteres."]
+            elif precio is None:
+                errores[codigo] = ["Ingrese el precio de compra."]
+            elif not precio.is_finite():
+                errores[codigo] = ["El precio de compra debe ser un número."]
+            elif precio < 0:
+                errores[codigo] = ["El precio de compra no puede ser negativo."]
+            elif precio.normalize().as_tuple().exponent < -2:
+                errores[codigo] = ["El precio de compra admite hasta dos decimales."]
+            elif precio > Decimal("99999999.99"):
+                errores[codigo] = ["El precio de compra no puede superar 99.999.999,99."]
+        if errores:
+            raise ValidationError(errores)
+        return nuevos
+
+    def modificar_filas(self, cambios, mostrados, responsable=None):
+        """
+        Modifica a mano el código del sistema, el nombre y el precio de las
+        filas del catálogo (revisar_cambios) y lo anuncia. El código del
+        proveedor no cambia, y el archivo del catálogo tampoco: el que se
+        descarga sigue siendo el original.
+
+        Todo en una transacción, con el catálogo bloqueado y releído: dos
+        modificaciones del mismo catálogo se hacen de a una, y la segunda ve el
+        cambio de la primera (el catálogo cambió). Con un error, no guarda nada.
+        `responsable` es quien la hace, para el anuncio.
+        """
+        with transaction.atomic():
+            list(CatalogoPrecios.objects.select_for_update().filter(pk=self.pk))
+            nuevos = self.revisar_cambios(cambios, mostrados)
+            filas = {
+                item.cod_prod_prov: item for item in self.items.filter(cod_prod_prov__in=nuevos)
+            }
+            # Primero se vacían los códigos que cambian: así dos filas pueden
+            # intercambiar los suyos sin que la base los vea repetidos.
+            for codigo, (cod_producto, _, _) in nuevos.items():
+                if filas[codigo].cod_producto != cod_producto:
+                    filas[codigo].cod_producto = ""
+                    filas[codigo].save(update_fields=["cod_producto"])
+            for codigo, (cod_producto, nombre, precio) in nuevos.items():
+                item = filas[codigo]
+                item.cod_producto, item.nombre_producto, item.precio_compra = (
+                    cod_producto,
+                    nombre,
+                    precio,
+                )
+                item.full_clean()
+                item.save()
+        operacion_realizada.send_robust(
+            sender=None,
+            usuario=responsable,
+            operacion="Modificación manual de catálogo",
+            detalle=detalle_de_la_edicion(self.proveedor.nombre_proveedor, nuevos),
+            exito=True,
+            error=None,
+        )
+        return nuevos
+
+
+def detalle_de_la_edicion(nombre_proveedor, filas):
+    """El detalle del anuncio: "Distribuidora Pérez S.R.L.: 2 filas (LT-01, LT-04)"."""
+    cantidad = len(filas)
+    return (
+        f"{nombre_proveedor}: {cantidad} fila{'s' if cantidad != 1 else ''} "
+        f"({', '.join(sorted(filas))})"
+    )
+
 
 class ItemCatalogoPrecios(models.Model):
     """
-    Un producto del catálogo de un proveedor, con su precio de compra. Se
-    relaciona con el inventario por el código: el del fabricante, el mismo que
-    tiene el producto en el inventario, si está.
+    Un producto del catálogo de un proveedor, con su precio de compra. El
+    proveedor lo identifica con su propio código (cod_prod_prov); el código del
+    sistema (cod_producto) es el del producto activo del inventario que tiene el
+    mismo nombre, o queda vacío si no hay uno solo.
     """
 
     catalogo = models.ForeignKey(
@@ -763,11 +1262,21 @@ class ItemCatalogoPrecios(models.Model):
         related_name="items",
         verbose_name="catálogo",
     )
-    # Como en el inventario: letras mayúsculas y números, para reconocer el producto.
+    # El código del producto en el inventario, si se encontró: letras mayúsculas y números.
     cod_producto = models.CharField(
-        "código del producto", max_length=20, validators=[validar_codigo]
+        "código del producto", max_length=20, blank=True, validators=[validar_codigo]
     )
-    nombre_producto = models.CharField("nombre del producto", max_length=300, blank=True)
+    # El código con el que el proveedor identifica el producto, tal como lo usa él.
+    cod_prod_prov = models.CharField("código del producto del proveedor", max_length=50)
+    # Obligatorio: con el nombre se vincula la fila al inventario.
+    nombre_producto = models.CharField(
+        "nombre del producto",
+        max_length=300,
+        error_messages={
+            "blank": "El nombre es obligatorio.",
+            "max_length": "El nombre no puede superar los 300 caracteres.",
+        },
+    )
     precio_compra = models.DecimalField(
         "precio de compra",
         max_digits=10,
@@ -780,16 +1289,26 @@ class ItemCatalogoPrecios(models.Model):
         verbose_name_plural = "Items de catálogo"
         constraints = [
             models.UniqueConstraint(
-                fields=["catalogo", "cod_producto"], name="item_catalogo_codigo_unico"
+                fields=["catalogo", "cod_prod_prov"], name="item_catalogo_codigo_proveedor_unico"
+            ),
+            # Dos filas no se vinculan al mismo producto; las vacías pueden ser varias.
+            models.UniqueConstraint(
+                fields=["catalogo", "cod_producto"],
+                condition=~Q(cod_producto=""),
+                name="item_catalogo_codigo_unico",
             ),
             models.CheckConstraint(
                 condition=Q(precio_compra__gte=0),
                 name="item_catalogo_precio_no_negativo",
             ),
+            models.CheckConstraint(
+                condition=~Q(nombre_producto=""),
+                name="item_catalogo_nombre_obligatorio",
+            ),
         ]
 
     def __str__(self):
-        return f"{self.cod_producto} — {self.nombre_producto}"
+        return f"{self.cod_prod_prov} — {self.nombre_producto}"
 
 
 class ArchivoExcel(models.Model):

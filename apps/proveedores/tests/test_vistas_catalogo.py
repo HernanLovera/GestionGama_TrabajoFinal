@@ -8,7 +8,9 @@ lo que recibe el usuario, lo que queda en la base y en la carpeta de los
 archivos, los correos y lo que se anuncia.
 
 Fuentes: CU-27, CU-28 (paso 2, excepción 4a), CU-29 (excepción 4a), CO-32,
-CO-34, RF-08, RF-09 y las decisiones del autor D-825 a D-842.
+CO-34, RF-08, RF-09 y las decisiones del autor D-825 a D-842. Las secciones 36
+a 40: la ventana para elegir las columnas del catálogo y las observaciones en
+la confirmación (D-963 a D-967).
 
 Los archivos se arman en la prueba y se guardan en una carpeta temporal, no en
 media/ (D-840). Las operaciones las hace el gerente (D-822).
@@ -18,6 +20,7 @@ import html
 import logging
 import re
 from contextlib import contextmanager
+from decimal import Decimal
 from smtplib import SMTPException
 from unittest.mock import patch
 
@@ -112,7 +115,7 @@ def temporales(media):
 
 def codigos(proveedor):
     catalogo = CatalogoPrecios.objects.filter(proveedor=proveedor).first()
-    return sorted(catalogo.items.values_list("cod_producto", flat=True)) if catalogo else None
+    return sorted(catalogo.items.values_list("cod_prod_prov", flat=True)) if catalogo else None
 
 
 @contextmanager
@@ -155,7 +158,8 @@ def cliente(client, gerente):
 
 
 @pytest.fixture
-def anuncios():
+def avisos():
+    """Todos los anuncios, también los de las observaciones del catálogo."""
     recibidos = []
 
     def oyente(sender, signal, **datos):
@@ -167,10 +171,45 @@ def anuncios():
 
 
 @pytest.fixture
+def anuncios(avisos):
+    """
+    Los anuncios sin los de las observaciones del catálogo (D-952): en estas
+    pruebas el inventario no tiene los productos del catálogo, así que se
+    avisarían siempre; las observaciones se prueban en su propia sección.
+    """
+
+    class SinObservaciones(list):
+        def _filtrados(self):
+            return [a for a in avisos if a["operacion"] != "Catálogo con observaciones"]
+
+        def __iter__(self):
+            return iter(self._filtrados())
+
+        def __len__(self):
+            return len(self._filtrados())
+
+        def __getitem__(self, indice):
+            return self._filtrados()[indice]
+
+        def __eq__(self, otro):
+            return self._filtrados() == otro
+
+        def __repr__(self):
+            return repr(self._filtrados())
+
+    return SinObservaciones()
+
+
+@pytest.fixture
 def perez(db):
     return Proveedor.crear(
         "Distribuidora Pérez S.R.L.", "ventas@perez.com.ar", "Av. San Martín 1234, Salta", ""
     )
+
+
+@pytest.fixture(autouse=True)
+def inventario(productos_de_los_catalogos):
+    """Los productos de los catálogos, en el inventario (D-952)."""
 
 
 @pytest.fixture
@@ -286,13 +325,15 @@ class TestAltaConElCatalogo:
         "archivo_catalogo, mensajes",
         [
             (
-                xlsx(TRES_PRODUCTOS, encabezados=("Codigo", "Nombre", "Costo")),
-                ["El catálogo tiene 1 problema:", "Falta la columna del precio."],
+                xlsx(
+                    [TRES_PRODUCTOS[0], ("TOR002", "Caja de tornillos 8x60", -5), TRES_PRODUCTOS[2]]
+                ),
+                ["El catálogo tiene 1 problema:", "Fila 3: el precio no puede ser negativo."],
             ),
             (archivo(b"basura", "lista.docx"), ["El archivo debe ser .xlsx o .csv."]),
             (archivo(b"basura", "lista.xlsx"), ["No se pudo leer el archivo."]),
         ],
-        ids=["sin_la_columna_del_precio", "formato", "ilegible"],
+        ids=["precio_negativo", "formato", "ilegible"],
     )
     def test_un_catalogo_rechazado_en_el_alta(
         self, cliente, media, anuncios, archivo_catalogo, mensajes
@@ -477,13 +518,14 @@ class TestModificacionConElCatalogo:
             con_catalogo.pk,
         )
         assert (
-            "catálogo lista_diciembre.xlsx: 4 productos (2 nuevos, 1 con el precio cambiado, "
-            "1 que ya no está)." in texto(confirmacion)
+            "catálogo lista_diciembre.xlsx: 4 productos (2 nuevos, 1 con el precio cambiado)."
+            in texto(confirmacion)
         )
         respuesta = enviar(cliente, URL_APLICAR_EDICION, ocultos(confirmacion), con_catalogo.pk)
 
         assert recarga(respuesta)
-        assert codigos(con_catalogo) == ["CEM001", "TOR001", "TOR003", "TOR004"]
+        # TOR002 no vino: se conserva (D-952).
+        assert codigos(con_catalogo) == ["CEM001", "TOR001", "TOR002", "TOR003", "TOR004"]
         assert temporales(media) == []
         assert sorted((a["operacion"], a["usuario"]) for a in anuncios) == [
             ("Actualización de catálogo", gerente),
@@ -520,7 +562,9 @@ class TestModificacionConElCatalogo:
     ):
         """[CP-1517] paso 1"""
         # El empleado activo se registra antes que el gerente: el correo es solo para el gerente.
-        invalido = xlsx(TRES_PRODUCTOS, encabezados=("Codigo", "Nombre", "Costo"))
+        invalido = xlsx(
+            [TRES_PRODUCTOS[0], ("TOR002", "Caja de tornillos 8x60", -5), TRES_PRODUCTOS[2]]
+        )
         antes = codigos(con_catalogo)
 
         respuesta = enviar(
@@ -531,7 +575,10 @@ class TestModificacionConElCatalogo:
         )
 
         assert errores(respuesta) == {
-            "archivo_excel": ["El catálogo tiene 1 problema:", "Falta la columna del precio."]
+            "archivo_excel": [
+                "El catálogo tiene 1 problema:",
+                "Fila 3: el precio no puede ser negativo.",
+            ]
         }
         assert "está seguro" not in texto(respuesta)
         assert temporales(media) == []
@@ -543,7 +590,7 @@ class TestModificacionConElCatalogo:
                 "operacion": "Catálogo rechazado",
                 "detalle": (
                     "Distribuidora Pérez S.R.L. (lista_perez.xlsx): El catálogo tiene 1 "
-                    "problema: Falta la columna del precio."
+                    "problema: Fila 3: el precio no puede ser negativo."
                 ),
                 "exito": True,
                 "error": None,
@@ -558,7 +605,7 @@ class TestModificacionConElCatalogo:
             "No se pudo analizar el catálogo lista_perez.xlsx del proveedor "
             "Distribuidora Pérez S.R.L.:\n\n"
             "El catálogo tiene 1 problema:\n"
-            "- Falta la columna del precio.\n\n"
+            "- Fila 3: el precio no puede ser negativo.\n\n"
             "-Gama"
         )
 
@@ -620,3 +667,563 @@ class TestModificacionConElCatalogo:
         assert recarga(respuesta)
         assert codigos(con_catalogo) == ["CEM001", "TOR001", "TOR002"]
         assert ArchivoExcel.objects.count() == 1
+
+
+# ############################################################################
+# 36 a 40. ELEGIR LAS COLUMNAS DEL CATÁLOGO Y LAS OBSERVACIONES EN LA
+#          CONFIRMACIÓN — CU-27 excepción 2, CU-28, CU-29 excepción 4a,
+#          D-963 a D-967
+# ############################################################################
+
+URL_COLUMNAS_ALTA = "proveedores:columnas_agregar_proveedor"
+URL_COLUMNAS_EDICION = "proveedores:columnas_editar_proveedor"
+URL_VOLVER_EDICION = "proveedores:volver_editar_proveedor"
+URL_VER_CATALOGO = "proveedores:ver_catalogo"
+
+AVISO_COLUMNAS = (
+    "no se han podido encontrar todas las columnas necesarias para procesar el catálogo. "
+    "por favor, selecciónelas manualmente."
+)
+# El archivo de ejemplo: las columnas de la imagen del autor (Cód. proveedor no
+# es un título que el sistema reconozca; Nombre y Precio, sí) y artículos del
+# catálogo de ferretería, con los códigos del proveedor.
+TITULOS_DE_EJEMPLO = ("Marca", "Nombre", "Cód. proveedor", None, "Precio")
+DE_FERRETERIA = [
+    ("Bahco", "Destornillador Phillips Mango ergonómico PH3", "BH-2025", None, 3450),
+    ("Stanley", "Destornillador Phillips Aislado 1000V PH1", "ST-1027", None, 4110),
+    ("Bahco", "Llave combinada Acabado espejo 10mm", "BH-4072", None, 4410),
+]
+DOS_MAS = [
+    ("Bremen", "Destornillador Phillips Mango ergonómico PH0", "BR-2026", None, 3500),
+    ("Bahco", "Llave combinada Acabado espejo 17mm", "BH-4073", None, 5750),
+]
+CON_PRECIO_NEGATIVO = [
+    DE_FERRETERIA[0],
+    ("Stanley", "Destornillador Phillips Aislado 1000V PH1", "ST-1027", None, -5),
+    DE_FERRETERIA[2],
+]
+OPCIONES = ["—", "1 - Marca", "2 - Nombre", "3 - Cód. proveedor", "4 - Columna 4", "5 - Precio"]
+SIN_CODIGO_DEL_SISTEMA = "sin código del sistema, ningún producto activo con ese nombre."
+
+
+def ejemplo(filas=DE_FERRETERIA):
+    return xlsx(filas, encabezados=TITULOS_DE_EJEMPLO)
+
+
+def es_la_ventana_de_las_columnas(respuesta):
+    contenido = texto(respuesta)
+    return AVISO_COLUMNAS in contenido and "está seguro" not in contenido
+
+
+def encabezados(respuesta):
+    """Los encabezados de la tabla de la ventana: número y título de cada columna."""
+    return [
+        re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", " ", celda))).strip()
+        for celda in re.findall(r"<th\b[^>]*>(.*?)</th>", respuesta.content.decode(), re.S)
+    ]
+
+
+def filas_de_la_tabla(respuesta):
+    """Las celdas de cada fila del cuerpo de la tabla de la ventana."""
+    cuerpo = re.search(r"<tbody\b.*?</tbody>", respuesta.content.decode(), re.S).group(0)
+    return [
+        [
+            re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", " ", celda))).strip()
+            for celda in re.findall(r"<td\b[^>]*>(.*?)</td>", fila, re.S)
+        ]
+        for fila in re.findall(r"<tr\b.*?</tr>", cuerpo, re.S)
+    ]
+
+
+def desplegable(respuesta, nombre):
+    """Las opciones del desplegable (texto) y el valor elegido."""
+    select = re.search(
+        rf'<select\b[^>]*name="{nombre}"[^>]*>(.*?)</select>', respuesta.content.decode(), re.S
+    ).group(1)
+    opciones = re.findall(r"<option\b([^>]*)>(.*?)</option>", select, re.S)
+    textos = [html.unescape(t).strip() for _, t in opciones]
+    elegidas = [
+        re.search(r'value="([^"]*)"', atributos).group(1)
+        for atributos, _ in opciones
+        if re.search(r"\bselected\b", atributos)
+    ]
+    return textos, (elegidas[0] if elegidas else None)
+
+
+def elegir(cliente, ventana, url, *args, codigo="3", nombre="2", precio="5", **cambios):
+    """ "Aceptar" de la ventana de las columnas, con lo que lleva oculto y lo elegido."""
+    datos = dict(
+        ocultos(ventana), columna_codigo=codigo, columna_nombre=nombre, columna_precio=precio
+    )
+    datos.update(cambios)
+    return enviar(cliente, url, datos, *args)
+
+
+def del_catalogo(proveedor):
+    """El catálogo del proveedor: [(código del proveedor, nombre, precio)], por código."""
+    catalogo = CatalogoPrecios.objects.get(proveedor=proveedor)
+    return list(
+        catalogo.items.order_by("cod_prod_prov").values_list(
+            "cod_prod_prov", "nombre_producto", "precio_compra"
+        )
+    )
+
+
+def datos_de_la_modificacion(proveedor, **cambios):
+    datos = {
+        "nombre_proveedor": proveedor.nombre_proveedor,
+        "direccion_proveedor": proveedor.direccion_proveedor,
+        "telefono_proveedor": proveedor.telefono_proveedor,
+    }
+    datos.update(cambios)
+    return datos
+
+
+# ---------------------------------------------------------------------------- 36. la ventana
+
+
+class TestLaVentanaDeLasColumnas:
+    def test_la_ventana_en_el_alta(self, cliente, media, anuncios):
+        """[CP-1754]"""
+        respuesta = enviar(cliente, URL_CONFIRMAR_ALTA, dict(DATOS, archivo_excel=ejemplo()))
+
+        assert es_la_ventana_de_las_columnas(respuesta)
+        assert encabezados(respuesta) == [
+            "1 Marca",
+            "2 Nombre",
+            "3 Cód. proveedor",
+            "4 Columna 4",
+            "5 Precio",
+        ]
+        assert filas_de_la_tabla(respuesta) == [
+            ["Bahco", "Destornillador Phillips Mango ergonómico PH3", "BH-2025", "—", "3450"],
+            ["Stanley", "Destornillador Phillips Aislado 1000V PH1", "ST-1027", "—", "4110"],
+            ["Bahco", "Llave combinada Acabado espejo 10mm", "BH-4072", "—", "4410"],
+        ]
+        assert desplegable(respuesta, "columna_codigo") == (OPCIONES, "")
+        assert desplegable(respuesta, "columna_nombre") == (OPCIONES, "2")
+        assert desplegable(respuesta, "columna_precio") == (OPCIONES, "5")
+        contenido = pagina(respuesta)
+        assert re.search(r"<button[^>]*>\s*aceptar\s*</button>", contenido)
+        assert re.search(r"<button[^>]*>\s*cancelar\s*</button>", contenido)
+        llevados = ocultos(respuesta)
+        assert {campo: llevados[campo] for campo in DATOS} == DATOS
+        assert llevados["catalogo_temporal"]
+        assert len(temporales(media)) == 1
+        assert not Proveedor.objects.exists()
+        assert anuncios == []
+        assert mail.outbox == []
+
+    def test_solo_las_tres_primeras_filas(self, cliente):
+        """[CP-1755]"""
+        respuesta = enviar(
+            cliente, URL_CONFIRMAR_ALTA, dict(DATOS, archivo_excel=ejemplo(DE_FERRETERIA + DOS_MAS))
+        )
+
+        assert [fila[2] for fila in filas_de_la_tabla(respuesta)] == [
+            "BH-2025",
+            "ST-1027",
+            "BH-4072",
+        ]
+
+    def test_la_ventana_en_la_modificacion(self, cliente, con_catalogo, avisos):
+        """[CP-1756]"""
+        antes = codigos(con_catalogo)
+
+        respuesta = enviar(
+            cliente,
+            URL_CONFIRMAR_EDICION,
+            datos_de_la_modificacion(con_catalogo, archivo_excel=ejemplo()),
+            con_catalogo.pk,
+        )
+
+        assert es_la_ventana_de_las_columnas(respuesta)
+        assert desplegable(respuesta, "columna_codigo") == (OPCIONES, "")
+        assert codigos(con_catalogo) == antes
+        assert avisos == []
+        assert mail.outbox == []
+
+    @pytest.mark.parametrize(
+        "archivo_catalogo, mensaje",
+        [
+            (xlsx([], encabezados=None), "El catálogo no tiene productos."),
+            (
+                xlsx([("TOR001", 950)], encabezados=("Artículo", "Valor")),
+                "El catálogo debe tener al menos tres columnas: código, nombre y precio.",
+            ),
+        ],
+        ids=["vacio", "dos_columnas"],
+    )
+    def test_archivos_que_no_abren_la_ventana_en_el_alta(
+        self, cliente, media, anuncios, archivo_catalogo, mensaje
+    ):
+        """[CP-1757] pasos 1 y 2"""
+        respuesta = enviar(cliente, URL_CONFIRMAR_ALTA, dict(DATOS, archivo_excel=archivo_catalogo))
+
+        assert errores(respuesta) == {"archivo_excel": ["El catálogo tiene 1 problema:", mensaje]}
+        assert not es_la_ventana_de_las_columnas(respuesta)
+        assert temporales(media) == []
+        assert anuncios == []
+
+    def test_un_archivo_de_dos_columnas_en_la_modificacion(
+        self, cliente, gerente, con_catalogo, anuncios
+    ):
+        """[CP-1757] paso 3"""
+        antes = codigos(con_catalogo)
+        dos_columnas = xlsx([("TOR001", 950)], encabezados=("Artículo", "Valor"))
+
+        respuesta = enviar(
+            cliente,
+            URL_CONFIRMAR_EDICION,
+            datos_de_la_modificacion(con_catalogo, archivo_excel=dos_columnas),
+            con_catalogo.pk,
+        )
+
+        mensajes = [
+            "El catálogo tiene 1 problema:",
+            "El catálogo debe tener al menos tres columnas: código, nombre y precio.",
+        ]
+        assert errores(respuesta) == {"archivo_excel": mensajes}
+        assert codigos(con_catalogo) == antes
+        assert [(a["operacion"], a["solo_gerente"]) for a in anuncios] == [
+            ("Catálogo rechazado", True)
+        ]
+        assert [correo.to for correo in mail.outbox] == [["gerente@gama.com"]]
+
+
+# ---------------------------------------------------------------------------- 37. los errores
+
+
+class TestLosErroresDeLaVentana:
+    @pytest.mark.parametrize(
+        "elegidas, mensajes",
+        [
+            ({"codigo": ""}, ["seleccione la columna del código."]),
+            (
+                {"codigo": "", "nombre": "", "precio": ""},
+                [
+                    "seleccione la columna del código.",
+                    "seleccione la columna del nombre.",
+                    "seleccione la columna del precio.",
+                ],
+            ),
+            ({"codigo": "2"}, ["cada dato debe estar en una columna distinta."]),
+        ],
+        ids=["sin_el_codigo", "sin_ninguna", "repetida"],
+    )
+    def test_columnas_sin_elegir_o_repetidas(self, cliente, elegidas, mensajes):
+        """[CP-1758]"""
+        ventana = enviar(cliente, URL_CONFIRMAR_ALTA, dict(DATOS, archivo_excel=ejemplo()))
+
+        respuesta = elegir(cliente, ventana, URL_COLUMNAS_ALTA, **elegidas)
+
+        assert es_la_ventana_de_las_columnas(respuesta)
+        # Los errores van arriba de la tabla (pedido del autor, 18/11/2026).
+        contenido = pagina(respuesta)
+        for mensaje in mensajes:
+            assert mensaje in texto(respuesta)
+            assert contenido.index(mensaje) < contenido.index("<table")
+        assert len(filas_de_la_tabla(respuesta)) == 3
+        if "nombre" not in elegidas:
+            assert desplegable(respuesta, "columna_nombre")[1] == "2"
+            assert desplegable(respuesta, "columna_precio")[1] == "5"
+        assert not Proveedor.objects.exists()
+
+    @pytest.mark.parametrize("codigo", ["9", "tres"])
+    def test_un_numero_que_no_es_una_columna(self, cliente, codigo):
+        """[CP-1759]"""
+        ventana = enviar(cliente, URL_CONFIRMAR_ALTA, dict(DATOS, archivo_excel=ejemplo()))
+
+        respuesta = elegir(cliente, ventana, URL_COLUMNAS_ALTA, codigo=codigo)
+
+        assert es_la_ventana_de_las_columnas(respuesta)
+        assert "seleccione la columna del código." in texto(respuesta)
+        assert not Proveedor.objects.exists()
+
+
+# ---------------------------------------------------------------------------- 38. aceptar y cancelar
+
+
+class TestAceptarYCancelarLaVentana:
+    def test_aceptar_en_el_alta(self, cliente, gerente, media, anuncios):
+        """[CP-1760]"""
+        ventana = enviar(cliente, URL_CONFIRMAR_ALTA, dict(DATOS, archivo_excel=ejemplo()))
+
+        confirmacion = elegir(cliente, ventana, URL_COLUMNAS_ALTA)
+
+        contenido = texto(confirmacion)
+        assert "está seguro de que quiere dar de alta al proveedor" in contenido
+        assert "catálogo lista_perez.xlsx: 3 productos (3 nuevos)." in contenido
+        assert not Proveedor.objects.exists()
+
+        respuesta = enviar(cliente, URL_APLICAR_ALTA, ocultos(confirmacion))
+
+        assert recarga(respuesta)
+        proveedor = Proveedor.objects.get()
+        assert del_catalogo(proveedor) == [
+            ("BH-2025", "Destornillador Phillips Mango ergonómico PH3", Decimal("3450.00")),
+            ("BH-4072", "Llave combinada Acabado espejo 10mm", Decimal("4410.00")),
+            ("ST-1027", "Destornillador Phillips Aislado 1000V PH1", Decimal("4110.00")),
+        ]
+        assert ArchivoExcel.objects.get().nombre_archivo == "lista_perez.xlsx"
+        assert temporales(media) == []
+        assert sorted(a["operacion"] for a in anuncios) == [
+            "Actualización de catálogo",
+            "Alta de proveedor",
+        ]
+
+    def test_aceptar_en_la_modificacion(self, cliente, con_catalogo, anuncios):
+        """[CP-1761]"""
+        ventana = enviar(
+            cliente,
+            URL_CONFIRMAR_EDICION,
+            datos_de_la_modificacion(con_catalogo, archivo_excel=ejemplo()),
+            con_catalogo.pk,
+        )
+
+        confirmacion = elegir(cliente, ventana, URL_COLUMNAS_EDICION, con_catalogo.pk)
+
+        assert "catálogo lista_perez.xlsx: 3 productos (3 nuevos)." in texto(confirmacion)
+        respuesta = enviar(cliente, URL_APLICAR_EDICION, ocultos(confirmacion), con_catalogo.pk)
+
+        assert recarga(respuesta)
+        # Los que ya tenía se conservan (D-952).
+        assert codigos(con_catalogo) == [
+            "BH-2025",
+            "BH-4072",
+            "CEM001",
+            "ST-1027",
+            "TOR001",
+            "TOR002",
+        ]
+        assert "Modificación de proveedor" in [a["operacion"] for a in anuncios]
+
+    def test_problemas_en_las_filas_en_el_alta(self, cliente, media, anuncios):
+        """[CP-1762] paso 1"""
+        ventana = enviar(
+            cliente, URL_CONFIRMAR_ALTA, dict(DATOS, archivo_excel=ejemplo(CON_PRECIO_NEGATIVO))
+        )
+
+        respuesta = elegir(cliente, ventana, URL_COLUMNAS_ALTA)
+
+        assert errores(respuesta) == {
+            "archivo_excel": [
+                "El catálogo tiene 1 problema:",
+                "Fila 3: el precio no puede ser negativo.",
+            ]
+        }
+        assert respuesta.context["form"]["nombre_proveedor"].value() == DATOS["nombre_proveedor"]
+        assert not Proveedor.objects.exists()
+        assert temporales(media) == []
+        assert anuncios == []
+        assert mail.outbox == []
+
+    def test_problemas_en_las_filas_en_la_modificacion(
+        self, cliente, gerente, con_catalogo, media, anuncios
+    ):
+        """[CP-1762] paso 2"""
+        antes = codigos(con_catalogo)
+        ventana = enviar(
+            cliente,
+            URL_CONFIRMAR_EDICION,
+            datos_de_la_modificacion(
+                con_catalogo,
+                nombre_proveedor="Pérez Mayorista",
+                archivo_excel=ejemplo(CON_PRECIO_NEGATIVO),
+            ),
+            con_catalogo.pk,
+        )
+
+        respuesta = elegir(cliente, ventana, URL_COLUMNAS_EDICION, con_catalogo.pk)
+
+        problemas = ["El catálogo tiene 1 problema:", "Fila 3: el precio no puede ser negativo."]
+        assert errores(respuesta) == {"archivo_excel": problemas}
+        con_catalogo.refresh_from_db()
+        assert con_catalogo.nombre_proveedor == "Distribuidora Pérez S.R.L."
+        assert codigos(con_catalogo) == antes
+        assert temporales(media) == []
+        assert anuncios == [
+            {
+                "usuario": gerente,
+                "operacion": "Catálogo rechazado",
+                "detalle": (
+                    "Distribuidora Pérez S.R.L. (lista_perez.xlsx): El catálogo tiene 1 "
+                    "problema: Fila 3: el precio no puede ser negativo."
+                ),
+                "exito": True,
+                "error": None,
+                "solo_gerente": True,
+            }
+        ]
+        assert [correo.subject for correo in mail.outbox] == [
+            "Catálogo rechazado: Distribuidora Pérez S.R.L."
+        ]
+
+    def test_cancelar_en_el_alta(self, cliente, media, anuncios):
+        """[CP-1763] paso 1"""
+        ventana = enviar(cliente, URL_CONFIRMAR_ALTA, dict(DATOS, archivo_excel=ejemplo()))
+
+        respuesta = enviar(cliente, URL_VOLVER_ALTA, ocultos(ventana))
+
+        form = respuesta.context["form"]
+        assert not form.errors
+        assert form["nombre_proveedor"].value() == DATOS["nombre_proveedor"]
+        assert temporales(media) == []
+        assert not Proveedor.objects.exists()
+        assert anuncios == []
+
+    def test_cancelar_en_la_modificacion(self, cliente, con_catalogo, media, avisos):
+        """[CP-1763] paso 2"""
+        antes = codigos(con_catalogo)
+        ventana = enviar(
+            cliente,
+            URL_CONFIRMAR_EDICION,
+            datos_de_la_modificacion(
+                con_catalogo, nombre_proveedor="Pérez Mayorista", archivo_excel=ejemplo()
+            ),
+            con_catalogo.pk,
+        )
+
+        respuesta = enviar(cliente, URL_VOLVER_EDICION, ocultos(ventana), con_catalogo.pk)
+
+        assert respuesta.context["form"]["nombre_proveedor"].value() == "Pérez Mayorista"
+        con_catalogo.refresh_from_db()
+        assert con_catalogo.nombre_proveedor == "Distribuidora Pérez S.R.L."
+        assert codigos(con_catalogo) == antes
+        assert temporales(media) == []
+        assert avisos == []
+
+    def test_una_referencia_alterada_en_la_ventana(self, cliente):
+        """[CP-1764] paso 1"""
+        ventana = enviar(cliente, URL_CONFIRMAR_ALTA, dict(DATOS, archivo_excel=ejemplo()))
+        referencia = ocultos(ventana)["catalogo_temporal"]
+
+        respuesta = elegir(
+            cliente, ventana, URL_COLUMNAS_ALTA, catalogo_temporal=referencia[:-1] + "x"
+        )
+
+        assert NO_DISPONIBLE in texto(respuesta)
+        assert not Proveedor.objects.exists()
+
+    def test_la_referencia_de_la_ventana_en_la_confirmacion(self, cliente):
+        """[CP-1764] paso 2"""
+        ventana = enviar(cliente, URL_CONFIRMAR_ALTA, dict(DATOS, archivo_excel=ejemplo()))
+
+        respuesta = enviar(cliente, URL_APLICAR_ALTA, ocultos(ventana))
+
+        assert not recarga(respuesta)
+        assert NO_DISPONIBLE in texto(respuesta)
+        assert not Proveedor.objects.exists()
+
+
+# ---------------------------------------------------------------------------- 39. las observaciones
+
+
+class TestLasObservacionesEnLaConfirmacion:
+    def test_con_observaciones_en_el_alta(self, cliente):
+        """[CP-1765] paso 1"""
+        ventana = enviar(cliente, URL_CONFIRMAR_ALTA, dict(DATOS, archivo_excel=ejemplo()))
+
+        confirmacion = elegir(cliente, ventana, URL_COLUMNAS_ALTA)
+
+        contenido = texto(confirmacion)
+        assert "observaciones:" in contenido
+        for codigo, nombre, _ in [
+            ("BH-2025", "Destornillador Phillips Mango ergonómico PH3", None),
+            ("ST-1027", "Destornillador Phillips Aislado 1000V PH1", None),
+            ("BH-4072", "Llave combinada Acabado espejo 10mm", None),
+        ]:
+            assert f'{codigo} "{nombre}": {SIN_CODIGO_DEL_SISTEMA}'.lower() in contenido
+
+    def test_con_observaciones_en_la_modificacion(self, cliente, gerente, con_catalogo, avisos):
+        """[CP-1765] pasos 2 y 3"""
+        nuevo = xlsx(
+            [
+                ("TOR001", "Caja de tornillos 6x40", 950),
+                ("TOR009", "Martillo carpintero 16 oz", 9800),
+            ]
+        )
+        confirmacion = enviar(
+            cliente,
+            URL_CONFIRMAR_EDICION,
+            datos_de_la_modificacion(con_catalogo, archivo_excel=nuevo),
+            con_catalogo.pk,
+        )
+
+        contenido = texto(confirmacion)
+        linea = f'tor009 "martillo carpintero 16 oz": {SIN_CODIGO_DEL_SISTEMA}'
+        assert "observaciones:" in contenido
+        assert linea in contenido
+        assert contenido.count(SIN_CODIGO_DEL_SISTEMA) == 1
+
+        enviar(cliente, URL_APLICAR_EDICION, ocultos(confirmacion), con_catalogo.pk)
+
+        assert "Catálogo con observaciones" in [a["operacion"] for a in avisos]
+        assert "Observaciones del catálogo de Distribuidora Pérez S.R.L." in [
+            correo.subject for correo in mail.outbox
+        ]
+
+    def test_sin_observaciones(self, cliente):
+        """[CP-1766]"""
+        confirmacion = enviar(
+            cliente, URL_CONFIRMAR_ALTA, dict(DATOS, archivo_excel=xlsx(TRES_PRODUCTOS))
+        )
+
+        contenido = texto(confirmacion)
+        assert "catálogo lista_perez.xlsx: 3 productos (3 nuevos)." in contenido
+        assert "observaciones:" not in contenido
+
+    def test_muchas_observaciones(self, cliente):
+        """[CP-1767]"""
+        doce = [
+            (f"P{numero:02d}", f"Llave combinada Acabado espejo {numero + 5}mm", 4000 + numero)
+            for numero in range(1, 13)
+        ]
+        confirmacion = enviar(cliente, URL_CONFIRMAR_ALTA, dict(DATOS, archivo_excel=xlsx(doce)))
+
+        contenido = texto(confirmacion)
+        assert contenido.count(SIN_CODIGO_DEL_SISTEMA) == 12
+        for codigo, nombre, _ in doce:
+            assert f'{codigo} "{nombre}"'.lower() in contenido
+
+
+# ---------------------------------------------------------------------------- 40. el recorrido
+
+
+class TestElRecorridoConLasColumnas:
+    def test_del_archivo_con_columnas_desconocidas_al_catalogo_cargado(
+        self, cliente, gerente, media, avisos
+    ):
+        """[CP-1768]"""
+        # Paso 1: el alta con el archivo de títulos que no se reconocen.
+        assert pedir(cliente, URL_AGREGAR).status_code == 200
+        ventana = enviar(cliente, URL_CONFIRMAR_ALTA, dict(DATOS, archivo_excel=ejemplo()))
+        assert es_la_ventana_de_las_columnas(ventana)
+
+        # Paso 2: elegir el código y aceptar la ventana.
+        confirmacion = elegir(cliente, ventana, URL_COLUMNAS_ALTA)
+        contenido = texto(confirmacion)
+        assert "catálogo lista_perez.xlsx: 3 productos (3 nuevos)." in contenido
+        assert "observaciones:" in contenido
+
+        # Paso 3: aceptar la confirmación.
+        assert recarga(enviar(cliente, URL_APLICAR_ALTA, ocultos(confirmacion)))
+        proveedor = Proveedor.objects.get()
+        assert sorted(a["operacion"] for a in avisos) == [
+            "Actualización de catálogo",
+            "Alta de proveedor",
+            "Catálogo con observaciones",
+        ]
+        assert "Observaciones del catálogo de Distribuidora Pérez S.R.L." in [
+            correo.subject for correo in mail.outbox
+        ]
+
+        # Paso 4: la ventana del catálogo.
+        catalogo = texto(pedir(cliente, URL_VER_CATALOGO, proveedor.pk))
+        for codigo, nombre in [
+            ("BH-2025", "Destornillador Phillips Mango ergonómico PH3"),
+            ("ST-1027", "Destornillador Phillips Aislado 1000V PH1"),
+            ("BH-4072", "Llave combinada Acabado espejo 10mm"),
+        ]:
+            assert codigo.lower() in catalogo
+            assert nombre.lower() in catalogo

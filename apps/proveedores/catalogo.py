@@ -2,9 +2,11 @@
 Lectura del catálogo de precios de un proveedor — Gestión Gama.
 
 Interpreta el archivo que manda el proveedor (.xlsx o .csv): encuentra las
-columnas del código, del nombre y del precio por su título, en la fila 1, y
-lee cada producto desde la fila 2, controlando cada dato. Si el archivo no se
-puede usar, lo rechaza con los problemas encontrados, para informarlos.
+columnas del código, del nombre y del precio por su título, en la fila 1 (o
+usa las que eligió el usuario), y lee cada producto desde la fila 2,
+controlando cada dato. Si el archivo no se puede usar, lo rechaza con los
+problemas encontrados, para informarlos. También arma la muestra del archivo
+que ve el usuario para elegir las columnas.
 
 Solo lee: no guarda nada. Lo usan el alta y la modificación de un proveedor y,
 más adelante, los catálogos que llegan por correo.
@@ -13,7 +15,6 @@ más adelante, los catálogos que llegan por correo.
 import csv
 import io
 import os
-import re
 import unicodedata
 from decimal import Decimal, InvalidOperation
 
@@ -110,16 +111,13 @@ def problemas_de_la_fila(numero, codigo, nombre, precio_crudo):
     problemas = []
     if not codigo:
         problemas.append(f"Fila {numero}: falta el código.")
-    elif len(codigo) > 20:
-        problemas.append(f"Fila {numero}: el código no puede superar los 20 caracteres.")
-    elif not re.fullmatch(r"[A-Z0-9]+", codigo):
-        # Como en el inventario: solo letras (de la A a la Z) y números, para
-        # que el código coincida con el del producto.
-        problemas.append(
-            f"Fila {numero}: el código solo puede tener letras y números, sin espacios ni "
-            "otros símbolos."
-        )
-    if len(nombre) > 300:
+    elif len(codigo) > 50:
+        # El código del proveedor: cualquier carácter, tal como lo usa él.
+        problemas.append(f"Fila {numero}: el código no puede superar los 50 caracteres.")
+    if not nombre:
+        # Sin nombre la fila no sirve: con el nombre se vincula al inventario.
+        problemas.append(f"Fila {numero}: falta el nombre.")
+    elif len(nombre) > 300:
         problemas.append(f"Fila {numero}: el nombre no puede superar los 300 caracteres.")
     precio = None
     if vacio(precio_crudo):
@@ -137,8 +135,12 @@ def problemas_de_la_fila(numero, codigo, nombre, precio_crudo):
     return problemas, precio
 
 
-def rechazar(problemas):
-    """Rechaza el catálogo con el total de problemas y los primeros diez."""
+def rechazar(problemas, code=None):
+    """
+    Rechaza el catálogo con el total de problemas y los primeros diez. El
+    código distingue el rechazo por las columnas que faltan, que en la carga
+    manual se resuelve eligiéndolas.
+    """
     total = len(problemas)
     if total == 1:
         encabezado = "El catálogo tiene 1 problema:"
@@ -149,19 +151,18 @@ def rechazar(problemas):
             f"El catálogo tiene {total} problemas "
             f"(se muestran los primeros {PROBLEMAS_A_MOSTRAR}):"
         )
-    raise ValidationError([encabezado] + problemas[:PROBLEMAS_A_MOSTRAR])
+    raise ValidationError(
+        [
+            ValidationError(mensaje, code=code)
+            for mensaje in [encabezado] + problemas[:PROBLEMAS_A_MOSTRAR]
+        ]
+    )
 
 
-def leer_catalogo(archivo):
+def filas_del_archivo(archivo):
     """
-    Lee el catálogo del archivo (.xlsx o .csv, hasta 5 MB) y devuelve sus
-    productos, cada uno como (código, nombre, precio), en el orden del archivo.
-    El código, sin los espacios de los extremos y en mayúsculas; el precio, con
-    dos decimales.
-
-    Si el archivo no se puede usar, lo rechaza (ValidationError) con los
-    mensajes: uno solo si no es .xlsx o .csv, supera los 5 MB o no se puede
-    leer; si no, el total de problemas y los primeros diez, con su fila.
+    Las filas del archivo del catálogo, como listas de valores. Lo rechaza si
+    no es .xlsx o .csv, si supera los 5 MB o si no se puede leer.
     """
     extension = os.path.splitext(archivo.name or "")[1].lower()
     if extension not in (".xlsx", ".csv"):
@@ -170,39 +171,94 @@ def leer_catalogo(archivo):
     contenido = archivo.read()
     if len(contenido) > 5 * 1024 * 1024:
         raise ValidationError("El archivo supera los 5 MB.")
+    return filas_del_xlsx(contenido) if extension == ".xlsx" else filas_del_csv(contenido)
 
-    filas = filas_del_xlsx(contenido) if extension == ".xlsx" else filas_del_csv(contenido)
 
+def columnas_por_titulo(filas):
+    """
+    Las columnas del código, del nombre y del precio que se reconocen por su
+    título en la fila 1, numeradas desde 1 ({"nombre": 2, "precio": 5}); las
+    que no se reconocen no están.
+    """
     titulos = [
         sin_tildes(valor) if not vacio(valor) else "" for valor in (filas[0] if filas else [])
     ]
-    columnas = {}
+    encontradas = {}
     for dato, aceptados in TITULOS.items():
-        columnas[dato] = next((i for i, titulo in enumerate(titulos) if titulo in aceptados), None)
-    faltan = [FALTA_COLUMNA[dato] for dato, columna in columnas.items() if columna is None]
-    if faltan:
-        rechazar(faltan)
+        numero = next((i for i, titulo in enumerate(titulos, 1) if titulo in aceptados), None)
+        if numero is not None:
+            encontradas[dato] = numero
+    return encontradas
+
+
+def muestra_del_catalogo(archivo):
+    """
+    Lo que ve el usuario para elegir las columnas: los títulos de la fila 1
+    (vacío si una columna no tiene; hay tantas columnas como celdas tenga la
+    fila más larga), las primeras 3 filas con datos desde la fila 2, como
+    textos tal como vienen (vacío si la celda lo está), y las columnas que sí
+    se reconocen por su título.
+
+    Rechaza el archivo que no se arregla eligiendo columnas: el que no tiene
+    ningún dato y el de menos de tres columnas.
+    """
+    filas = filas_del_archivo(archivo)
+    if not any(not vacio(valor) for fila in filas for valor in fila):
+        rechazar(["El catálogo no tiene productos."])
+    ancho = max(len(fila) for fila in filas)
+    if ancho < 3:
+        rechazar(["El catálogo debe tener al menos tres columnas: código, nombre y precio."])
+
+    def como_textos(fila):
+        celdas = list(fila) + [None] * (ancho - len(fila))
+        return ["" if vacio(valor) else a_texto(valor) for valor in celdas]
+
+    con_datos = [fila for fila in filas[1:] if not all(vacio(valor) for valor in fila)]
+    return (
+        como_textos(filas[0]),
+        [como_textos(fila) for fila in con_datos[:3]],
+        columnas_por_titulo(filas),
+    )
+
+
+def leer_catalogo(archivo, columnas=None):
+    """
+    Lee el catálogo del archivo (.xlsx o .csv, hasta 5 MB) y devuelve sus
+    productos, cada uno como (código, nombre, precio), en el orden del archivo,
+    también los repetidos (se resuelven al cargarlo). El código es el del
+    proveedor: sin los espacios de los extremos, tal como viene; el precio, con
+    dos decimales.
+
+    Las columnas, si se indican, son las que eligió el usuario, numeradas desde
+    1 ({"codigo": 3, "nombre": 2, "precio": 5}): cada dato se lee de la suya,
+    sin mirar los títulos. Si no, se buscan por su título; si falta alguna, el
+    rechazo lleva el código "faltan_columnas". La fila 1 es siempre la de los
+    títulos.
+
+    Si el archivo no se puede usar, lo rechaza (ValidationError) con los
+    mensajes: uno solo si no es .xlsx o .csv, supera los 5 MB o no se puede
+    leer; si no, el total de problemas y los primeros diez, con su fila.
+    """
+    filas = filas_del_archivo(archivo)
+
+    if columnas is None:
+        columnas = columnas_por_titulo(filas)
+        faltan = [FALTA_COLUMNA[dato] for dato in TITULOS if dato not in columnas]
+        if faltan:
+            rechazar(faltan, code="faltan_columnas")
 
     def celda(fila, dato):
-        columna = columnas[dato]
+        columna = columnas[dato] - 1
         return fila[columna] if columna < len(fila) else None
 
     productos = []
     problemas = []
-    primera_fila_de = {}
     for numero, fila in enumerate(filas[1:], start=2):
         if all(vacio(valor) for valor in fila):
             continue
-        codigo = "" if vacio(celda(fila, "codigo")) else a_texto(celda(fila, "codigo")).upper()
+        codigo = "" if vacio(celda(fila, "codigo")) else a_texto(celda(fila, "codigo"))
         nombre = "" if vacio(celda(fila, "nombre")) else a_texto(celda(fila, "nombre"))
         de_la_fila, precio = problemas_de_la_fila(numero, codigo, nombre, celda(fila, "precio"))
-        if codigo and codigo in primera_fila_de:
-            de_la_fila.append(
-                f"Fila {numero}: el código {codigo} está repetido "
-                f"(también en la fila {primera_fila_de[codigo]})."
-            )
-        elif codigo:
-            primera_fila_de[codigo] = numero
         problemas.extend(de_la_fila)
         if not de_la_fila:
             productos.append((codigo, nombre, precio.quantize(Decimal("0.01"))))

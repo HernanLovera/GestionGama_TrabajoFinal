@@ -36,6 +36,7 @@ from apps.inventario.models import (
     FormulaCalculo,
     Marca,
     Modelo,
+    Producto,
     ProductoEmpaquetado,
     Tamano,
 )
@@ -134,8 +135,27 @@ def item(proveedor, codigo):
 
 
 def con_catalogo(nombre, correo, filas_catalogo):
+    """
+    Un proveedor con ese catálogo, con cada fila ya vinculada al producto del
+    inventario que tiene su mismo código (D-952): primero se carga una lista con
+    los nombres del inventario, que vincula las filas, y después el catálogo,
+    con sus precios. Como un catálogo nuevo ya no cambia los nombres (D-969),
+    los nombres del proveedor se ponen directamente en la base.
+    """
     proveedor = Proveedor.crear(nombre, correo, "", "")
+    del_inventario = dict(Producto.objects.values_list("cod_producto", "nombre"))
+    vinculos = [
+        (codigo, del_inventario[codigo], precio)
+        for codigo, _, precio in filas_catalogo
+        if codigo in del_inventario
+    ]
+    if vinculos:
+        proveedor.cargar_catalogo(xlsx(vinculos, nombre="vinculos.xlsx"))
     proveedor.cargar_catalogo(xlsx(filas_catalogo, nombre=f"{correo.split('@')[0]}.xlsx"))
+    for codigo, nombre_catalogo, _ in filas_catalogo:
+        ItemCatalogoPrecios.objects.filter(
+            catalogo__proveedor=proveedor, cod_prod_prov=codigo
+        ).update(nombre_producto=nombre_catalogo)
     return proveedor
 
 
@@ -512,10 +532,9 @@ class TestLaConfirmacion:
         "nombre_catalogo, aviso",
         [
             ("Martillo carpintero", "el nombre del producto ya es igual al del catálogo"),
-            (None, "el nombre del producto en el catálogo está vacío"),
             ("n" * 90, "el nombre del producto en el catálogo supera los 89 caracteres."),
         ],
-        ids=["igual", "vacio", "mas_de_89"],
+        ids=["igual", "mas_de_89"],
     )
     def test_avisos_en_lugar_de_la_casilla(self, cliente, martillo, nombre_catalogo, aviso):
         """[CP-1570]"""
@@ -614,7 +633,7 @@ class TestAplicarElPrecio:
         )
 
     @pytest.mark.parametrize(
-        "nombre_catalogo", ["Martillo carpintero", None, "n" * 90], ids=["igual", "vacio", "largo"]
+        "nombre_catalogo", ["Martillo carpintero", "n" * 90], ids=["igual", "largo"]
     )
     def test_la_casilla_sin_un_nombre_que_se_pueda_usar(self, cliente, martillo, nombre_catalogo):
         """[CP-1574]"""
@@ -645,11 +664,6 @@ class TestAplicarElPrecio:
         # Paso 3: el proveedor se dio de baja.
         ofertas["p2"].dar_baja()
         assert CAMBIO in texto(aplicar(cliente, datos_de(item(ofertas["p2"], "MAR001"), martillo)))
-
-        # Paso 4: el producto ya no está en su catálogo.
-        datos_p1 = datos_de(item(ofertas["p1"], "MAR001"), martillo)
-        ofertas["p1"].cargar_catalogo(xlsx([("CLV001", "Clavos", 950)], nombre="sin_martillo.xlsx"))
-        assert CAMBIO in texto(aplicar(cliente, datos_p1))
 
         martillo.refresh_from_db()
         assert martillo.precio_compra == Decimal("1000.00")
@@ -758,7 +772,8 @@ class TestRecorridoCompletoDeUnCatalogo:
             ),
             correo(
                 "contacto@lopez.com",
-                adjuntos=[("lopez.xlsx", xlsx([("MAR001", "Martillo 27 mm", 705.31)]).read())],
+                # El mismo nombre que en el inventario, con otras mayúsculas y espacios (D-952).
+                adjuntos=[("lopez.xlsx", xlsx([("LP-27", "MARTILLO  Carpintero", 705.31)]).read())],
             ),
         )
         monkeypatch.setattr(imaplib, "IMAP4_SSL", casilla)

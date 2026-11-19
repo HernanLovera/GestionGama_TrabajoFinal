@@ -20,6 +20,7 @@ import html
 import imaplib
 import logging
 import re
+from decimal import Decimal
 from email.message import EmailMessage
 from io import StringIO
 from unittest.mock import patch
@@ -159,7 +160,7 @@ def items(proveedor):
     catalogo_guardado = CatalogoPrecios.objects.filter(proveedor=proveedor).first()
     if catalogo_guardado is None:
         return None
-    return sorted(catalogo_guardado.items.values_list("cod_producto", "precio_compra"))
+    return sorted(catalogo_guardado.items.values_list("cod_prod_prov", "precio_compra"))
 
 
 def archivos(proveedor):
@@ -208,7 +209,8 @@ def casilla(monkeypatch):
 
 
 @pytest.fixture
-def anuncios():
+def avisos():
+    """Todos los anuncios, también los de las observaciones del catálogo."""
     recibidos = []
 
     def oyente(sender, signal, **datos):
@@ -217,6 +219,41 @@ def anuncios():
     operacion_realizada.connect(oyente)
     yield recibidos
     operacion_realizada.disconnect(oyente)
+
+
+@pytest.fixture
+def anuncios(avisos):
+    """
+    Los anuncios sin los de las observaciones del catálogo (D-952): en estas
+    pruebas el inventario no tiene los productos del catálogo, así que se
+    avisarían siempre; las observaciones se prueban en su propia sección.
+    """
+
+    class SinObservaciones(list):
+        def _filtrados(self):
+            return [a for a in avisos if a["operacion"] != "Catálogo con observaciones"]
+
+        def __iter__(self):
+            return iter(self._filtrados())
+
+        def __len__(self):
+            return len(self._filtrados())
+
+        def __getitem__(self, indice):
+            return self._filtrados()[indice]
+
+        def __eq__(self, otro):
+            return self._filtrados() == otro
+
+        def __repr__(self):
+            return repr(self._filtrados())
+
+    return SinObservaciones()
+
+
+@pytest.fixture(autouse=True)
+def inventario(productos_de_los_catalogos):
+    """Los productos de los catálogos, en el inventario (D-952)."""
 
 
 @pytest.fixture
@@ -276,7 +313,8 @@ class TestUnCatalogoPorCorreo:
         assert simulada.carpeta == "INBOX"
         assert simulada.sin_leer() == []
         assert simulada.cerrada
-        assert [c for c, _ in items(perez)] == ["CEM001", "TOR001", "TOR003"]
+        # TOR002 no vino en el archivo: se conserva (D-952).
+        assert [c for c, _ in items(perez)] == ["CEM001", "TOR001", "TOR002", "TOR003"]
         assert archivos(perez) == [("lista_perez.xlsx", False), ("lista_diciembre.xlsx", True)]
         assert anuncios == [
             {
@@ -284,7 +322,7 @@ class TestUnCatalogoPorCorreo:
                 "operacion": "Actualización de catálogo",
                 "detalle": (
                     "Distribuidora Pérez S.R.L.: 1 nuevo (TOR003), 1 con el precio cambiado "
-                    "(TOR001), 1 que ya no está (TOR002)"
+                    "(TOR001)"
                 ),
                 "exito": True,
                 "error": None,
@@ -373,7 +411,8 @@ class TestLosAdjuntos:
 
         revisar_catalogos()
 
-        assert items(perez) == [("TOR001", 990)]
+        # Las filas que no vinieron se conservan (D-952).
+        assert items(perez) == [("CEM001", 8200), ("TOR001", 990), ("TOR002", Decimal("1200.50"))]
         assert archivos(perez)[-1] == ("lista.csv", True)
         assert operaciones(anuncios) == ["Actualización de catálogo"]
 
@@ -450,7 +489,13 @@ class TestVariosCorreos:
         assert revisar_catalogos() == 3
 
         assert simulada.sin_leer() == []
-        assert [str(p) for _, p in items(perez)] == ["1000.00"]
+        # El último precio de TOR001; las demás filas se conservan (D-952).
+        assert [(c, str(p)) for c, p in items(perez)] == [
+            ("CEM001", "8200.00"),
+            ("TOR001", "1000.00"),
+            ("TOR002", "1200.50"),
+            ("TOR003", "1500.00"),
+        ]
         assert archivos(perez) == [
             ("lista_perez.xlsx", False),
             ("lista_1.xlsx", False),
@@ -775,3 +820,36 @@ class TestElBotonProcesarCorreos:
         assert con_el_empleado.get(reverse(URL_PROCESAR)).status_code == 405
         assert client.post(reverse(URL_PROCESAR)).url.startswith(reverse("usuarios:login"))
         assert len(simulada.sin_leer()) == 1
+
+
+# ############################################################################
+# 27. EL CÓDIGO DEL PROVEEDOR Y LA COMPARACIÓN POR NOMBRE — D-952
+# ############################################################################
+
+
+class TestUnCatalogoPorCorreoConObservaciones:
+    def test_un_catalogo_por_correo_con_observaciones(
+        self, casilla, gerente, lopez, anuncios, avisos
+    ):
+        """[CP-1718]"""
+        filas = [("LT-01", "Caja de tornillos 6x40", 950), ("LT-04", "Pincel 2 pulgadas", 300)]
+        casilla(correo("contacto@lopez.com", [("lista.xlsx", catalogo(filas, "lista.xlsx"))]))
+
+        assert revisar_catalogos() == 1
+
+        guardado = CatalogoPrecios.objects.get(proveedor=lopez)
+        assert sorted(guardado.items.values_list("cod_prod_prov", "cod_producto")) == [
+            ("LT-01", "TOR001"),
+            ("LT-04", ""),
+        ]
+        assert operaciones(anuncios) == ["Actualización de catálogo"]
+        assert anuncios[0]["usuario"] is None
+        [observaciones] = [a for a in avisos if a["operacion"] == "Catálogo con observaciones"]
+        assert observaciones["usuario"] is None and observaciones["solo_gerente"] is True
+        assert 'LT-04 "Pincel 2 pulgadas"' in observaciones["detalle"]
+        [correo_al_gerente] = [
+            c
+            for c in mail.outbox
+            if c.subject == "Observaciones del catálogo de López Herramientas"
+        ]
+        assert 'LT-04 "Pincel 2 pulgadas"' in correo_al_gerente.body

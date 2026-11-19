@@ -1,0 +1,91 @@
+{% comment %}
+  UNA CONSULTA DE DISPONIBILIDAD - Gestion Gama
+  ----------------------------------------------------------------------------
+  Los datos de la consulta (cuando y quien la hizo, o si es automatica, el
+  estado, el vencimiento y, en las manuales, el mensaje), los productos
+  consultados con sus cantidades y los proveedores consultados con lo que
+  respondio cada uno. Solo se mira: no tiene otros botones que los de cerrar.
+{% endcomment %}
+
+<div class="modal-fondo">
+    <div class="modal-caja modal-caja-catalogo" role="dialog" aria-modal="true"
+         aria-labelledby="titulo-consulta">
+        <div class="modal-contenido">
+
+            <div class="modal-encabezado">
+                <h2 class="modal-titulo" id="titulo-consulta">Consulta {{ consulta.cod_consulta }}</h2>
+                <button type="button" class="modal-cerrar" onclick="cerrarModal()"
+                        aria-label="Cerrar la ventana">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                         stroke-width="2" aria-hidden="true">
+                        <line x1="18" y1="6" x2="6" y2="18"></line>
+                        <line x1="6" y1="6" x2="18" y2="18"></line>
+                    </svg>
+                </button>
+            </div>
+
+            <p class="catalogo-datos">
+                Creada el {{ consulta.fecha_hora_creacion|date:"d/m/Y" }} a las {{ consulta.fecha_hora_creacion|date:"H:i" }}
+                {% if consulta.es_automatica %}(automática){% else %}por {{ consulta.usuario.nombre_usuario }} {{ consulta.usuario.apellido_usuario }}{% endif %}
+            </p>
+            <p class="catalogo-datos">Estado: {{ consulta.estado }}</p>
+            <p class="catalogo-datos">Vencimiento: {{ consulta.fecha_hora_expiracion|date:"d/m/Y H:i" }}</p>
+            {% if not consulta.es_automatica %}
+            <p class="catalogo-datos">Mensaje: {{ consulta.mensaje }}</p>
+            {% endif %}
+
+            <h3 class="columna-titulo">Productos consultados</h3>
+            <div class="tabla-envoltorio catalogo-lista">
+                <table class="tabla">
+                    <thead>
+                        <tr>
+                            <th>Producto</th>
+                            <th class="num">Cantidad</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for item in items %}
+                        <tr>
+                            <td>{{ item.producto.nombre }} ({{ item.producto.cod_producto }})</td>
+                            <td class="num">{{ item.cant_solicitada }}</td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+
+            <h3 class="columna-titulo">Proveedores consultados</h3>
+            <div class="tabla-envoltorio catalogo-lista">
+                <table class="tabla">
+                    <thead>
+                        <tr>
+                            <th>Proveedor</th>
+                            <th>Respuesta</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for respuesta in respuestas %}
+                        <tr>
+                            <td>{{ respuesta.proveedor.nombre_proveedor }}</td>
+                            <td>
+                                {% if respuesta.estado == "Respondida" %}
+                                    Respondió el {{ respuesta.fecha_hora_respuesta|date:"d/m/Y" }} a las {{ respuesta.fecha_hora_respuesta|date:"H:i" }}
+                                {% elif not respuesta.enviado %}
+                                    No se le pudo enviar el correo
+                                {% else %}
+                                    Sin responder
+                                {% endif %}
+                            </td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+
+            <div class="modal-acciones">
+                <button type="button" class="btn btn-secundario" onclick="cerrarModal()">Cerrar</button>
+            </div>
+
+        </div>
+    </div>
+</div>

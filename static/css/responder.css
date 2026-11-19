@@ -1,0 +1,229 @@
+/* ============================================================================
+   PAGINA DE LA RESPUESTA DEL PROVEEDOR — Gestión Gama
+   ----------------------------------------------------------------------------
+   La página que abre el enlace del correo de la consulta de disponibilidad:
+   un panel centrado, sin la barra lateral, con la tabla de la consulta o un
+   mensaje. Es la misma presentación que la página de reserva del cliente.
+   Usa los colores de temas.css y los botones de pantallas.css (que carga
+   base.html).
+
+   En el celular, la tabla se desplaza de costado dentro del panel, para no
+   cortar ninguna columna.
+   ============================================================================ */
+
+.respuesta-pantalla {
+    min-height: 100vh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 24px 16px;
+    box-sizing: border-box;
+}
+
+.respuesta-panel {
+    position: relative;
+    width: 100%;
+    max-width: 980px;
+    padding: 36px 36px 32px;
+    background: var(--card-bg);
+    border: 1px solid var(--card-border);
+    box-shadow: var(--card-sombra);
+    box-sizing: border-box;
+}
+
+/* La línea dorada del borde superior, como en las ventanas del sistema. */
+.respuesta-panel::before {
+    content: "";
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    height: 2px;
+    background: linear-gradient(90deg, transparent, var(--acento), transparent);
+}
+
+.respuesta-panel-mensaje {
+    max-width: 640px;
+    text-align: center;
+}
+
+.respuesta-titulo {
+    margin: 0 0 18px;
+    text-align: center;
+    font-size: 1.3rem;
+    font-weight: 600;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--input-texto);
+}
+
+.respuesta-proveedor {
+    margin: 0 0 6px;
+    text-align: center;
+    color: var(--acento);
+}
+
+.respuesta-formulario {
+    margin-top: 22px;
+}
+
+.respuesta-errores {
+    margin-bottom: 16px;
+    padding: 10px 14px;
+    background: var(--error-bg);
+    border: 1px solid var(--error-border);
+    color: var(--error-texto);
+    font-size: 0.9rem;
+}
+
+.respuesta-errores p {
+    margin: 0;
+}
+
+.respuesta-tabla-contenedor {
+    overflow-x: auto;
+}
+
+.respuesta-tabla {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.95rem;
+}
+
+.respuesta-tabla th {
+    padding: 14px 16px;
+    background: var(--input-bg);
+    border-bottom: 1px solid var(--acento);
+    color: var(--texto-secundario);
+    font-size: 0.72rem;
+    font-weight: 500;
+    letter-spacing: 0.12em;
+    text-align: left;
+    text-transform: uppercase;
+    white-space: nowrap;
+}
+
+.respuesta-tabla td {
+    padding: 12px 16px;
+    border-bottom: 1px solid var(--linea);
+    color: var(--input-texto);
+    vertical-align: middle;
+}
+
+.respuesta-tabla .numero {
+    text-align: right;
+    white-space: nowrap;
+}
+
+.respuesta-tabla .centro {
+    text-align: center;
+}
+
+/* El mensaje de la consulta y hasta cuándo se puede responder. */
+.respuesta-consulta {
+    margin: 0 0 6px;
+    text-align: center;
+    color: var(--input-texto);
+}
+
+.respuesta-plazo {
+    margin: 0;
+    text-align: center;
+    font-size: 0.9rem;
+    color: var(--texto-secundario);
+}
+
+/* Los botones Sí y No de cada fila. */
+.respuesta-opciones {
+    display: inline-flex;
+    gap: 16px;
+}
+
+.respuesta-opcion {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    cursor: pointer;
+}
+
+.respuesta-opcion input {
+    width: 18px;
+    height: 18px;
+    margin: 0;
+    accent-color: var(--acento);
+    cursor: pointer;
+}
+
+.respuesta-precio {
+    width: 130px;
+    padding: 8px 10px;
+    background: var(--input-bg);
+    border: 1px solid var(--input-border);
+    color: var(--input-texto);
+    text-align: right;
+    font: inherit;
+}
+
+.respuesta-precio:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+}
+
+.respuesta-error-fila {
+    display: block;
+    margin-top: 6px;
+    font-size: 0.8rem;
+    color: var(--error-texto);
+    white-space: normal;
+}
+
+.respuesta-total {
+    margin: 18px 0 0;
+    text-align: right;
+    color: var(--input-texto);
+}
+
+#respuesta-total {
+    color: var(--acento);
+    font-weight: 600;
+}
+
+.respuesta-acciones {
+    display: flex;
+    justify-content: center;
+    flex-wrap: wrap;
+    gap: 12px;
+    margin-top: 22px;
+}
+
+.respuesta-acciones .btn {
+    text-decoration: none;
+}
+
+.respuesta-mensaje {
+    margin: 0;
+    color: var(--input-texto);
+    line-height: 1.6;
+}
+
+.respuesta-resaltado {
+    color: var(--acento);
+    font-weight: 600;
+}
+
+.respuesta-despues {
+    margin: 14px 0 0;
+    color: var(--texto-secundario);
+    font-size: 0.9rem;
+}
+
+@media (max-width: 600px) {
+    .respuesta-panel {
+        padding: 28px 16px 24px;
+    }
+
+    .respuesta-tabla th,
+    .respuesta-tabla td {
+        padding: 10px 8px;
+    }
+}

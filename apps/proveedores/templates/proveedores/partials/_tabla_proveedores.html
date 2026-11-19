@@ -7,7 +7,9 @@
   como se guardaron ("—" si estan vacios).
 
   Ver el catalogo abre la ventana del catalogo de precios del proveedor (tambien
-  de uno dado de baja); ver los pedidos pendientes todavia no hace nada (paso 11). Modificar y dar de baja aparecen solo con su permiso y solo en los
+  de uno dado de baja); ver los pendientes abre la ventana con sus consultas
+  de disponibilidad y sus pedidos pendientes (tambien de uno dado de baja).
+  Modificar y dar de baja aparecen solo con su permiso y solo en los
   proveedores activos: uno dado de baja no se opera.
 
   El id "tabla-proveedores" es el destino de los intercambios de HTMX y debe
@@ -22,7 +24,7 @@
                     <th>Nombre</th>
                     <th>Correo</th>
                     <th class="centro">Catálogo</th>
-                    <th class="centro">Pedido pendiente</th>
+                    <th class="centro">Pedidos/Consultas pendientes</th>
                     <th>Estado</th>
                     <th class="acciones">Acciones</th>
                 </tr>
@@ -54,13 +56,17 @@
                         </button>
                     </td>
                     <td class="centro">
-                        <button type="button" class="btn-lista-productos">
+                        <button type="button" class="btn-lista-productos"
+                                aria-label="Ver los pendientes de {{ proveedor.nombre_proveedor }}"
+                                hx-get="{% url 'proveedores:pendientes_proveedor' proveedor.pk %}"
+                                hx-target="#modal-contenedor" hx-swap="innerHTML"
+                                hx-push-url="false" data-sin-carga>
                             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
                                  stroke-width="1.6" aria-hidden="true">
                                 <circle cx="12" cy="12" r="10"></circle>
                                 <polyline points="12 6 12 12 16 14"></polyline>
                             </svg>
-                            <span>Ver pedidos pendientes</span>
+                            Ver pendientes
                         </button>
                     </td>
                     <td>

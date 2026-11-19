@@ -1,0 +1,98 @@
+{% comment %}
+  PENDIENTES DE UN PROVEEDOR - Gestion Gama
+  ----------------------------------------------------------------------------
+  Las consultas de disponibilidad pendientes del proveedor (las pendientes y
+  las respondidas, por codigo), con la fecha de creacion, el estado y lo que
+  respondio el proveedor; "Ver" abre la ventana de esa consulta. Debajo, los
+  codigos de sus pedidos pendientes. Sin unas o sin otros, se avisa.
+{% endcomment %}
+
+<div class="modal-fondo">
+    <div class="modal-caja modal-caja-catalogo" role="dialog" aria-modal="true"
+         aria-labelledby="titulo-pendientes">
+        <div class="modal-contenido">
+
+            <div class="modal-encabezado">
+                <h2 class="modal-titulo" id="titulo-pendientes">Pendientes de {{ proveedor.nombre_proveedor }}</h2>
+                <button type="button" class="modal-cerrar" onclick="cerrarModal()"
+                        aria-label="Cerrar la ventana">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                         stroke-width="2" aria-hidden="true">
+                        <line x1="18" y1="6" x2="6" y2="18"></line>
+                        <line x1="6" y1="6" x2="18" y2="18"></line>
+                    </svg>
+                </button>
+            </div>
+
+            <h3 class="columna-titulo">Consultas de disponibilidad pendientes</h3>
+            {% if filas %}
+            <div class="tabla-envoltorio catalogo-lista">
+                <table class="tabla">
+                    <thead>
+                        <tr>
+                            <th>Código</th>
+                            <th>Fecha</th>
+                            <th>Estado</th>
+                            <th>Su respuesta</th>
+                            <th class="centro"></th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for consulta, respuesta in filas %}
+                        <tr>
+                            <td class="mono">{{ consulta.cod_consulta }}</td>
+                            <td>{{ consulta.fecha_hora_creacion|date:"d/m/Y H:i" }}</td>
+                            <td>
+                                {% if consulta.estado == "Respondida" %}
+                                    <span class="tag tag-consulta-respondida">Respondida</span>
+                                {% else %}
+                                    <span class="tag tag-consulta-pendiente">Pendiente</span>
+                                {% endif %}
+                            </td>
+                            <td>
+                                {% if respuesta.estado == "Respondida" %}
+                                    Respondió el {{ respuesta.fecha_hora_respuesta|date:"d/m/Y" }} a las {{ respuesta.fecha_hora_respuesta|date:"H:i" }}
+                                {% elif not respuesta.enviado %}
+                                    No se le pudo enviar el correo
+                                {% else %}
+                                    Sin responder
+                                {% endif %}
+                            </td>
+                            <td class="centro">
+                                <button type="button" class="btn-lista-productos"
+                                        hx-get="{% url 'proveedores:ver_consulta' consulta.pk %}"
+                                        hx-target="#modal-contenedor" hx-swap="innerHTML"
+                                        hx-push-url="false">
+                                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                                         stroke-width="1.6" aria-hidden="true">
+                                        <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path>
+                                        <circle cx="12" cy="12" r="3"></circle>
+                                    </svg>
+                                    Ver
+                                </button>
+                            </td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+            {% else %}
+            <p class="catalogo-datos">No hay consultas de disponibilidad pendientes.</p>
+            {% endif %}
+
+            <h3 class="columna-titulo">Pedidos pendientes</h3>
+            {% if pedidos %}
+            <ul class="respuestas-lista">
+                {% for codigo in pedidos %}<li class="mono">{{ codigo }}</li>{% endfor %}
+            </ul>
+            {% else %}
+            <p class="catalogo-datos">No hay pedidos pendientes.</p>
+            {% endif %}
+
+            <div class="modal-acciones">
+                <button type="button" class="btn btn-secundario" onclick="cerrarModal()">Cerrar</button>
+            </div>
+
+        </div>
+    </div>
+</div>

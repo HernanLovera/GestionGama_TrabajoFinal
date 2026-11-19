@@ -1,0 +1,106 @@
+{% comment %}
+  ELEGIR LAS COLUMNAS DEL CATALOGO - Gestion Gama
+  ----------------------------------------------------------------------------
+  Se abre en el alta o la modificacion de un proveedor cuando el catalogo
+  elegido no tiene, por su titulo, alguna de las columnas necesarias (codigo,
+  nombre o precio). Muestra las columnas del archivo, numeradas, con sus
+  primeras filas tal como vienen, y un desplegable por dato para elegir su
+  columna (las reconocidas por su titulo ya vienen elegidas).
+
+  Lleva ocultos los datos del proveedor y la referencia firmada al archivo
+  temporal, como la confirmacion. "Aceptar" lee el archivo con las columnas
+  elegidas; "Cancelar" vuelve al formulario con los datos (como el Cancelar de
+  la confirmacion, con su direccion de volver).
+{% endcomment %}
+
+<div class="modal-fondo">
+    <div class="modal-caja modal-caja-columnas" role="dialog" aria-modal="true"
+         aria-labelledby="aviso-columnas">
+        <div class="modal-contenido">
+
+            <div class="aviso-columnas" id="aviso-columnas">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
+                     stroke-linejoin="round" stroke-linecap="round" aria-hidden="true">
+                    <path d="M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z"></path>
+                    <line x1="12" y1="9" x2="12" y2="14"></line>
+                    <line x1="12" y1="17.5" x2="12.01" y2="17.5"></line>
+                </svg>
+                <p>No se han podido encontrar todas las columnas necesarias para procesar el catálogo. Por favor, selecciónelas manualmente.</p>
+            </div>
+
+            {% comment %}
+              Los errores de las columnas elegidas, arriba de la tabla, todos
+              juntos.
+            {% endcomment %}
+            {% if errores_generales or desplegables.0.errores or desplegables.1.errores or desplegables.2.errores %}
+            <div class="modal-error" role="alert">
+                {% for desplegable in desplegables %}
+                    {% for error in desplegable.errores %}
+                        <p>{{ error }}</p>
+                    {% endfor %}
+                {% endfor %}
+                {% for error in errores_generales %}
+                    <p>{{ error }}</p>
+                {% endfor %}
+            </div>
+            {% endif %}
+
+            <div class="tabla-envoltorio columnas-tabla">
+                <table class="tabla">
+                    <thead>
+                        <tr>
+                            {% for numero, nombre in columnas %}
+                            <th><span class="columna-numero">{{ numero }}</span> <span class="columna-titulo">{{ nombre }}</span></th>
+                            {% endfor %}
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for fila in filas %}
+                        <tr>
+                            {% for celda in fila %}
+                            <td>{{ celda }}</td>
+                            {% endfor %}
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+
+            <form hx-post="{{ url_aceptar }}"
+                  hx-target="#modal-contenedor"
+                  hx-swap="innerHTML">
+                {% csrf_token %}
+
+                {% for nombre, valor in datos %}
+                <input type="hidden" name="{{ nombre }}" value="{{ valor }}">
+                {% endfor %}
+
+                <p class="columnas-rotulo">Número de columna</p>
+                <div class="columnas-desplegables">
+                    {% for desplegable in desplegables %}
+                    <div class="columnas-desplegable">
+                        <label for="id_{{ desplegable.nombre }}">{{ desplegable.etiqueta }}:</label>
+                        <select name="{{ desplegable.nombre }}" id="id_{{ desplegable.nombre }}">
+                            <option value="" {% if not desplegable.elegida %}selected{% endif %}>—</option>
+                            {% for numero, nombre in columnas %}
+                            <option value="{{ numero }}" {% if desplegable.elegida == numero %}selected{% endif %}>{{ numero }} - {{ nombre }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    {% endfor %}
+                </div>
+
+                <div class="modal-acciones">
+                    <button type="submit" class="btn btn-primario">Aceptar</button>
+                    <button type="submit" class="btn btn-secundario"
+                            formaction="{{ url_volver }}"
+                            hx-post="{{ url_volver }}"
+                            hx-target="#modal-contenedor"
+                            hx-swap="innerHTML"
+                            data-sin-carga>Cancelar</button>
+                </div>
+            </form>
+
+        </div>
+    </div>
+</div>

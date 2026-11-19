@@ -35,7 +35,8 @@
                 <table class="tabla">
                     <thead>
                         <tr>
-                            <th>Código</th>
+                            <th>Código del proveedor</th>
+                            <th>Código del sistema</th>
                             <th>Nombre</th>
                             <th class="num">Precio de compra</th>
                         </tr>
@@ -43,7 +44,8 @@
                     <tbody>
                         {% for item in items %}
                         <tr>
-                            <td>{{ item.cod_producto }}</td>
+                            <td>{{ item.cod_prod_prov }}</td>
+                            <td>{{ item.cod_producto|default:"—" }}</td>
                             <td>{{ item.nombre_producto|default:"—" }}</td>
                             <td class="num">$ {{ item.precio_compra|floatformat:"2g" }}</td>
                         </tr>
@@ -56,6 +58,15 @@
             {% endif %}
 
             <div class="modal-acciones">
+                {% comment %}
+                  La edicion manual, abajo a la izquierda: solo con el permiso
+                  de modificar proveedores y un proveedor activo con catalogo.
+                {% endcomment %}
+                {% if puede_modificar %}
+                <button type="button" class="btn btn-secundario catalogo-boton-editar"
+                        hx-get="{% url 'proveedores:editar_catalogo' proveedor.pk %}"
+                        hx-target="#modal-contenedor" hx-swap="innerHTML">Modificar catálogo manualmente</button>
+                {% endif %}
                 {% if archivo %}
                 <a href="{% url 'proveedores:descargar_catalogo' proveedor.pk %}"
                    class="btn btn-primario" data-sin-carga>Descargar</a>

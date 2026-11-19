@@ -9,7 +9,10 @@ el alta y la modificación con el archivo, la tarea que limpia los temporales y
 el tiempo de procesamiento de RNF-12.
 
 Fuentes: CU-27, CU-28, CU-29, CO-32, CO-34, RF-08, RF-09, RNF-12, el modelo
-relacional y las decisiones del autor D-825 a D-842.
+relacional y las decisiones del autor D-825 a D-842. La sección 19, la lectura
+con las columnas que eligió el usuario y la muestra de la ventana (D-963). La
+sección 20, el nombre obligatorio, la carga que actualiza solo el precio y la
+edición manual del catálogo (D-968 a D-970).
 
 Los archivos se arman en la prueba y se guardan en una carpeta temporal, no en
 media/ (D-840).
@@ -28,7 +31,7 @@ from django.utils import timezone
 from freezegun import freeze_time
 
 from apps.comun.operaciones import operacion_realizada
-from apps.proveedores.catalogo import leer_catalogo
+from apps.proveedores.catalogo import leer_catalogo, muestra_del_catalogo
 from apps.proveedores.models import ArchivoExcel, CatalogoPrecios, Proveedor
 from apps.proveedores.tasks import limpiar_temporales
 from apps.roles.models import Rol
@@ -54,14 +57,19 @@ def problemas(archivo_catalogo):
 
 
 def items(proveedor):
-    """El catálogo del proveedor: {código: (nombre, precio)}."""
+    """El catálogo del proveedor: {código del proveedor: (nombre, precio)}."""
     catalogo = CatalogoPrecios.objects.filter(proveedor=proveedor).first()
     if catalogo is None:
         return None
     return {
-        item.cod_producto: (item.nombre_producto, item.precio_compra)
+        item.cod_prod_prov: (item.nombre_producto, item.precio_compra)
         for item in catalogo.items.all()
     }
+
+
+def principal(resumen):
+    """Lo que el resumen dice del archivo: el total, los nuevos, los cambiados y si no cambia nada."""
+    return {clave: resumen[clave] for clave in ("total", "nuevos", "cambiados", "sin_cambios")}
 
 
 def archivos(proveedor):
@@ -84,7 +92,8 @@ def media_temporal(settings, tmp_path):
 
 
 @pytest.fixture
-def anuncios():
+def avisos():
+    """Todos los anuncios, también los de las observaciones del catálogo."""
     recibidos = []
 
     def oyente(sender, signal, **datos):
@@ -93,6 +102,36 @@ def anuncios():
     operacion_realizada.connect(oyente)
     yield recibidos
     operacion_realizada.disconnect(oyente)
+
+
+@pytest.fixture
+def anuncios(avisos):
+    """
+    Los anuncios sin los de las observaciones del catálogo (D-952): en estas
+    pruebas el inventario no tiene los productos del catálogo, así que se
+    avisarían siempre; las observaciones se prueban en su propia sección.
+    """
+
+    class SinObservaciones(list):
+        def _filtrados(self):
+            return [a for a in avisos if a["operacion"] != "Catálogo con observaciones"]
+
+        def __iter__(self):
+            return iter(self._filtrados())
+
+        def __len__(self):
+            return len(self._filtrados())
+
+        def __getitem__(self, indice):
+            return self._filtrados()[indice]
+
+        def __eq__(self, otro):
+            return self._filtrados() == otro
+
+        def __repr__(self):
+            return repr(self._filtrados())
+
+    return SinObservaciones()
 
 
 @pytest.fixture
@@ -142,13 +181,18 @@ class TestLecturaDelCatalogo:
             ),
         )
 
+        # El código del proveedor, sin los espacios de los extremos y tal como viene (D-952).
         assert leer_catalogo(archivo_catalogo) == [
-            ("TOR001", "Caja de tornillos 6x40", Decimal("950.00"))
+            ("tor001", "Caja de tornillos 6x40", Decimal("950.00"))
         ]
 
-    def test_el_nombre_es_opcional(self):
+    def test_una_fila_sin_nombre(self):
         """[CP-1485] paso 3"""
-        assert leer_catalogo(xlsx([("TOR001", None, 950)])) == [("TOR001", "", Decimal("950.00"))]
+        # El nombre es obligatorio (D-968): antes, la fila se leía con el nombre vacío.
+        assert problemas(xlsx([("TOR001", None, 950)])) == [
+            "El catálogo tiene 1 problema:",
+            "Fila 2: falta el nombre.",
+        ]
 
     def test_el_precio_cero(self):
         """[CP-1485] paso 4"""
@@ -257,7 +301,7 @@ class TestLecturaDelCatalogo:
         filas = [
             ("TOR001", "Bien", 950),  # fila 2
             (None, "Sin código", 950),  # fila 3
-            ("T" * 21, "Código largo", 950),  # fila 4
+            ("T" * 51, "Código largo", 950),  # fila 4
             ("TOR005", "n" * 301, 950),  # fila 5
             ("TOR006", "Sin precio", None),  # fila 6
             ("TOR007", "Precio de texto", "barato"),  # fila 7
@@ -272,7 +316,7 @@ class TestLecturaDelCatalogo:
         assert problemas(xlsx(filas)) == [
             "El catálogo tiene 10 problemas:",
             "Fila 3: falta el código.",
-            "Fila 4: el código no puede superar los 20 caracteres.",
+            "Fila 4: el código no puede superar los 50 caracteres.",
             "Fila 5: el nombre no puede superar los 300 caracteres.",
             "Fila 6: falta el precio.",
             "Fila 7: el precio no es un número.",
@@ -293,22 +337,24 @@ class TestLecturaDelCatalogo:
             ("tor004", "En minúsculas: se acepta", 950),  # fila 6
         ]
 
-        mensaje = "el código solo puede tener letras y números, sin espacios ni otros símbolos."
-        assert problemas(xlsx(filas)) == [
-            "El catálogo tiene 4 problemas:",
-            f"Fila 2: {mensaje}",
-            f"Fila 3: {mensaje}",
-            f"Fila 4: {mensaje}",
-            f"Fila 5: {mensaje}",
+        # El código es el del proveedor: se acepta tal como viene (D-952).
+        assert [codigo for codigo, _, _ in leer_catalogo(xlsx(filas))] == [
+            "TOR-001",
+            "TOR.002",
+            "TOR 003",
+            "CAÑ001",
+            "tor004",
         ]
 
     def test_un_codigo_repetido(self):
         """[CP-1492]"""
-        filas = [("TOR001", "a", 1), ("CEM001", "b", 2), ("tor001", "c", 3)]
+        filas = [("TOR001", "a", 1), ("CEM001", "b", 2), ("TOR001", "c", 3)]
 
-        assert problemas(xlsx(filas)) == [
-            "El catálogo tiene 1 problema:",
-            "Fila 4: el código TOR001 está repetido (también en la fila 2).",
+        # Se lee entero: las repetidas se resuelven al cargarlo (D-952).
+        assert [codigo for codigo, _, _ in leer_catalogo(xlsx(filas))] == [
+            "TOR001",
+            "CEM001",
+            "TOR001",
         ]
 
     def test_mas_de_diez_problemas(self):
@@ -354,11 +400,10 @@ class TestProcesamientoDelCatalogo:
         assert registrado.archivo.name.startswith("catalogos/")
         assert os.path.exists(os.path.join(media_temporal, registrado.archivo.name))
         assert len(registrado.hash_sha256) == 64
-        assert resumen == {
+        assert principal(resumen) == {
             "total": 3,
             "nuevos": ["CEM001", "TOR001", "TOR002"],
             "cambiados": [],
-            "quitados": [],
             "sin_cambios": False,
         }
 
@@ -375,29 +420,29 @@ class TestProcesamientoDelCatalogo:
         """[CP-1495]"""
         nuevo = [
             ("TOR001", "Caja de tornillos 6x40", 990),  # cambia el precio
-            ("CEM001", "Bolsa de cemento portland 25 kg", 8200),  # cambia solo el nombre
+            ("CEM001", "Bolsa de cemento portland 25 kg", 8200),  # el nombre no cambia (D-969)
             ("TOR003", "Caja de tornillos 10x80", 1500),  # nuevo
             ("TOR004", "Caja de tornillos 12x100", 1800),  # nuevo
-        ]  # TOR002 ya no está
+        ]  # TOR002 no viene: se conserva (D-952)
 
         resumen = con_catalogo.cargar_catalogo(xlsx(nuevo, nombre="lista_diciembre.xlsx"))
 
         assert items(con_catalogo) == {
             "TOR001": ("Caja de tornillos 6x40", Decimal("990.00")),
-            "CEM001": ("Bolsa de cemento portland 25 kg", Decimal("8200.00")),
+            "CEM001": ("Bolsa de cemento 25 kg", Decimal("8200.00")),
             "TOR003": ("Caja de tornillos 10x80", Decimal("1500.00")),
             "TOR004": ("Caja de tornillos 12x100", Decimal("1800.00")),
+            "TOR002": ("Caja de tornillos 8x60", Decimal("1200.50")),
         }
         assert archivos(con_catalogo) == [
             ("lista_perez.xlsx", False),
             ("lista_diciembre.xlsx", True),
         ]
         assert CatalogoPrecios.objects.count() == 1
-        assert resumen == {
+        assert principal(resumen) == {
             "total": 4,
             "nuevos": ["TOR003", "TOR004"],
             "cambiados": ["TOR001"],
-            "quitados": ["TOR002"],
             "sin_cambios": False,
         }
 
@@ -419,11 +464,10 @@ class TestProcesamientoDelCatalogo:
 
         resumen = con_catalogo.resumen_catalogo(filas)
 
-        assert resumen == {
+        assert principal(resumen) == {
             "total": 2,
             "nuevos": ["TOR009"],
             "cambiados": ["TOR001"],
-            "quitados": ["CEM001", "TOR002"],
             "sin_cambios": False,
         }
         assert (items(con_catalogo), archivos(con_catalogo)) == antes
@@ -447,7 +491,7 @@ class TestProcesamientoDelCatalogo:
                 "operacion": "Actualización de catálogo",
                 "detalle": (
                     "Distribuidora Pérez S.R.L.: 2 nuevos (TOR003, TOR004), 1 con el precio "
-                    "cambiado (TOR001), 1 que ya no está (TOR002)"
+                    "cambiado (TOR001)"
                 ),
                 "exito": True,
                 "error": None,
@@ -471,24 +515,19 @@ class TestProcesamientoDelCatalogo:
 
         resumen = con_catalogo.cargar_catalogo(xlsx(renombrado, nombre="lista_renombrada.xlsx"))
 
-        assert resumen == {
+        # La carga actualiza solo el precio (D-969): el nombre nuevo no cuenta.
+        assert principal(resumen) == {
             "total": 3,
             "nuevos": [],
             "cambiados": [],
-            "quitados": [],
-            "sin_cambios": False,
+            "sin_cambios": True,
         }
         assert items(con_catalogo)["CEM001"] == (
-            "Bolsa de cemento portland 25 kg",
+            "Bolsa de cemento 25 kg",
             Decimal("8200.00"),
         )
-        assert archivos(con_catalogo) == [
-            ("lista_perez.xlsx", False),
-            ("lista_renombrada.xlsx", True),
-        ]
-        assert [a["detalle"] for a in anuncios] == [
-            "Distribuidora Pérez S.R.L.: sin cambios de precios ni de productos"
-        ]
+        assert archivos(con_catalogo) == [("lista_perez.xlsx", True)]
+        assert anuncios == []
 
     def test_un_archivo_invalido_no_cambia_nada(self, con_catalogo, anuncios):
         """[CP-1499]"""
@@ -543,7 +582,13 @@ class TestAltaYModificacionConElCatalogo:
 
         con_catalogo.refresh_from_db()
         assert con_catalogo.nombre_proveedor == "Pérez Mayorista"
-        assert items(con_catalogo) == {"TOR009": ("Nuevo", Decimal("10.00"))}
+        # TOR009 se agrega; las filas que no vinieron se conservan (D-952).
+        assert items(con_catalogo) == {
+            "TOR001": ("Caja de tornillos 6x40", Decimal("950.00")),
+            "TOR002": ("Caja de tornillos 8x60", Decimal("1200.50")),
+            "CEM001": ("Bolsa de cemento 25 kg", Decimal("8200.00")),
+            "TOR009": ("Nuevo", Decimal("10.00")),
+        }
 
     def test_modificacion_con_un_catalogo_invalido(self, con_catalogo):
         """[CP-1500] paso 4"""
@@ -567,7 +612,7 @@ class TestRendimiento:
         """[CP-1501]"""
         primero = [(f"ART{n:04d}", f"Artículo {n}", 100 + n) for n in range(1000)]
         perez.cargar_catalogo(xlsx(primero, nombre="primero.xlsx"))
-        # El segundo: 200 con el precio cambiado, 100 que ya no están y 100 nuevos.
+        # El segundo: 200 con el precio cambiado, 100 que no vienen (se conservan) y 100 nuevos.
         segundo = [
             (f"ART{n:04d}", f"Artículo {n}", 100 + n + (1 if n < 300 else 0))
             for n in range(100, 1000)
@@ -581,9 +626,8 @@ class TestRendimiento:
 
         assert demora < 60
         assert len(resumen["cambiados"]) == 200
-        assert len(resumen["quitados"]) == 100
         assert len(resumen["nuevos"]) == 100
-        assert len(items(perez)) == 1000
+        assert len(items(perez)) == 1100
 
 
 # ############################################################################
@@ -631,3 +675,873 @@ class TestLimpiezaDeTemporales:
 
         assert len(programadas) == 1
         assert programadas[0]["schedule"] == crontab(hour=0, minute=0)
+
+
+# ############################################################################
+# 17. EL CÓDIGO DEL PROVEEDOR Y LA COMPARACIÓN POR NOMBRE — D-952
+# ############################################################################
+
+
+OBSERVACIONES = "Catálogo con observaciones"
+NINGUNO = "ningún producto activo con ese nombre"
+MAS_DE_UNO = "más de un producto activo con ese nombre"
+CODIGO_REPETIDO = "el código está repetido con otros datos"
+NOMBRE_REPETIDO = "el nombre está repetido en el catálogo recibido"
+OTRA_FILA = "otra fila del catálogo tiene el mismo nombre"
+
+
+def producto(codigo, nombre, baja=False):
+    """Un producto empaquetado del inventario, activo o dado de baja."""
+    from apps.inventario.models import (
+        Categoria,
+        FormulaCalculo,
+        Marca,
+        Modelo,
+        ProductoEmpaquetado,
+        Tamano,
+    )
+
+    FormulaCalculo.obtener_formula()
+    creado = ProductoEmpaquetado.crear(
+        nombre=nombre,
+        cod_producto=codigo,
+        marca=Marca.objects.get_or_create(nombre="Bahco")[0],
+        modelo=Modelo.objects.get_or_create(nombre="B640")[0],
+        categoria=Categoria.objects.get_or_create(nombre="Fijaciones")[0],
+        tamano=Tamano.objects.get_or_create(nombre="6x40 mm")[0],
+        tipo_medicion="Unidades",
+        precio_compra=Decimal("1000.00"),
+        es_fraccionable=False,
+        es_expirable=False,
+        cant_paquete=Decimal("1"),
+    )
+    if baja:
+        creado.dar_baja()
+    return creado
+
+
+@pytest.fixture
+def del_inventario(db):
+    """
+    TOR001 "Caja de tornillos 6x40" y CEM001 "Bolsa de cemento 25 kg", activos;
+    TOR002 "Caja de tornillos 8x60", dado de baja; ROD001 y ROD002, los dos
+    "Rodillo", activos.
+    """
+    producto("TOR001", "Caja de tornillos 6x40")
+    producto("CEM001", "Bolsa de cemento 25 kg")
+    producto("TOR002", "Caja de tornillos 8x60", baja=True)
+    producto("ROD001", "Rodillo")
+    producto("ROD002", "Rodillo")
+
+
+def vinculos(proveedor):
+    """El catálogo: {código del proveedor: (nombre, precio, código del sistema)}."""
+    catalogo = CatalogoPrecios.objects.get(proveedor=proveedor)
+    return {
+        item.cod_prod_prov: (item.nombre_producto, item.precio_compra, item.cod_producto)
+        for item in catalogo.items.all()
+    }
+
+
+def observadas(avisos):
+    """Los avisos de las observaciones: (detalle, usuario, solo para el gerente)."""
+    return [
+        (a["detalle"], a["usuario"], a.get("solo_gerente"))
+        for a in avisos
+        if a["operacion"] == OBSERVACIONES
+    ]
+
+
+def correos_de_observaciones():
+    from django.core import mail
+
+    return [c for c in mail.outbox if c.subject.startswith("Observaciones del catálogo")]
+
+
+class TestLaLecturaConElCodigoDelProveedor:
+    def test_el_codigo_del_archivo_es_el_del_proveedor(self):
+        """[CP-1711]"""
+        filas = [
+            (" LT-01/b ", "Caja de tornillos 6x40", 950),
+            ("lt 02", "Bolsa de cemento 25 kg", 8200),
+            ("LT-01/b", "Caja de tornillos 6x40", 950),
+            ("LT-03", "Caja de tornillos 6x40", 990),
+        ]
+
+        assert [codigo for codigo, _, _ in leer_catalogo(xlsx(filas))] == [
+            "LT-01/b",
+            "lt 02",
+            "LT-01/b",
+            "LT-03",
+        ]
+        assert problemas(xlsx([("x" * 51, "Largo", 10)])) == [
+            "El catálogo tiene 1 problema:",
+            "Fila 2: el código no puede superar los 50 caracteres.",
+        ]
+
+
+class TestLaCargaConElCodigoDelProveedor:
+    def test_el_primer_catalogo_y_el_codigo_del_sistema(
+        self, perez, gerente, del_inventario, avisos
+    ):
+        """[CP-1712]"""
+        from django.core import mail
+
+        mail.outbox.clear()
+        filas = [
+            ("LT-01", "caja  de TORNILLOS 6x40", 950),
+            ("LT-02", "Bolsa de cemento 25 kg", 8200),
+            ("LT-03", "Caja de tornillos 8x60", 700),
+            ("LT-04", "Pincel 2 pulgadas", 300),
+            ("LT-05", "Rodillo", 450),
+        ]
+
+        perez.cargar_catalogo(xlsx(filas, nombre="lista.xlsx"))
+
+        assert {codigo: cod for codigo, (_, _, cod) in vinculos(perez).items()} == {
+            "LT-01": "TOR001",
+            "LT-02": "CEM001",
+            "LT-03": "",
+            "LT-04": "",
+            "LT-05": "",
+        }
+        assert [a["operacion"] for a in avisos if a["operacion"] != OBSERVACIONES] == [
+            "Actualización de catálogo"
+        ]
+        [(detalle, usuario, solo_gerente)] = observadas(avisos)
+        assert usuario is None and solo_gerente is True
+        assert detalle.startswith("Distribuidora Pérez S.R.L. (lista.xlsx): ")
+        for codigo, motivo in (("LT-03", NINGUNO), ("LT-04", NINGUNO), ("LT-05", MAS_DE_UNO)):
+            assert f'{codigo} "' in detalle and motivo in detalle, codigo
+        assert "LT-01" not in detalle and "LT-02" not in detalle
+        [correo] = correos_de_observaciones()
+        assert correo.to == ["gerente@gama.com"]
+        assert correo.subject == "Observaciones del catálogo de Distribuidora Pérez S.R.L."
+        assert all(codigo in correo.body for codigo in ("LT-03", "LT-04", "LT-05"))
+
+    def test_un_catalogo_nuevo_se_compara_por_el_codigo_del_proveedor(
+        self, perez, del_inventario, avisos
+    ):
+        """[CP-1713]"""
+        perez.cargar_catalogo(
+            xlsx(
+                [
+                    ("LT-01", "Caja de tornillos 6x40", 950),
+                    ("LT-02", "Bolsa de cemento 25 kg", 8200),
+                    ("LT-04", "Pincel 2 pulgadas", 300),
+                ]
+            )
+        )
+        producto("PIN002", "Pincel 2 pulgadas")
+        avisos.clear()
+
+        perez.cargar_catalogo(
+            xlsx(
+                [
+                    ("LT-01", "Caja de tornillos 6x40 (caja x100)", 990),
+                    ("LT-04", "Pincel 2 pulgadas", 300),
+                    ("LT-06", "Bolsa de cal 20 kg", 500),
+                ],
+                nombre="nuevo.xlsx",
+            )
+        )
+
+        assert vinculos(perez) == {
+            "LT-01": ("Caja de tornillos 6x40", Decimal("990.00"), "TOR001"),
+            "LT-02": ("Bolsa de cemento 25 kg", Decimal("8200.00"), "CEM001"),
+            "LT-04": ("Pincel 2 pulgadas", Decimal("300.00"), "PIN002"),
+            "LT-06": ("Bolsa de cal 20 kg", Decimal("500.00"), ""),
+        }
+        assert "Actualización de catálogo" in [a["operacion"] for a in avisos]
+        [(detalle, _, _)] = observadas(avisos)
+        assert 'LT-06 "' in detalle and NINGUNO in detalle
+        assert "LT-04" not in detalle
+
+    def test_las_filas_repetidas_en_el_archivo(self, perez, del_inventario, avisos):
+        """[CP-1714]"""
+        filas = [
+            ("LT-01", "Caja de tornillos 6x40", 950),
+            ("LT-01", "Caja de tornillos 6x40", 950),
+            ("LT-07", "Bolsa de cemento 25 kg", 8200),
+            ("LT-07", "Bolsa de cemento 25 kg", 8500),
+            ("LT-08", "Caja de tornillos 8x60 x50", 600),
+            ("LT-09", "Caja de tornillos 8x60 x50", 650),
+        ]
+
+        perez.cargar_catalogo(xlsx(filas))
+
+        assert vinculos(perez) == {
+            "LT-01": ("Caja de tornillos 6x40", Decimal("950.00"), "TOR001"),
+            "LT-08": ("Caja de tornillos 8x60 x50", Decimal("600.00"), ""),
+            "LT-09": ("Caja de tornillos 8x60 x50", Decimal("650.00"), ""),
+        }
+        [(detalle, _, _)] = observadas(avisos)
+        assert 'LT-07 "' in detalle and CODIGO_REPETIDO in detalle
+        assert 'LT-08 "' in detalle and 'LT-09 "' in detalle and NOMBRE_REPETIDO in detalle
+
+    def test_un_nombre_que_ya_esta_en_el_catalogo(self, perez, del_inventario, avisos):
+        """[CP-1715]"""
+        perez.cargar_catalogo(xlsx([("LT-01", "Caja de tornillos 6x40", 950)]))
+        avisos.clear()
+
+        # LT-01 no viene: sigue en el catálogo, con su nombre (D-952).
+        perez.cargar_catalogo(xlsx([("LT-10", "Caja de tornillos 6x40", 940)], nombre="nuevo.xlsx"))
+
+        assert {codigo: cod for codigo, (_, _, cod) in vinculos(perez).items()} == {
+            "LT-01": "TOR001",
+            "LT-10": "",
+        }
+        [(detalle, _, _)] = observadas(avisos)
+        assert 'LT-10 "' in detalle and OTRA_FILA in detalle
+        assert "LT-01" not in detalle
+
+    def test_un_producto_ya_vinculado_a_otra_fila(self, perez, del_inventario, avisos):
+        """[CP-1721]"""
+        perez.cargar_catalogo(xlsx([("LT-01", "Caja de tornillos 6x40", 950)]))
+        assert vinculos(perez)["LT-01"][2] == "TOR001"
+
+        # El nombre se cambia a mano: un catálogo nuevo ya no lo cambia (D-969).
+        CatalogoPrecios.objects.get(proveedor=perez).modificar_filas(
+            {"LT-01": ("TOR001", "Caja tornillos 6x40 x100", Decimal("950.00"))},
+            {"LT-01": ("TOR001", "Caja de tornillos 6x40", Decimal("950.00"))},
+        )
+        assert vinculos(perez)["LT-01"] == ("Caja tornillos 6x40 x100", Decimal("950.00"), "TOR001")
+
+        avisos.clear()
+        perez.cargar_catalogo(xlsx([("LT-20", "Caja de tornillos 6x40", 940)], nombre="c.xlsx"))
+
+        assert vinculos(perez)["LT-20"] == ("Caja de tornillos 6x40", Decimal("940.00"), "")
+        assert vinculos(perez)["LT-01"][2] == "TOR001"
+        [(detalle, _, _)] = observadas(avisos)
+        assert (
+            'LT-20 "Caja de tornillos 6x40": sin código del sistema, otra fila del catálogo ya '
+            "está vinculada a ese producto." in detalle
+        )
+
+    def test_un_archivo_sin_cambios(self, perez, del_inventario, avisos):
+        """[CP-1716]"""
+        filas = [("LT-01", "Caja de tornillos 6x40", 950), ("LT-04", "Pincel 2 pulgadas", 300)]
+        perez.cargar_catalogo(xlsx(filas, nombre="lista.xlsx"))
+        avisos.clear()
+
+        # 1. El mismo contenido: no cambia nada, pero se avisa por LT-04.
+        resumen = perez.cargar_catalogo(xlsx(filas, nombre="copia.xlsx"))
+        assert resumen["sin_cambios"] is True
+        assert archivos(perez) == [("lista.xlsx", True)]
+        assert [a["operacion"] for a in avisos] == [OBSERVACIONES]
+        assert 'LT-04 "' in observadas(avisos)[0][0]
+
+        # 2. Con PIN002 en el inventario, LT-04 se vincula: es un cambio.
+        producto("PIN002", "Pincel 2 pulgadas")
+        avisos.clear()
+        resumen = perez.cargar_catalogo(xlsx(filas, nombre="copia2.xlsx"))
+        assert resumen["sin_cambios"] is False
+        assert vinculos(perez)["LT-04"][2] == "PIN002"
+        assert archivos(perez)[-1] == ("copia2.xlsx", True)
+        assert [a["operacion"] for a in avisos] == ["Actualización de catálogo"]
+
+    def test_el_alta_y_la_modificacion_con_el_catalogo(self, gerente, del_inventario, avisos):
+        """[CP-1717]"""
+        filas = [("LT-01", "Caja de tornillos 6x40", 950), ("LT-04", "Pincel 2 pulgadas", 300)]
+
+        proveedor = Proveedor.crear(
+            "Pinturas del Sur",
+            "ventas@pinturas.com",
+            "",
+            "",
+            archivo=xlsx(filas, nombre="alta.xlsx"),
+            responsable=gerente,
+        )
+
+        assert {c: cod for c, (_, _, cod) in vinculos(proveedor).items()} == {
+            "LT-01": "TOR001",
+            "LT-04": "",
+        }
+        [(detalle, usuario, _)] = observadas(avisos)
+        assert usuario == gerente and 'LT-04 "' in detalle
+
+        avisos.clear()
+        proveedor.modificar(
+            "Pinturas del Sur",
+            "",
+            "",
+            archivo=xlsx([("LT-01", "Caja de tornillos 6x40", 990)], nombre="mod.xlsx"),
+            responsable=gerente,
+        )
+        assert vinculos(proveedor)["LT-01"][1] == Decimal("990.00")
+        assert "LT-04" in vinculos(proveedor)
+        [(detalle, usuario, _)] = observadas(avisos)
+        assert usuario == gerente and 'LT-04 "' in detalle
+
+
+@pytest.mark.django_db(transaction=True)
+class TestLaMigracionDelCodigoDelProveedor:
+    def test_la_migracion_vacia_los_datos_del_modulo(self):
+        """[CP-1719]"""
+        from django.db import connection
+        from django.db.migrations.executor import MigrationExecutor
+
+        antes = [("proveedores", "0005_consulta_erronea_y_cantidad_maxima")]
+        despues = MigrationExecutor(connection).loader.graph.leaf_nodes()
+        tornillos = producto("TOR001", "Caja de tornillos 6x40")
+        try:
+            ejecutor = MigrationExecutor(connection)
+            ejecutor.migrate(antes)
+            viejos = ejecutor.loader.project_state(antes).apps
+            proveedor = viejos.get_model("proveedores", "Proveedor").objects.create(
+                nombre_proveedor="Distribuidora Pérez S.R.L.", correo_proveedor="ventas@perez.com"
+            )
+            catalogo = viejos.get_model("proveedores", "CatalogoPrecios").objects.create(
+                proveedor=proveedor
+            )
+            viejos.get_model("proveedores", "ItemCatalogoPrecios").objects.create(
+                catalogo=catalogo, cod_producto="TOR001", nombre_producto="x", precio_compra=1
+            )
+            viejos.get_model("proveedores", "ArchivoExcel").objects.create(
+                proveedor=proveedor,
+                archivo="catalogos/a.xlsx",
+                nombre_archivo="a.xlsx",
+                hash_sha256="0" * 64,
+                fecha_subida=timezone.now(),
+                mas_reciente=True,
+            )
+            creada = timezone.now()
+            consulta = viejos.get_model("proveedores", "Consulta").objects.create(
+                cod_consulta="CON-00000001",
+                es_automatica=True,
+                fecha_hora_creacion=creada,
+                fecha_hora_expiracion=creada + timedelta(hours=48),
+                mensaje="",
+                estado="Pendiente",
+            )
+            respuesta = viejos.get_model("proveedores", "RespuestaProveedor").objects.create(
+                proveedor=proveedor,
+                consulta=consulta,
+                estado="Pendiente",
+                codigo_enlace="1" * 64,
+                enviado=True,
+            )
+            viejos.get_model("proveedores", "ItemConsulta").objects.create(
+                respuesta=respuesta, producto_id=tornillos.pk, cant_solicitada=1
+            )
+
+            MigrationExecutor(connection).migrate(despues)
+
+            from apps.proveedores.models import (
+                ArchivoExcel as Archivo,
+                CatalogoPrecios as Catalogo,
+                Consulta,
+                ItemCatalogoPrecios as Item,
+                ItemConsulta,
+                Proveedor as ProveedorNuevo,
+                RespuestaProveedor,
+            )
+
+            for modelo in (
+                ItemConsulta,
+                RespuestaProveedor,
+                Consulta,
+                Item,
+                Archivo,
+                Catalogo,
+                ProveedorNuevo,
+            ):
+                assert not modelo.objects.exists(), modelo.__name__
+            from apps.inventario.models import Producto
+
+            assert Producto.objects.filter(cod_producto="TOR001").exists()
+        finally:
+            MigrationExecutor(connection).migrate(despues)
+
+
+# ############################################################################
+# 19. ELEGIR LAS COLUMNAS DEL CATÁLOGO — CU-27 paso 2 y excepción 2, D-963
+# ############################################################################
+
+# El archivo de ejemplo: las columnas de la imagen del autor (Cód. proveedor no
+# es un título que el sistema reconozca; Nombre y Precio, sí) y artículos del
+# catálogo de ferretería, con los códigos del proveedor.
+TITULOS_DE_EJEMPLO = ("Marca", "Nombre", "Cód. proveedor", None, "Precio")
+DE_FERRETERIA = [
+    ("Bahco", "Destornillador Phillips Mango ergonómico PH3", "BH-2025", None, 3450),
+    ("Stanley", "Destornillador Phillips Aislado 1000V PH1", "ST-1027", None, 4110),
+    ("Bahco", "Llave combinada Acabado espejo 10mm", "BH-4072", None, 4410),
+]
+DOS_MAS = [
+    ("Bremen", "Destornillador Phillips Mango ergonómico PH0", "BR-2026", None, 3500),
+    ("Bahco", "Llave combinada Acabado espejo 17mm", "BH-4073", None, 5750),
+]
+ELEGIDAS = {"codigo": 3, "nombre": 2, "precio": 5}
+LEIDOS = [
+    ("BH-2025", "Destornillador Phillips Mango ergonómico PH3", Decimal("3450.00")),
+    ("ST-1027", "Destornillador Phillips Aislado 1000V PH1", Decimal("4110.00")),
+    ("BH-4072", "Llave combinada Acabado espejo 10mm", Decimal("4410.00")),
+]
+
+
+def csv_de(filas, titulos=TITULOS_DE_EJEMPLO):
+    """El mismo catálogo como .csv, separado por punto y coma (D-826)."""
+    lineas = [
+        ";".join("" if valor is None else str(valor) for valor in fila)
+        for fila in [titulos, *filas]
+    ]
+    return csv("\n".join(lineas))
+
+
+class TestLasColumnasElegidas:
+    def test_un_xlsx_con_las_columnas_elegidas(self):
+        """[CP-1751] paso 1"""
+        archivo_catalogo = xlsx(DE_FERRETERIA, encabezados=TITULOS_DE_EJEMPLO)
+
+        assert leer_catalogo(archivo_catalogo, columnas=ELEGIDAS) == LEIDOS
+
+    def test_un_csv_con_las_columnas_elegidas(self):
+        """[CP-1751] paso 2"""
+        assert leer_catalogo(csv_de(DE_FERRETERIA), columnas=ELEGIDAS) == LEIDOS
+
+    def test_las_columnas_elegidas_mandan_sobre_los_titulos(self):
+        """[CP-1751] paso 3"""
+        archivo_catalogo = xlsx([("TOR001", "Caja de tornillos 6x40", 950)])
+
+        assert leer_catalogo(
+            archivo_catalogo, columnas={"codigo": 2, "nombre": 1, "precio": 3}
+        ) == [("Caja de tornillos 6x40", "TOR001", Decimal("950.00"))]
+
+    def test_los_problemas_de_las_filas(self):
+        """[CP-1752]"""
+        con_problema = [
+            DE_FERRETERIA[0],
+            (None, None, None, None, None),
+            ("Stanley", "Destornillador Phillips Aislado 1000V PH1", "ST-1027", None, -5),
+            DE_FERRETERIA[2],
+        ]
+        archivo_catalogo = xlsx(con_problema, encabezados=TITULOS_DE_EJEMPLO)
+
+        with pytest.raises(ValidationError) as rechazo:
+            leer_catalogo(archivo_catalogo, columnas=ELEGIDAS)
+
+        assert rechazo.value.messages == [
+            "El catálogo tiene 1 problema:",
+            "Fila 4: el precio no puede ser negativo.",
+        ]
+
+
+class TestLaMuestraDelCatalogo:
+    def test_la_muestra_del_archivo_de_ejemplo(self):
+        """[CP-1753] paso 1"""
+        titulos, filas, encontradas = muestra_del_catalogo(
+            xlsx(DE_FERRETERIA, encabezados=TITULOS_DE_EJEMPLO)
+        )
+
+        assert titulos == ["Marca", "Nombre", "Cód. proveedor", "", "Precio"]
+        assert filas == [
+            ["Bahco", "Destornillador Phillips Mango ergonómico PH3", "BH-2025", "", "3450"],
+            ["Stanley", "Destornillador Phillips Aislado 1000V PH1", "ST-1027", "", "4110"],
+            ["Bahco", "Llave combinada Acabado espejo 10mm", "BH-4072", "", "4410"],
+        ]
+        assert encontradas == {"nombre": 2, "precio": 5}
+
+    def test_solo_las_tres_primeras_filas(self):
+        """[CP-1753] paso 2"""
+        _, filas, _ = muestra_del_catalogo(
+            xlsx(DE_FERRETERIA + DOS_MAS, encabezados=TITULOS_DE_EJEMPLO)
+        )
+
+        assert [fila[2] for fila in filas] == ["BH-2025", "ST-1027", "BH-4072"]
+
+    def test_titulos_que_no_se_reconocen(self):
+        """[CP-1753] paso 3"""
+        titulos, _, encontradas = muestra_del_catalogo(
+            xlsx(
+                [("TOR001", "Caja de tornillos 6x40", 950)],
+                encabezados=("Artículo", "Detalle", "Valor"),
+            )
+        )
+
+        assert titulos == ["Artículo", "Detalle", "Valor"]
+        assert encontradas == {}
+
+
+# ############################################################################
+# 20. EL NOMBRE OBLIGATORIO, LA CARGA DEL PRECIO Y LA EDICIÓN MANUAL — CU-27,
+#     CU-36, RF-08, D-968 a D-970
+# ############################################################################
+
+CAMBIO = "El catálogo cambió mientras lo editaba: revise los datos y vuelva a confirmar."
+NO_EXISTE = "El código no existe en el inventario."
+OTRA_FILA_CON_EL_CODIGO = "Otra fila del catálogo ya tiene ese código."
+SIN_NOMBRE = "El nombre es obligatorio."
+MANUAL = "Modificación manual de catálogo"
+FILAS_LT = [
+    ("LT-01", "Caja de tornillos 6x40", 950),
+    ("LT-02", "Bolsa de cemento 25 kg", 8200),
+    ("LT-04", "Pincel 2 pulgadas", 300),
+]
+
+
+def fraccionable(codigo, nombre, cod_fraccionable):
+    """Un producto empaquetado activo que se fracciona en otro código."""
+    from apps.inventario.models import (
+        Categoria,
+        FormulaCalculo,
+        Marca,
+        Modelo,
+        ProductoEmpaquetado,
+        Tamano,
+    )
+
+    FormulaCalculo.obtener_formula()
+    return ProductoEmpaquetado.crear(
+        nombre=nombre,
+        cod_producto=codigo,
+        marca=Marca.objects.get_or_create(nombre="Bahco")[0],
+        modelo=Modelo.objects.get_or_create(nombre="B640")[0],
+        categoria=Categoria.objects.get_or_create(nombre="Fijaciones")[0],
+        tamano=Tamano.objects.get_or_create(nombre="6x40 mm")[0],
+        tipo_medicion="Unidades",
+        precio_compra=Decimal("1000.00"),
+        es_fraccionable=True,
+        cod_fraccionable=cod_fraccionable,
+        es_expirable=False,
+        cant_paquete=Decimal("100"),
+    )
+
+
+@pytest.fixture
+def inventario_manual(db):
+    """
+    TOR001, TOR002, CEM001 y PIN002 "Pincel de cerda 2 pulgadas", empaquetados
+    activos; CLV001, que se fracciona en CLV001F; TOR009, dado de baja.
+    """
+    producto("TOR001", "Caja de tornillos 6x40")
+    producto("TOR002", "Caja de tornillos 8x60")
+    producto("CEM001", "Bolsa de cemento 25 kg")
+    producto("PIN002", "Pincel de cerda 2 pulgadas")
+    fraccionable("CLV001", "Caja de clavos 2 pulgadas", "CLV001F")
+    producto("TOR009", "Caja de tornillos 4x30", baja=True)
+
+
+@pytest.fixture
+def con_filas_lt(perez, inventario_manual):
+    """
+    Pérez con LT-01 (TOR001), LT-02 (CEM001) y LT-04 (Pincel 2 pulgadas, sin
+    código del sistema), cargado de lista_perez.xlsx el 10/11/2026 a las 9.
+    """
+    with freeze_time("2026-11-10 12:00"):
+        perez.cargar_catalogo(xlsx(FILAS_LT))
+    return perez
+
+
+def actuales(proveedor):
+    """El catálogo como lo muestra la pantalla: {código del proveedor: (código, nombre, precio)}."""
+    return {
+        cod: (codigo, nombre, precio)
+        for cod, (nombre, precio, codigo) in vinculos(proveedor).items()
+    }
+
+
+def modificar(proveedor, cambios, mostrados=None, responsable=None):
+    """Modifica a mano el catálogo; lo mostrado es, si no se indica, lo de la base."""
+    if mostrados is None:
+        mostrados = {cod: actuales(proveedor)[cod] for cod in cambios}
+    catalogo = CatalogoPrecios.objects.get(proveedor=proveedor)
+    return catalogo.modificar_filas(cambios, mostrados, responsable)
+
+
+def errores_de(rechazo):
+    """Los errores del rechazo, por código del proveedor ("__all__" los generales)."""
+    if hasattr(rechazo, "error_dict"):
+        return rechazo.message_dict
+    return {"__all__": rechazo.messages}
+
+
+class TestElNombreObligatorio:
+    def test_una_fila_sin_nombre_rechaza_el_catalogo(self):
+        """[CP-1769]"""
+        archivo_catalogo = xlsx(
+            [
+                ("TOR001", "Caja de tornillos 6x40", 950),
+                ("TOR002", None, 1200),
+                ("CEM001", "   ", 8200),
+            ]
+        )
+
+        assert problemas(archivo_catalogo) == [
+            "El catálogo tiene 2 problemas:",
+            "Fila 3: falta el nombre.",
+            "Fila 4: falta el nombre.",
+        ]
+
+    def test_la_migracion_pone_sin_nombre(self):
+        """[CP-1771]"""
+        from django.db import IntegrityError, connection, transaction
+        from django.db.migrations.executor import MigrationExecutor
+
+        antes = [("proveedores", "0006_codigo_del_proveedor")]
+        despues = MigrationExecutor(connection).loader.graph.leaf_nodes()
+        try:
+            ejecutor = MigrationExecutor(connection)
+            ejecutor.migrate(antes)
+            viejos = ejecutor.loader.project_state(antes).apps
+            proveedor = viejos.get_model("proveedores", "Proveedor").objects.create(
+                nombre_proveedor="Distribuidora Pérez S.R.L.", correo_proveedor="ventas@perez.com"
+            )
+            catalogo = viejos.get_model("proveedores", "CatalogoPrecios").objects.create(
+                proveedor=proveedor
+            )
+            item_viejo = viejos.get_model("proveedores", "ItemCatalogoPrecios")
+            item_viejo.objects.create(
+                catalogo=catalogo, cod_prod_prov="LT-01", nombre_producto="", precio_compra=950
+            )
+            item_viejo.objects.create(
+                catalogo=catalogo,
+                cod_prod_prov="LT-02",
+                nombre_producto="Bolsa de cemento 25 kg",
+                precio_compra=8200,
+            )
+
+            MigrationExecutor(connection).migrate(despues)
+
+            from apps.proveedores.models import ItemCatalogoPrecios as Item
+
+            assert dict(Item.objects.values_list("cod_prod_prov", "nombre_producto")) == {
+                "LT-01": "Sin nombre",
+                "LT-02": "Bolsa de cemento 25 kg",
+            }
+            with pytest.raises(IntegrityError), transaction.atomic():
+                Item.objects.filter(cod_prod_prov="LT-02").update(nombre_producto="")
+        finally:
+            MigrationExecutor(connection).migrate(despues)
+
+
+class TestLaCargaActualizaSoloElPrecio:
+    def test_un_catalogo_nuevo_actualiza_solo_el_precio(self, con_filas_lt, avisos, anuncios):
+        """[CP-1772]"""
+        avisos.clear()
+        nuevo = xlsx(
+            [
+                ("LT-01", "Caja de tornillos 6x40 x100", 990),
+                ("LT-02", "Bolsa de cemento portland 25 kg", 8200),
+            ],
+            nombre="nuevo.xlsx",
+        )
+
+        resumen = con_filas_lt.cargar_catalogo(nuevo)
+
+        assert vinculos(con_filas_lt) == {
+            "LT-01": ("Caja de tornillos 6x40", Decimal("990.00"), "TOR001"),
+            "LT-02": ("Bolsa de cemento 25 kg", Decimal("8200.00"), "CEM001"),
+            "LT-04": ("Pincel 2 pulgadas", Decimal("300.00"), ""),
+        }
+        assert resumen["cambiados"] == ["LT-01"]
+        assert [a["detalle"] for a in anuncios] == [
+            "Distribuidora Pérez S.R.L.: 1 con el precio cambiado (LT-01)"
+        ]
+
+    def test_se_vincula_con_el_nombre_guardado(self, con_filas_lt, avisos):
+        """[CP-1773]"""
+        avisos.clear()
+
+        con_filas_lt.cargar_catalogo(
+            xlsx([("LT-04", "Pincel de cerda 2 pulgadas", 320)], nombre="nuevo.xlsx")
+        )
+
+        assert vinculos(con_filas_lt)["LT-04"] == ("Pincel 2 pulgadas", Decimal("320.00"), "")
+        [(detalle, _, _)] = observadas(avisos)
+        assert 'LT-04 "Pincel 2 pulgadas"' in detalle and NINGUNO in detalle
+
+
+class TestModificarElCatalogoAMano:
+    def test_modificar_dos_filas(self, con_filas_lt, gerente, avisos, anuncios):
+        """[CP-1774]"""
+        avisos.clear()
+        archivos_antes = archivos(con_filas_lt)
+
+        modificar(
+            con_filas_lt,
+            {
+                "LT-01": ("TOR001", "Caja de tornillos 6x40", Decimal("990.00")),
+                "LT-04": ("PIN002", "Pincel de cerda 2 pulgadas", Decimal("320.00")),
+            },
+            responsable=gerente,
+        )
+
+        assert vinculos(con_filas_lt) == {
+            "LT-01": ("Caja de tornillos 6x40", Decimal("990.00"), "TOR001"),
+            "LT-02": ("Bolsa de cemento 25 kg", Decimal("8200.00"), "CEM001"),
+            "LT-04": ("Pincel de cerda 2 pulgadas", Decimal("320.00"), "PIN002"),
+        }
+        assert archivos(con_filas_lt) == archivos_antes
+        assert [(a["operacion"], a["detalle"], a["usuario"], a["exito"]) for a in anuncios] == [
+            (MANUAL, "Distribuidora Pérez S.R.L.: 2 filas (LT-01, LT-04)", gerente, True)
+        ]
+
+    def test_el_codigo_en_minusculas_y_con_espacios(self, con_filas_lt):
+        """[CP-1775] paso 1"""
+        modificar(con_filas_lt, {"LT-04": ("  pin002 ", "Pincel 2 pulgadas", Decimal("300.00"))})
+
+        assert vinculos(con_filas_lt)["LT-04"][2] == "PIN002"
+
+    def test_quitar_el_codigo_del_sistema(self, con_filas_lt, avisos, anuncios):
+        """[CP-1775] paso 2"""
+        avisos.clear()
+        modificar(con_filas_lt, {"LT-01": ("", "Caja de tornillos 6x40", Decimal("950.00"))})
+
+        assert vinculos(con_filas_lt)["LT-01"][2] == ""
+        assert [a["detalle"] for a in anuncios] == ["Distribuidora Pérez S.R.L.: 1 fila (LT-01)"]
+
+    def test_intercambiar_los_codigos_de_dos_filas(self, con_filas_lt):
+        """[CP-1775] paso 3"""
+        modificar(
+            con_filas_lt,
+            {
+                "LT-01": ("CEM001", "Caja de tornillos 6x40", Decimal("950.00")),
+                "LT-02": ("TOR001", "Bolsa de cemento 25 kg", Decimal("8200.00")),
+            },
+        )
+
+        assert vinculos(con_filas_lt)["LT-01"][2] == "CEM001"
+        assert vinculos(con_filas_lt)["LT-02"][2] == "TOR001"
+
+    @pytest.mark.parametrize(
+        "nuevo, mensaje",
+        [
+            (("ZZZ999", "Pincel 2 pulgadas", Decimal("300.00")), NO_EXISTE),
+            (("CLV001F", "Pincel 2 pulgadas", Decimal("300.00")), NO_EXISTE),
+            (("TOR009", "Pincel 2 pulgadas", Decimal("300.00")), NO_EXISTE),
+            (("TOR001", "Pincel 2 pulgadas", Decimal("300.00")), OTRA_FILA_CON_EL_CODIGO),
+            (("", "", Decimal("300.00")), SIN_NOMBRE),
+            (("", "n" * 301, Decimal("300.00")), "El nombre no puede superar los 300 caracteres."),
+            (("", "Pincel 2 pulgadas", None), "Ingrese el precio de compra."),
+            (
+                ("", "Pincel 2 pulgadas", Decimal("-1.00")),
+                "El precio de compra no puede ser negativo.",
+            ),
+            (
+                ("", "Pincel 2 pulgadas", Decimal("10.555")),
+                "El precio de compra admite hasta dos decimales.",
+            ),
+            (
+                ("", "Pincel 2 pulgadas", Decimal("100000000.00")),
+                "El precio de compra no puede superar 99.999.999,99.",
+            ),
+        ],
+        ids=[
+            "codigo_inexistente",
+            "codigo_de_un_fraccionado",
+            "codigo_dado_de_baja",
+            "codigo_de_otra_fila",
+            "nombre_vacio",
+            "nombre_largo",
+            "sin_precio",
+            "precio_negativo",
+            "tres_decimales",
+            "precio_mayor_al_maximo",
+        ],
+    )
+    def test_los_datos_que_no_se_aceptan(self, con_filas_lt, avisos, anuncios, nuevo, mensaje):
+        """[CP-1776]"""
+        avisos.clear()
+        antes = vinculos(con_filas_lt)
+
+        with pytest.raises(ValidationError) as rechazo:
+            modificar(con_filas_lt, {"LT-04": nuevo})
+
+        assert errores_de(rechazo.value) == {"LT-04": [mensaje]}
+        assert vinculos(con_filas_lt) == antes
+        assert anuncios == []
+
+    @pytest.mark.parametrize(
+        "cambios, mostrados",
+        [
+            (
+                {"LT-01": ("TOR001", "Caja de tornillos 6x40", Decimal("990.00"))},
+                {"LT-01": ("TOR001", "Caja de tornillos 6x40", Decimal("900.00"))},
+            ),
+            (
+                {"LT-99": ("", "Martillo carpintero 16 oz", Decimal("9800.00"))},
+                {"LT-99": ("", "Martillo carpintero 16 oz", Decimal("9500.00"))},
+            ),
+        ],
+        ids=["lo_mostrado_ya_no_es_lo_actual", "una_fila_que_no_es_del_catalogo"],
+    )
+    def test_el_catalogo_cambio(self, con_filas_lt, cambios, mostrados):
+        """[CP-1777]"""
+        antes = vinculos(con_filas_lt)
+
+        with pytest.raises(ValidationError) as rechazo:
+            modificar(con_filas_lt, cambios, mostrados)
+
+        assert errores_de(rechazo.value) == {"__all__": [CAMBIO]}
+        assert vinculos(con_filas_lt) == antes
+
+    def test_sin_cambios(self, con_filas_lt, avisos, anuncios):
+        """[CP-1778]"""
+        avisos.clear()
+
+        with pytest.raises(ValidationError) as rechazo:
+            modificar(con_filas_lt, {"LT-01": actuales(con_filas_lt)["LT-01"]})
+
+        assert errores_de(rechazo.value) == {"__all__": ["No se modificó ninguna fila."]}
+        assert anuncios == []
+
+    def test_un_proveedor_dado_de_baja(self, con_filas_lt):
+        """[CP-1779]"""
+        antes = vinculos(con_filas_lt)
+        Proveedor.objects.filter(pk=con_filas_lt.pk).update(baja=True)
+
+        with pytest.raises(ValidationError) as rechazo:
+            modificar(
+                con_filas_lt, {"LT-01": ("TOR001", "Caja de tornillos 6x40", Decimal("990.00"))}
+            )
+
+        assert errores_de(rechazo.value) == {"__all__": ["El proveedor ya está dado de baja."]}
+        assert vinculos(con_filas_lt) == antes
+
+    def test_lo_modificado_a_mano_y_un_catalogo_nuevo(self, con_filas_lt):
+        """[CP-1781]"""
+        modificar(
+            con_filas_lt, {"LT-04": ("PIN002", "Pincel de cerda 2 pulgadas", Decimal("320.00"))}
+        )
+
+        con_filas_lt.cargar_catalogo(
+            xlsx([("LT-04", "Pincel 2 pulgadas", 350)], nombre="nuevo.xlsx")
+        )
+
+        assert vinculos(con_filas_lt)["LT-04"] == (
+            "Pincel de cerda 2 pulgadas",
+            Decimal("350.00"),
+            "PIN002",
+        )
+
+
+@pytest.mark.django_db(transaction=True)
+class TestModificacionesSimultaneas:
+    def test_dos_modificaciones_del_mismo_catalogo(self, con_filas_lt):
+        """[CP-1780]"""
+        from django.db import transaction
+
+        from .test_models import en_otra_conexion
+
+        mostrado = {"LT-01": ("TOR001", "Caja de tornillos 6x40", Decimal("950.00"))}
+        with transaction.atomic():
+            modificar(
+                con_filas_lt,
+                {"LT-01": ("TOR001", "Caja de tornillos 6x40", Decimal("990.00"))},
+                mostrado,
+            )
+            hilo, salida = en_otra_conexion(
+                lambda: modificar(
+                    Proveedor.objects.get(pk=con_filas_lt.pk),
+                    {"LT-01": ("TOR001", "Caja de tornillos 6x40", Decimal("1000.00"))},
+                    mostrado,
+                )
+            )
+            hilo.join(timeout=2)
+            esperaba = hilo.is_alive()
+        hilo.join(timeout=30)
+
+        assert esperaba
+        assert isinstance(salida.get("error"), ValidationError)
+        assert salida["error"].messages == [CAMBIO]
+        assert vinculos(con_filas_lt)["LT-01"][1] == Decimal("990.00")

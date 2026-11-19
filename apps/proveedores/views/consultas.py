@@ -6,6 +6,8 @@ from django.contrib.auth.decorators import login_required
 from django.core.exceptions import ValidationError
 from django.core.paginator import Paginator
 from django.db.models import Q
+from django.db.models.functions import Lower
+from django.http import HttpResponse
 from django.shortcuts import render
 from django.urls import reverse
 from django.views.decorators.http import require_POST
@@ -39,6 +41,9 @@ PLANTILLA_SUGERENCIAS = "proveedores/partials/_sugerencias_consulta.html"
 PLANTILLA_CONFIRMAR = "proveedores/partials/_modal_confirmar_consulta.html"
 PLANTILLA_SIN_ACCESO = "sin_acceso.html"
 PLANTILLA_AVISO = "partials/_modal_aviso.html"
+PLANTILLA_RESPUESTAS = "proveedores/partials/_modal_respuestas_consulta.html"
+PLANTILLA_CONFIRMAR_FINALIZAR = "inventario/partials/_modal_confirmar.html"
+PLANTILLA_CONSULTA = "proveedores/partials/_modal_consulta.html"
 
 
 def aviso(request, texto, en_la_ventana=False):
@@ -85,6 +90,9 @@ def consultas(request):
     if not tiene_permiso(request.user, "proveedores.ver_proveedores"):
         return render(request, PLANTILLA_SIN_ACCESO, {"pantalla": "los proveedores"})
 
+    # Las vencidas se cierran antes de mostrarlas: nunca se ve una vencida
+    # como pendiente, aunque la tarea de cada hora todavía no haya corrido.
+    Consulta.cerrar_vencidas()
     filtros = FiltroConsultasForm(request.GET).filtros()
     lista = Consulta.objects.all()
     if filtros["q"]:
@@ -305,3 +313,147 @@ def aplicar_consulta(request):
             "proveedores se están enviando.",
         )
     return HttpResponseClientRedirect(reverse("proveedores:consultas"))
+
+
+# ------------------------------------------------------------- el análisis y finalizar
+
+
+def consulta_de(request, pk):
+    """La consulta del pedido, o None y la ventana que dice que no existe."""
+    consulta = Consulta.objects.filter(pk=pk).first()
+    if consulta is None:
+        return None, aviso(request, "La consulta no existe.")
+    return consulta, None
+
+
+@login_required
+def respuestas_consulta(request, pk):
+    """
+    Botón "Ver" de la columna Respuesta: la ventana con el análisis de las
+    respuestas de una consulta respondida o finalizada (las ofertas, de la
+    mejor a la peor, los sin oferta, los que no respondieron y a los que no se
+    les pudo enviar el correo). Antes cierra las vencidas, para no mostrar una
+    vencida como pendiente. "Finalizar consulta" está solo en una respondida y
+    con el permiso de realizar consultas.
+    """
+    if not tiene_permiso(request.user, "proveedores.ver_proveedores"):
+        return aviso(request, "No tiene acceso a los proveedores.")
+    Consulta.cerrar_vencidas()
+    consulta, no_existe = consulta_de(request, pk)
+    if no_existe:
+        return no_existe
+    if consulta.estado not in (Consulta.Estado.RESPONDIDA, Consulta.Estado.FINALIZADA):
+        return aviso(request, "La consulta todavía no tiene respuestas para analizar.")
+    return render(
+        request,
+        PLANTILLA_RESPUESTAS,
+        {
+            "consulta": consulta,
+            "analisis": consulta.analisis(),
+            "puede_finalizar": consulta.estado == Consulta.Estado.RESPONDIDA
+            and tiene_permiso(request.user, "proveedores.realizar_consulta"),
+        },
+    )
+
+
+@login_required
+def finalizar_consulta(request, pk):
+    """
+    Botón "Finalizar consulta": pregunta si está seguro de finalizarla sin
+    hacer ningún pedido. Todavía no cambia nada.
+    """
+    if not tiene_permiso(request.user, "proveedores.realizar_consulta"):
+        return aviso(request, "No tiene acceso para realizar consultas de disponibilidad.")
+    consulta, no_existe = consulta_de(request, pk)
+    if no_existe:
+        return no_existe
+    if consulta.estado != Consulta.Estado.RESPONDIDA:
+        return aviso(request, "La consulta ya no se puede finalizar: no está respondida.")
+    return render(
+        request,
+        PLANTILLA_CONFIRMAR_FINALIZAR,
+        {
+            "mensaje": (
+                f"¿Está seguro de que quiere finalizar la consulta {consulta.cod_consulta}? "
+                "No se va a realizar ningún pedido."
+            ),
+            "url_aplicar": reverse("proveedores:aplicar_finalizar_consulta", args=[pk]),
+            "datos": [],
+            "mensaje_carga": "Finalizando la consulta",
+        },
+    )
+
+
+@login_required
+@require_POST
+def aplicar_finalizar_consulta(request, pk):
+    """
+    Botón "Aceptar" de la confirmación: finaliza la consulta y lo anuncia, y
+    recarga la pantalla con el mensaje. Si ya no está respondida, lo informa;
+    una falla inesperada no cambia nada, se informa y se anuncia como falla.
+    """
+    if not tiene_permiso(request.user, "proveedores.realizar_consulta"):
+        return aviso(request, "No tiene acceso para realizar consultas de disponibilidad.")
+    consulta, no_existe = consulta_de(request, pk)
+    if no_existe:
+        return no_existe
+    try:
+        consulta.finalizar(request.user)
+    except ValidationError as error:
+        return aviso(request, error.messages[0])
+    except Exception as falla:
+        # Una falla inesperada no cambia nada: se informa y se anuncia.
+        registro.exception("No se pudo finalizar la consulta %s.", consulta.cod_consulta)
+        operacion_realizada.send_robust(
+            sender=None,
+            usuario=request.user,
+            operacion="Consulta finalizada",
+            detalle=consulta.cod_consulta,
+            exito=False,
+            error=str(falla),
+        )
+        messages.error(request, "No se pudo finalizar la consulta.")
+    else:
+        messages.success(request, f'Consulta "{consulta.cod_consulta}" finalizada con éxito.')
+    respuesta = HttpResponse()
+    respuesta["HX-Refresh"] = "true"
+    return respuesta
+
+
+# ---------------------------------------------------------------------------- ver una consulta
+
+
+@login_required
+def ver_consulta(request, pk):
+    """
+    Botón "Ver consulta" de la pestaña (y "Ver" de los pendientes de un
+    proveedor): la ventana con los datos de la consulta, los productos
+    consultados con sus cantidades (por nombre) y los proveedores consultados
+    con su respuesta (por nombre). Antes cierra las vencidas, para no mostrar
+    una vencida como pendiente. Es una consulta: no se anuncia.
+    """
+    if not tiene_permiso(request.user, "proveedores.ver_proveedores"):
+        return aviso(request, "No tiene acceso a los proveedores.")
+    Consulta.cerrar_vencidas()
+    consulta, no_existe = consulta_de(request, pk)
+    if no_existe:
+        return no_existe
+
+    respuestas = list(
+        consulta.respuestas.select_related("proveedor").order_by(
+            Lower("proveedor__nombre_proveedor"), "pk"
+        )
+    )
+    # Todos los proveedores reciben los mismos productos y cantidades: se
+    # toman de la primera respuesta.
+    primera = min(respuestas, key=lambda respuesta: respuesta.pk, default=None)
+    items = (
+        list(primera.items.select_related("producto").order_by(Lower("producto__nombre"), "pk"))
+        if primera
+        else []
+    )
+    return render(
+        request,
+        PLANTILLA_CONSULTA,
+        {"consulta": consulta, "items": items, "respuestas": respuestas},
+    )

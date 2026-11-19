@@ -512,9 +512,36 @@
     color: var(--texto-secundario);
 }
 
+/* La cantidad de cada producto: el mismo estilo que los campos de las
+   ventanas (está en la tabla, fuera de un .modal-campo, y no lo hereda). */
 .campo-cantidad {
     width: 90px;
+    padding: 6px 8px;
+    background: var(--input-bg);
+    border: 1px solid var(--input-border);
+    color: var(--input-texto);
+    font-size: 0.78rem;
+    font-family: inherit;
     text-align: center;
+    transition: border-color 0.2s ease;
+    box-sizing: border-box;
+    -moz-appearance: textfield;
+    appearance: textfield;
+}
+
+.campo-cantidad:hover {
+    border-color: var(--input-border-hover);
+}
+
+.campo-cantidad:focus {
+    outline: none;
+    border-color: var(--acento);
+}
+
+.campo-cantidad::-webkit-outer-spin-button,
+.campo-cantidad::-webkit-inner-spin-button {
+    -webkit-appearance: none;
+    margin: 0;
 }
 
 .fila-error {
@@ -531,7 +558,26 @@
 
 .campo-mensaje-consulta textarea {
     width: 100%;
+    min-height: 80px;
+    padding: 8px 11px;
+    background: var(--input-bg);
+    border: 1px solid var(--input-border);
+    color: var(--input-texto);
+    font-size: 0.78rem;
+    font-family: inherit;
+    line-height: 1.5;
     resize: vertical;
+    transition: border-color 0.2s ease;
+    box-sizing: border-box;
+}
+
+.campo-mensaje-consulta textarea:hover {
+    border-color: var(--input-border-hover);
+}
+
+.campo-mensaje-consulta textarea:focus {
+    outline: none;
+    border-color: var(--acento);
 }
 
 .contador-mensaje {
@@ -553,4 +599,199 @@
     font-size: 0.72rem;
     color: var(--input-texto);
     white-space: pre-wrap;
+}
+
+/* ---------------------------------------------------------------------------
+   Ventana para elegir las columnas del catálogo (alta y modificación): el
+   aviso, la tabla con las columnas numeradas y sus primeras filas, y los
+   desplegables, como en la imagen del autor.
+   --------------------------------------------------------------------------- */
+
+.modal-caja-columnas {
+    max-width: 860px;
+}
+
+.aviso-columnas {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.9rem;
+    margin-bottom: 1.25rem;
+    padding: 0.9rem 1.1rem;
+    border: 1px solid var(--acento);
+    border-left-width: 4px;
+    background: var(--input-bg);
+    color: var(--input-texto);
+}
+
+.aviso-columnas svg {
+    flex: none;
+    width: 24px;
+    height: 24px;
+    color: var(--acento);
+}
+
+.aviso-columnas p {
+    margin: 0;
+    line-height: 1.5;
+}
+
+/* Si el archivo tiene muchas columnas, la tabla se desplaza de costado. */
+.columnas-tabla {
+    overflow-x: auto;
+    margin-bottom: 1.25rem;
+}
+
+.columnas-tabla th {
+    white-space: nowrap;
+}
+
+.columna-numero {
+    display: inline-block;
+    min-width: 1.6rem;
+    margin-bottom: 0.4rem;
+    padding: 0.1rem 0.35rem;
+    border: 1px solid var(--acento);
+    color: var(--acento);
+    text-align: center;
+}
+
+.columna-titulo {
+    display: block;
+}
+
+.columnas-rotulo {
+    margin: 0 0 0.6rem;
+    color: var(--texto-secundario);
+    font-size: 0.75rem;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+}
+
+.columnas-desplegables {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 1rem 1.5rem;
+    margin-bottom: 1.25rem;
+}
+
+.columnas-desplegable {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+}
+
+.columnas-desplegable select {
+    min-width: 9rem;
+    padding: 0.45rem 0.6rem;
+    background: var(--input-bg);
+    border: 1px solid var(--input-border);
+    color: var(--input-texto);
+    font: inherit;
+}
+
+/* Las opciones se dibujan aparte y no toman los colores del desplegable: sin
+   esto quedan con fondo blanco y letra blanca. Un color plano, como en las
+   demás ventanas (modales.css), porque el fondo de los campos es un
+   degradado. */
+.columnas-desplegable select option {
+    background-color: #0f1522;
+    color: var(--input-texto);
+}
+
+[data-tema="claro"] .columnas-desplegable select option {
+    background-color: #ffffff;
+}
+
+/* ---------------------------------------------------------------------------
+   La edición manual del catálogo: el botón, abajo a la izquierda de "Ver
+   catálogo", y los campos de cada fila en el modo edición.
+   --------------------------------------------------------------------------- */
+
+/* El botón va del lado contrario a "Descargar" y "Cerrar". */
+.catalogo-boton-editar {
+    margin-right: auto;
+}
+
+.campo-edicion-catalogo {
+    width: 100%;
+    padding: 6px 8px;
+    background: var(--input-bg);
+    border: 1px solid var(--input-border);
+    color: var(--input-texto);
+    font-size: 0.75rem;
+    font-family: inherit;
+    transition: border-color 0.2s ease;
+    box-sizing: border-box;
+}
+
+.campo-edicion-catalogo:hover {
+    border-color: var(--input-border-hover);
+}
+
+.campo-edicion-catalogo:focus {
+    outline: none;
+    border-color: var(--acento);
+}
+
+.campo-edicion-codigo {
+    max-width: 110px;
+    text-transform: uppercase;
+}
+
+.campo-edicion-precio {
+    max-width: 120px;
+    text-align: right;
+    -moz-appearance: textfield;
+    appearance: textfield;
+}
+
+.campo-edicion-precio::-webkit-outer-spin-button,
+.campo-edicion-precio::-webkit-inner-spin-button {
+    -webkit-appearance: none;
+    margin: 0;
+}
+
+/* ---------------------------------------------------------------------------
+   El análisis de las respuestas de una consulta: el estado Respondida, la
+   marca de la mejor oferta, el detalle desplegable de cada oferta y las
+   líneas de los proveedores sin oferta.
+   --------------------------------------------------------------------------- */
+
+.tag-consulta-respondida {
+    color: var(--texto-secundario);
+    border-color: var(--acento);
+    background: rgba(0, 0, 0, 0.15);
+}
+
+.tag-mejor-oferta {
+    margin-left: 8px;
+    color: var(--estado-exitosa);
+    border-color: var(--estado-exitosa);
+    background: rgba(0, 0, 0, 0.15);
+}
+
+.fila-oferta {
+    cursor: pointer;
+}
+
+/* El detalle de cada oferta, oculto hasta tocar su fila. */
+.fila-detalle-oferta {
+    display: none;
+}
+
+.fila-detalle-oferta.abierto {
+    display: table-row;
+}
+
+.detalle-oferta {
+    margin: 0;
+    padding-left: 18px;
+    font-size: 0.72rem;
+    color: var(--texto-secundario);
+}
+
+.respuestas-lista {
+    margin: 10px 0 0;
+    font-size: 0.75rem;
+    color: var(--texto-secundario);
 }
