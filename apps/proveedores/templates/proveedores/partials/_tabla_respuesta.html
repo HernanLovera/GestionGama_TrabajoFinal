@@ -1,0 +1,100 @@
+{% comment %}
+  PANEL DE LA CONSULTA - pagina de la respuesta del proveedor
+  ----------------------------------------------------------------------------
+  La consulta y la tabla de sus productos. En cada fila, los botones "Si" y
+  "No" (del mismo grupo: al marcar uno se desmarca el otro; al abrir, los dos
+  sin marcar) y el precio unitario, bloqueado hasta marcar "Si"
+  (static/js/responder.js, que tambien calcula los totales mientras se
+  escribe). El precio total no se escribe: lo muestra la pagina y lo calcula
+  el servidor, que nunca lo recibe.
+
+  data-cantidad lleva la cantidad solicitada de la fila, para el calculo del
+  script.
+
+  novalidate: los errores los informa el servidor, con los mensajes del
+  sistema, y no el navegador con los suyos.
+{% endcomment %}
+
+<section class="respuesta-panel" id="respuesta">
+    <h1 class="respuesta-titulo">Responder consulta {{ cod_consulta }}</h1>
+
+    <p class="respuesta-proveedor">{{ proveedor }}</p>
+    <p class="respuesta-consulta">{{ mensaje }}</p>
+    <p class="respuesta-plazo">Podés responder hasta el {{ vence }}</p>
+
+    <form class="respuesta-formulario" novalidate
+          hx-post="{% url 'proveedores:confirmar_respuesta' codigo %}"
+          hx-target="#respuesta" hx-swap="outerHTML">
+        {% csrf_token %}
+
+        {% if errores_generales %}
+        <div class="respuesta-errores" role="alert">
+            {% for error in errores_generales %}
+            <p>{{ error }}</p>
+            {% endfor %}
+        </div>
+        {% endif %}
+
+        <div class="respuesta-tabla-contenedor">
+            <table class="respuesta-tabla">
+                <thead>
+                    <tr>
+                        <th>Producto</th>
+                        <th class="numero">Cantidad solicitada</th>
+                        <th class="centro">¿Disponible?</th>
+                        <th class="centro">Precio unitario</th>
+                        <th class="numero">Precio total</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for fila in filas %}
+                    <tr class="respuesta-fila" data-cantidad="{{ fila.cantidad }}">
+                        <td>{{ fila.producto }}</td>
+                        <td class="numero">{{ fila.cantidad }}</td>
+                        <td class="centro">
+                            <div class="respuesta-opciones" role="radiogroup"
+                                 aria-label="¿Tenés disponible {{ fila.producto }}?">
+                                <label class="respuesta-opcion">
+                                    <input type="radio" class="respuesta-si" name="disponible_{{ fila.codigo }}"
+                                           value="si" {% if fila.marca == "si" %}checked{% endif %}>
+                                    Sí
+                                </label>
+                                <label class="respuesta-opcion">
+                                    <input type="radio" class="respuesta-no" name="disponible_{{ fila.codigo }}"
+                                           value="no" {% if fila.marca == "no" %}checked{% endif %}>
+                                    No
+                                </label>
+                            </div>
+                        </td>
+                        <td class="centro">
+                            <input type="number" class="respuesta-precio" name="precio_{{ fila.codigo }}"
+                                   value="{{ fila.precio }}" min="0.01" step="0.01"
+                                   aria-label="Precio unitario de {{ fila.producto }}"
+                                   {% if fila.marca != "si" %}disabled{% endif %}>
+                            {% for error in fila.errores %}
+                            <span class="respuesta-error-fila">{{ error }}</span>
+                            {% endfor %}
+                        </td>
+                        <td class="numero respuesta-total-fila">{{ fila.total }}</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+
+        <p class="respuesta-total">Total de la respuesta: <span id="respuesta-total">{{ total }}</span></p>
+
+        <div class="respuesta-acciones">
+            <button type="submit" class="btn btn-primario">Enviar respuesta</button>
+            {% comment %}
+              Cancelar no registra nada ni gasta el enlace: abre el mensaje de
+              hasta cuando se puede volver a usar.
+            {% endcomment %}
+            <a class="btn btn-secundario" href="{% url 'proveedores:cancelar_respuesta' codigo %}">Cancelar</a>
+        </div>
+    </form>
+</section>
+
+{% if cerrar_confirmacion %}
+<div id="modal-contenedor" hx-swap-oob="true"></div>
+{% endif %}

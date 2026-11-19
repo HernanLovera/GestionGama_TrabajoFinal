@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% comment %}
+  PAGINA DE LA RESPUESTA DEL PROVEEDOR - Gestion Gama
+  ----------------------------------------------------------------------------
+  La pagina que abre el enlace del correo de la consulta de disponibilidad. No
+  pide sesion: al proveedor lo identifica el codigo del enlace. No tiene la
+  barra lateral del sistema.
+
+  Muestra un solo panel: la tabla de la consulta o un mensaje (el del enlace,
+  el de la respuesta registrada o el de Cancelar). Al usarla, el servidor
+  devuelve solo el panel nuevo, que reemplaza al anterior.
+{% endcomment %}
+
+{% block title %}Respuesta - Gama{% endblock %}
+
+{% block extra_css %}
+    <link rel="stylesheet" href="{% static 'css/responder.css' %}">
+{% endblock %}
+
+{% block content %}
+<main class="respuesta-pantalla">
+    {% include parte %}
+</main>
+{% endblock %}
+
+{% block extra_js %}
+    <script src="{% static 'js/responder.js' %}" defer></script>
+{% endblock %}

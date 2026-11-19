@@ -12,9 +12,18 @@ Los pedidos pendientes son del módulo de pedidos: se simula su punto de
 contacto (D-775). Las consultas de disponibilidad se guardan directamente en la
 base (D-779); las pruebas de la baja con consultas pendientes fallan hasta que
 exista su modelo (paso 7, D-774).
+
+Sección 18 (paso 8): abrir el enlace de la respuesta del proveedor y
+registrarla (CU-33, CO-128 a CO-130, D-954 y D-955). Las consultas se guardan
+directamente en la base, con sus respuestas enviadas y los códigos de sus
+enlaces conocidos por la prueba.
+
+Sección 21 (paso 9): el cierre de la consulta, el análisis de las respuestas,
+finalizarla, el correo y la tarea programada (CU-34, RF-07, D-975 a D-980).
 """
 
 import threading
+from decimal import Decimal
 from unittest.mock import patch
 
 import pytest
@@ -22,9 +31,27 @@ from django.core.exceptions import ValidationError
 from django.db import IntegrityError, connection, transaction
 from freezegun import freeze_time
 
-from apps.proveedores.models import Proveedor, RespuestaProveedor
+from apps.inventario.models import (
+    Categoria,
+    FormulaCalculo,
+    Marca,
+    Modelo,
+    ProductoEmpaquetado,
+    Tamano,
+)
+from apps.proveedores.models import Consulta, ItemConsulta, Proveedor, RespuestaProveedor
+from apps.roles.models import Rol
+from apps.usuarios.tests.ayudantes import crear_usuario
 
-from .conftest import DATOS_VALIDOS, guardar_consulta, guardar_proveedor
+from .conftest import (
+    DATOS_VALIDOS,
+    datos_consulta,
+    datos_respuesta,
+    en_hora,
+    guardar_consulta,
+    guardar_proveedor,
+    huella,
+)
 
 # El punto de contacto con pedidos, donde lo usa el modelo (D-775).
 PEDIDOS_PENDIENTES = "apps.proveedores.models.pedidos_pendientes_del_proveedor"
@@ -531,3 +558,859 @@ class TestIntegridad:
         guardar_proveedor("Distribuidora Pérez S.R.L.", "otro@perez.com.ar", telefono="3874123456")
 
         assert Proveedor.objects.filter(telefono_proveedor="3874123456").count() == 2
+
+
+# ############################################################################
+# 18. LA RESPUESTA DEL PROVEEDOR — CU-33, CO-128 a CO-130, D-954, D-955
+# ############################################################################
+
+# Los códigos de los enlaces que recibieron Pérez y López en el correo de la
+# consulta: la base guarda solo su huella (D-784).
+CODIGO_PEREZ = "enlace-de-perez-a-la-consulta-uno-0123456789abcdefghij"
+CODIGO_LOPEZ = "enlace-de-lopez-a-la-consulta-uno-0123456789abcdefghij"
+CODIGO_INEXISTENTE = "un-codigo-que-nadie-recibio-0123456789abcdefghijklmnop"
+
+# La fecha y hora de referencia, y las del vencimiento de la consulta, creada
+# el 18/11/2026 a las 10:30 (vence a las 48 horas).
+REFERENCIA = en_hora(19, 9)
+VENCE = en_hora(20, 10, 30)
+VENCIDO_A = en_hora(20, 10, 31)
+
+NO_VALIDO = "El enlace no es válido."
+USADO = "El enlace ya fue utilizado para responder la consulta."
+VENCIDO = "El enlace venció: pasaron más de 48 horas desde la consulta."
+SIN_DISPONIBILIDAD = "Indicá si tenés disponible el producto."
+SIN_PRECIO = "El precio unitario es obligatorio."
+PRECIO_NO_POSITIVO = "El precio debe ser mayor a 0."
+PRECIO_DECIMALES = "El precio admite hasta dos decimales."
+PRECIO_MAXIMO = "El precio no puede superar 99.999.999,99."
+TOTAL_MAXIMO = "El precio total no puede superar 99.999.999,99."
+SUMA_MAXIMA = "El total de la respuesta no puede superar 99.999.999,99."
+
+# Lo que responde el proveedor: por código de producto, la disponibilidad y el
+# precio unitario (D-955).
+LOS_DOS = {"MAR001": (True, Decimal("1500.00")), "CLV001": (True, Decimal("900.50"))}
+SOLO_MARTILLO = {"MAR001": (True, Decimal("1500.00")), "CLV001": (False, None)}
+NINGUNO = {"MAR001": (False, None), "CLV001": (False, None)}
+
+
+def guardar_consulta_con_enlaces(numero, enlaces, productos):
+    """
+    Guarda directamente en la base la consulta manual pendiente CON-<numero>
+    del gerente, creada el 18/11/2026 a las 10:30, con esos productos y
+    cantidades (en ese orden). Cada proveedor de "enlaces" tiene su respuesta
+    pendiente y enviada, con la huella del código de su enlace.
+    """
+    consulta = Consulta.objects.create(
+        **datos_consulta(
+            crear_usuario(roles=Rol.objects.filter(pk=1), correo_usuario=f"g{numero}@gama.com"),
+            numero=numero,
+            fecha_hora_creacion=en_hora(18, 10, 30),
+            fecha_hora_expiracion=VENCE,
+        )
+    )
+    for proveedor, codigo in enlaces.items():
+        respuesta = RespuestaProveedor.objects.create(
+            **datos_respuesta(proveedor, consulta, codigo_enlace=huella(codigo))
+        )
+        for producto, cantidad in productos:
+            ItemConsulta.objects.create(
+                respuesta=respuesta, producto=producto, cant_solicitada=cantidad
+            )
+    return consulta
+
+
+def respuesta_de(codigo):
+    return RespuestaProveedor.objects.get(codigo_enlace=huella(codigo))
+
+
+def como_quedo(codigo):
+    """La respuesta del enlace y sus productos, como están en la base."""
+    respuesta = respuesta_de(codigo)
+    return (
+        respuesta.estado,
+        respuesta.fecha_hora_respuesta,
+        respuesta.precio_total_consulta,
+        [
+            (
+                item.producto.cod_producto,
+                item.cant_solicitada,
+                item.hay_disponible,
+                item.precio_unit,
+                item.precio_total,
+            )
+            for item in respuesta.items.order_by("pk")
+        ],
+    )
+
+
+def sin_responder(cantidades):
+    """Cómo queda una respuesta pendiente con esos productos y cantidades."""
+    return ("Pendiente", None, None, [(c, n, None, None, None) for c, n in cantidades])
+
+
+PENDIENTE_UNO = sin_responder([("MAR001", 20), ("CLV001", 5)])
+
+
+def errores_de(rechazo):
+    """Los errores de un rechazo, por código de producto ("__all__" los generales)."""
+    if hasattr(rechazo, "error_dict"):
+        return rechazo.message_dict
+    return {"__all__": rechazo.messages}
+
+
+@pytest.fixture
+def martillo_y_clavos(db):
+    """Los empaquetados MAR001 "Martillo carpintero" y CLV001 "Caja de clavos 2 pulgadas"."""
+    FormulaCalculo.obtener_formula()
+    clasificaciones = {
+        "marca": Marca.objects.create(nombre="Stanley"),
+        "modelo": Modelo.objects.create(nombre="STHT"),
+        "categoria": Categoria.objects.create(nombre="Herramientas"),
+        "tamano": Tamano.objects.create(nombre="Mediano"),
+    }
+    return [
+        ProductoEmpaquetado.crear(
+            nombre=nombre,
+            cod_producto=codigo,
+            tipo_medicion="Unidades",
+            precio_compra=Decimal("1000.00"),
+            es_fraccionable=False,
+            es_expirable=False,
+            cant_paquete=Decimal("1"),
+            **clasificaciones,
+        )
+        for nombre, codigo in (
+            ("Martillo carpintero", "MAR001"),
+            ("Caja de clavos 2 pulgadas", "CLV001"),
+        )
+    ]
+
+
+@pytest.fixture
+def consulta_uno(perez, lopez, martillo_y_clavos):
+    """CON-00000001: 20 MAR001 y 5 CLV001, a Pérez y a López (D-954, D-955)."""
+    martillo, clavos = martillo_y_clavos
+    return guardar_consulta_con_enlaces(
+        1, {perez: CODIGO_PEREZ, lopez: CODIGO_LOPEZ}, [(martillo, 20), (clavos, 5)]
+    )
+
+
+@pytest.fixture
+def consulta_grande(perez, martillo_y_clavos):
+    """CON-00000002: 100.000 MAR001 y 1 CLV001, solo a Pérez (D-955)."""
+    martillo, clavos = martillo_y_clavos
+    return guardar_consulta_con_enlaces(2, {perez: CODIGO_PEREZ}, [(martillo, 100000), (clavos, 1)])
+
+
+def ya_respondida(codigo):
+    """La respuesta del enlace, respondida el 18/11/2026 a las 15:00, sin oferta."""
+    RespuestaProveedor.objects.filter(codigo_enlace=huella(codigo)).update(
+        estado="Respondida", fecha_hora_respuesta=en_hora(18, 15)
+    )
+
+
+@pytest.mark.django_db
+class TestAbrirElEnlace:
+    def test_un_enlace_valido(self, consulta_uno):
+        """[CP-1722] paso 1"""
+        with freeze_time(REFERENCIA):
+            respuesta = RespuestaProveedor.abrir(CODIGO_PEREZ)
+
+        assert respuesta == respuesta_de(CODIGO_PEREZ)
+        assert respuesta.consulta.cod_consulta == "CON-00000001"
+        assert [
+            (item.producto.cod_producto, item.cant_solicitada)
+            for item in respuesta.items.order_by("pk")
+        ] == [("MAR001", 20), ("CLV001", 5)]
+        assert como_quedo(CODIGO_PEREZ) == PENDIENTE_UNO
+
+    def test_justo_al_vencer_todavia_vale(self, consulta_uno):
+        """[CP-1722] paso 2"""
+        assert RespuestaProveedor.abrir(CODIGO_PEREZ, ahora=VENCE) == respuesta_de(CODIGO_PEREZ)
+
+    @pytest.mark.parametrize("caso", ["inexistente", "no_enviado", "proveedor_de_baja"])
+    def test_un_enlace_que_no_es_valido(self, consulta_uno, perez, lopez, caso):
+        """[CP-1723]"""
+        codigo = {"inexistente": CODIGO_INEXISTENTE, "no_enviado": CODIGO_LOPEZ}.get(
+            caso, CODIGO_PEREZ
+        )
+        if caso == "no_enviado":
+            RespuestaProveedor.objects.filter(proveedor=lopez).update(enviado=False)
+        if caso == "proveedor_de_baja":
+            Proveedor.objects.filter(pk=perez.pk).update(baja=True)
+
+        with freeze_time(REFERENCIA), pytest.raises(ValidationError) as rechazo:
+            RespuestaProveedor.abrir(codigo)
+
+        assert rechazo.value.messages == [NO_VALIDO]
+        assert como_quedo(CODIGO_PEREZ) == PENDIENTE_UNO
+        assert como_quedo(CODIGO_LOPEZ) == PENDIENTE_UNO
+
+    def test_un_enlace_ya_utilizado(self, consulta_uno):
+        """[CP-1724]"""
+        ya_respondida(CODIGO_PEREZ)
+        antes = como_quedo(CODIGO_PEREZ)
+
+        with freeze_time(REFERENCIA), pytest.raises(ValidationError) as rechazo:
+            RespuestaProveedor.abrir(CODIGO_PEREZ)
+
+        assert rechazo.value.messages == [USADO]
+        assert como_quedo(CODIGO_PEREZ) == antes
+
+    @pytest.mark.parametrize("caso", ["pasadas_las_48_horas", "consulta_finalizada"])
+    def test_un_enlace_vencido(self, consulta_uno, caso):
+        """[CP-1725]"""
+        ahora = VENCIDO_A
+        if caso == "consulta_finalizada":
+            Consulta.objects.filter(pk=consulta_uno.pk).update(estado="Finalizada")
+            ahora = REFERENCIA
+
+        with pytest.raises(ValidationError) as rechazo:
+            RespuestaProveedor.abrir(CODIGO_PEREZ, ahora=ahora)
+
+        assert rechazo.value.messages == [VENCIDO]
+
+    def test_respondido_y_vencido(self, consulta_uno):
+        """[CP-1726] paso 1"""
+        ya_respondida(CODIGO_PEREZ)
+
+        with pytest.raises(ValidationError) as rechazo:
+            RespuestaProveedor.abrir(CODIGO_PEREZ, ahora=VENCIDO_A)
+
+        assert rechazo.value.messages == [USADO]
+
+    def test_dado_de_baja_y_respondido(self, consulta_uno, perez):
+        """[CP-1726] paso 2"""
+        ya_respondida(CODIGO_PEREZ)
+        Proveedor.objects.filter(pk=perez.pk).update(baja=True)
+
+        with freeze_time(REFERENCIA), pytest.raises(ValidationError) as rechazo:
+            RespuestaProveedor.abrir(CODIGO_PEREZ)
+
+        assert rechazo.value.messages == [NO_VALIDO]
+
+
+@pytest.mark.django_db
+class TestRegistrarLaRespuesta:
+    def test_registrar_la_respuesta(self, consulta_uno):
+        """[CP-1727]"""
+        with freeze_time(REFERENCIA):
+            devuelta = RespuestaProveedor.responder(CODIGO_PEREZ, LOS_DOS)
+
+        assert devuelta == respuesta_de(CODIGO_PEREZ)
+        assert como_quedo(CODIGO_PEREZ) == (
+            "Respondida",
+            REFERENCIA,
+            Decimal("34502.50"),
+            [
+                ("MAR001", 20, True, Decimal("1500.00"), Decimal("30000.00")),
+                ("CLV001", 5, True, Decimal("900.50"), Decimal("4502.50")),
+            ],
+        )
+        assert como_quedo(CODIGO_LOPEZ) == PENDIENTE_UNO
+        consulta_uno.refresh_from_db()
+        assert consulta_uno.estado == "Pendiente"
+
+    def test_un_producto_no_disponible(self, consulta_uno):
+        """[CP-1728] paso 1"""
+        with freeze_time(REFERENCIA):
+            RespuestaProveedor.responder(CODIGO_PEREZ, SOLO_MARTILLO)
+
+        assert como_quedo(CODIGO_PEREZ) == (
+            "Respondida",
+            REFERENCIA,
+            Decimal("30000.00"),
+            [
+                ("MAR001", 20, True, Decimal("1500.00"), Decimal("30000.00")),
+                ("CLV001", 5, False, None, None),
+            ],
+        )
+
+    def test_sin_nada_disponible_queda_sin_oferta(self, consulta_uno):
+        """[CP-1728] paso 2"""
+        with freeze_time(REFERENCIA):
+            RespuestaProveedor.responder(CODIGO_LOPEZ, NINGUNO)
+
+        assert como_quedo(CODIGO_LOPEZ) == (
+            "Respondida",
+            REFERENCIA,
+            None,
+            [("MAR001", 20, False, None, None), ("CLV001", 5, False, None, None)],
+        )
+
+    def test_el_precio_de_un_no_disponible_se_ignora(self, consulta_uno):
+        """[CP-1729]"""
+        con_precio = dict(SOLO_MARTILLO, CLV001=(False, Decimal("900.50")))
+        with freeze_time(REFERENCIA):
+            RespuestaProveedor.responder(CODIGO_PEREZ, con_precio)
+
+        estado, _, total, items = como_quedo(CODIGO_PEREZ)
+        assert (estado, total) == ("Respondida", Decimal("30000.00"))
+        assert items[1] == ("CLV001", 5, False, None, None)
+
+    @pytest.mark.parametrize(
+        "items, errores",
+        [
+            (
+                {"MAR001": (True, Decimal("1500.00")), "CLV001": (None, None)},
+                {"CLV001": [SIN_DISPONIBILIDAD]},
+            ),
+            ({"MAR001": (True, Decimal("1500.00"))}, {"CLV001": [SIN_DISPONIBILIDAD]}),
+            ({"MAR001": (True, None), "CLV001": (False, None)}, {"MAR001": [SIN_PRECIO]}),
+            (
+                {"MAR001": (True, Decimal("0.00")), "CLV001": (False, None)},
+                {"MAR001": [PRECIO_NO_POSITIVO]},
+            ),
+            (
+                {"MAR001": (True, Decimal("-1.00")), "CLV001": (False, None)},
+                {"MAR001": [PRECIO_NO_POSITIVO]},
+            ),
+            (
+                {"MAR001": (True, Decimal("10.555")), "CLV001": (False, None)},
+                {"MAR001": [PRECIO_DECIMALES]},
+            ),
+            (
+                {"MAR001": (True, Decimal("100000000.00")), "CLV001": (False, None)},
+                {"MAR001": [PRECIO_MAXIMO]},
+            ),
+        ],
+        ids=[
+            "sin_disponibilidad",
+            "falta_un_producto",
+            "sin_precio",
+            "precio_cero",
+            "precio_negativo",
+            "tres_decimales",
+            "precio_mayor_al_maximo",
+        ],
+    )
+    def test_los_datos_que_no_se_aceptan(self, consulta_uno, items, errores):
+        """[CP-1730]"""
+        with freeze_time(REFERENCIA), pytest.raises(ValidationError) as rechazo:
+            RespuestaProveedor.responder(CODIGO_PEREZ, items)
+
+        assert errores_de(rechazo.value) == errores
+        assert como_quedo(CODIGO_PEREZ) == PENDIENTE_UNO
+
+    @pytest.mark.parametrize(
+        "items, errores",
+        [
+            (
+                {"MAR001": (True, Decimal("1000.00")), "CLV001": (False, None)},
+                {"MAR001": [TOTAL_MAXIMO]},
+            ),
+            (
+                {"MAR001": (True, Decimal("999.99")), "CLV001": (True, Decimal("1000.00"))},
+                {"__all__": [SUMA_MAXIMA]},
+            ),
+        ],
+        ids=["total_de_un_producto", "suma_de_la_respuesta"],
+    )
+    def test_los_totales_que_superan_el_maximo(self, consulta_grande, items, errores):
+        """[CP-1731] pasos 1 y 2"""
+        with freeze_time(REFERENCIA), pytest.raises(ValidationError) as rechazo:
+            RespuestaProveedor.responder(CODIGO_PEREZ, items)
+
+        assert errores_de(rechazo.value) == errores
+        assert como_quedo(CODIGO_PEREZ) == sin_responder([("MAR001", 100000), ("CLV001", 1)])
+
+    def test_la_suma_justo_en_el_maximo(self, consulta_grande):
+        """[CP-1731] paso 3"""
+        items = {"MAR001": (True, Decimal("999.99")), "CLV001": (True, Decimal("999.99"))}
+        with freeze_time(REFERENCIA):
+            RespuestaProveedor.responder(CODIGO_PEREZ, items)
+
+        assert como_quedo(CODIGO_PEREZ) == (
+            "Respondida",
+            REFERENCIA,
+            Decimal("99999999.99"),
+            [
+                ("MAR001", 100000, True, Decimal("999.99"), Decimal("99999000.00")),
+                ("CLV001", 1, True, Decimal("999.99"), Decimal("999.99")),
+            ],
+        )
+
+    def test_con_un_enlace_no_enviado(self, consulta_uno, lopez):
+        """[CP-1732] paso 1"""
+        RespuestaProveedor.objects.filter(proveedor=lopez).update(enviado=False)
+
+        with freeze_time(REFERENCIA), pytest.raises(ValidationError) as rechazo:
+            RespuestaProveedor.responder(CODIGO_LOPEZ, NINGUNO)
+
+        assert rechazo.value.messages == [NO_VALIDO]
+        assert como_quedo(CODIGO_LOPEZ) == PENDIENTE_UNO
+
+    def test_con_un_enlace_vencido(self, consulta_uno):
+        """[CP-1732] paso 2"""
+        with freeze_time(VENCIDO_A), pytest.raises(ValidationError) as rechazo:
+            RespuestaProveedor.responder(CODIGO_PEREZ, NINGUNO)
+
+        assert rechazo.value.messages == [VENCIDO]
+        assert como_quedo(CODIGO_PEREZ) == PENDIENTE_UNO
+
+    def test_con_un_enlace_ya_usado(self, consulta_uno):
+        """[CP-1732] paso 3"""
+        with freeze_time(REFERENCIA):
+            RespuestaProveedor.responder(CODIGO_PEREZ, SOLO_MARTILLO)
+            primera = como_quedo(CODIGO_PEREZ)
+            with pytest.raises(ValidationError) as rechazo:
+                RespuestaProveedor.responder(CODIGO_PEREZ, NINGUNO)
+
+        assert rechazo.value.messages == [USADO]
+        assert como_quedo(CODIGO_PEREZ) == primera
+        assert primera[2] == Decimal("30000.00")
+
+
+@pytest.mark.django_db(transaction=True)
+class TestRespuestasSimultaneas:
+    def test_dos_respuestas_con_el_mismo_enlace(self, consulta_uno):
+        """[CP-1733]"""
+        with freeze_time(REFERENCIA):
+            with transaction.atomic():
+                RespuestaProveedor.responder(CODIGO_PEREZ, SOLO_MARTILLO)
+                hilo, salida = en_otra_conexion(
+                    lambda: RespuestaProveedor.responder(CODIGO_PEREZ, NINGUNO)
+                )
+                hilo.join(timeout=2)
+                esperaba = hilo.is_alive()
+            hilo.join(timeout=30)
+
+        assert esperaba
+        assert isinstance(salida.get("error"), ValidationError)
+        assert salida["error"].messages == [USADO]
+        estado, _, total, items = como_quedo(CODIGO_PEREZ)
+        assert (estado, total) == ("Respondida", Decimal("30000.00"))
+        assert items[0] == ("MAR001", 20, True, Decimal("1500.00"), Decimal("30000.00"))
+
+
+# ############################################################################
+# 21. EL CIERRE Y EL ANÁLISIS DE LA CONSULTA — CU-34, RF-07, D-975 a D-980
+# ############################################################################
+
+LISTAS = "Respuestas de consulta listas"
+FINALIZADA_ANUNCIO = "Consulta finalizada"
+NO_SE_PUEDE_FINALIZAR = "La consulta ya no se puede finalizar: no está respondida."
+
+# Lo que responde cada proveedor: por código de producto, el precio unitario
+# (None: no disponible).
+OFERTA_LOPEZ = {"MAR001": Decimal("1400.00"), "CLV001": Decimal("950.00")}
+OFERTA_PEREZ = {"MAR001": Decimal("1500.00"), "CLV001": Decimal("900.50")}
+OFERTA_AGUIRRE = {"MAR001": Decimal("1000.00"), "CLV001": None}
+SIN_NADA = {"MAR001": None, "CLV001": None}
+
+
+def codigo_de(consulta, proveedor):
+    """El código del enlace del proveedor en la consulta (la prueba lo conoce)."""
+    return f"{consulta.cod_consulta}-{proveedor.pk}-enlace-de-prueba-0123456789abcdef"
+
+
+def consulta_a(usuario, proveedores, productos, numero=1, sin_correo=(), automatica=False):
+    """
+    Guarda directamente en la base la consulta pendiente CON-<numero> del
+    usuario, creada el 18/11/2026 a las 10:30 (vence a las 48 horas), con esos
+    productos y cantidades, a esos proveedores; a los de sin_correo no les
+    llegó el correo.
+    """
+    cambios = {"fecha_hora_creacion": en_hora(18, 10, 30), "fecha_hora_expiracion": VENCE}
+    if automatica:
+        cambios.update(usuario=None, es_automatica=True, mensaje="")
+    consulta = Consulta.objects.create(**datos_consulta(usuario, numero=numero, **cambios))
+    for proveedor in proveedores:
+        respuesta = RespuestaProveedor.objects.create(
+            **datos_respuesta(
+                proveedor,
+                consulta,
+                codigo_enlace=huella(codigo_de(consulta, proveedor)),
+                enviado=proveedor not in sin_correo,
+            )
+        )
+        for producto, cantidad in productos:
+            ItemConsulta.objects.create(
+                respuesta=respuesta, producto=producto, cant_solicitada=cantidad
+            )
+    return consulta
+
+
+def responde(consulta, proveedor, precios):
+    """El proveedor responde por su enlace, el 19/11/2026 a las 9."""
+    with freeze_time(REFERENCIA):
+        RespuestaProveedor.responder(
+            codigo_de(consulta, proveedor),
+            {codigo: (precio is not None, precio) for codigo, precio in precios.items()},
+        )
+
+
+def estado_de(consulta):
+    consulta.refresh_from_db()
+    return consulta.estado
+
+
+def nombres(proveedores):
+    return [proveedor.nombre_proveedor for proveedor in proveedores]
+
+
+def correos_de_respuestas():
+    from django.core import mail
+
+    return [c for c in mail.outbox if c.subject.startswith("Respuestas de la consulta")]
+
+
+@pytest.fixture
+def avisados():
+    """Oyente de prueba en el anuncio de operaciones."""
+    from apps.comun.operaciones import operacion_realizada
+
+    recibidos = []
+
+    def oyente(sender, signal, **datos):
+        recibidos.append(datos)
+
+    operacion_realizada.connect(oyente)
+    yield recibidos
+    operacion_realizada.disconnect(oyente)
+
+
+@pytest.fixture
+def gerente_de_la_consulta(db):
+    from django.core import mail
+
+    mail.outbox.clear()
+    return crear_usuario(roles=Rol.objects.filter(pk=1), correo_usuario="gerente@gama.com")
+
+
+@pytest.fixture
+def con_dos(gerente_de_la_consulta, perez, lopez, martillo_y_clavos):
+    """CON-00000001: 20 MAR001 y 5 CLV001, a Pérez y a López, con los correos enviados."""
+    martillo, clavos = martillo_y_clavos
+    return consulta_a(gerente_de_la_consulta, [perez, lopez], [(martillo, 20), (clavos, 5)])
+
+
+@pytest.fixture
+def cinco(perez, lopez):
+    """Los cinco proveedores del análisis (y Molina, para el correo que no salió)."""
+    return {
+        "perez": perez,
+        "lopez": lopez,
+        "aguirre": guardar_proveedor("Aguirre Hnos.", "ventas@aguirre.com"),
+        "sosa": guardar_proveedor("Sosa Herramientas", "ventas@sosa.com"),
+        "ruiz": guardar_proveedor("Ruiz Materiales", "ventas@ruiz.com"),
+        "molina": guardar_proveedor("Molina Hnos.", "ventas@molina.com"),
+    }
+
+
+@pytest.fixture
+def con_cinco(gerente_de_la_consulta, cinco, martillo_y_clavos):
+    """
+    CON-00000001 a los cinco; ya respondieron López, Pérez, Aguirre y Sosa (sin
+    nada); Ruiz no respondió.
+    """
+    martillo, clavos = martillo_y_clavos
+    proveedores = [cinco[c] for c in ("perez", "lopez", "aguirre", "sosa", "ruiz")]
+    consulta = consulta_a(gerente_de_la_consulta, proveedores, [(martillo, 20), (clavos, 5)])
+    responde(consulta, cinco["lopez"], OFERTA_LOPEZ)
+    responde(consulta, cinco["perez"], OFERTA_PEREZ)
+    responde(consulta, cinco["aguirre"], OFERTA_AGUIRRE)
+    responde(consulta, cinco["sosa"], SIN_NADA)
+    return consulta
+
+
+class TestElCierreDeLaConsulta:
+    def test_se_cierra_al_responder_el_ultimo(
+        self, con_dos, perez, lopez, avisados, django_capture_on_commit_callbacks
+    ):
+        """[CP-1794]"""
+        with django_capture_on_commit_callbacks(execute=True):
+            responde(con_dos, perez, OFERTA_PEREZ)
+        assert estado_de(con_dos) == "Pendiente"
+        assert [a for a in avisados if a["operacion"] == LISTAS] == []
+
+        with django_capture_on_commit_callbacks(execute=True):
+            responde(con_dos, lopez, OFERTA_LOPEZ)
+
+        assert estado_de(con_dos) == "Respondida"
+        assert [(a["usuario"], a["detalle"]) for a in avisados if a["operacion"] == LISTAS] == [
+            (None, "CON-00000001: respondieron 2 de 2 proveedores")
+        ]
+        [correo] = correos_de_respuestas()
+        assert correo.to == ["gerente@gama.com"]
+        assert correo.subject == "Respuestas de la consulta CON-00000001"
+        assert "La mejor oferta es de López Herramientas ($ 32.750,00, 2 de 2" in correo.body
+
+    def test_no_se_espera_a_un_proveedor_sin_correo(
+        self, gerente_de_la_consulta, perez, lopez, martillo_y_clavos, avisados
+    ):
+        """[CP-1795]"""
+        martillo, clavos = martillo_y_clavos
+        consulta = consulta_a(
+            gerente_de_la_consulta,
+            [perez, lopez],
+            [(martillo, 20), (clavos, 5)],
+            sin_correo=[lopez],
+        )
+
+        responde(consulta, perez, OFERTA_PEREZ)
+
+        assert estado_de(consulta) == "Respondida"
+        assert [a["detalle"] for a in avisados if a["operacion"] == LISTAS] == [
+            "CON-00000001: respondieron 1 de 1 proveedores"
+        ]
+        analisis = consulta.analisis()
+        assert nombres(analisis["no_enviados"]) == ["López Herramientas"]
+        assert analisis["no_respondieron"] == []
+        assert (analisis["respondieron"], analisis["consultados"]) == (1, 1)
+
+    def test_sin_ofertas_se_finaliza_sola(
+        self, con_dos, perez, lopez, avisados, django_capture_on_commit_callbacks
+    ):
+        """[CP-1796]"""
+        with django_capture_on_commit_callbacks(execute=True):
+            responde(con_dos, perez, SIN_NADA)
+            responde(con_dos, lopez, SIN_NADA)
+
+        assert estado_de(con_dos) == "Finalizada"
+        assert [a["detalle"] for a in avisados if a["operacion"] == LISTAS] == [
+            "CON-00000001: ningún proveedor tiene los productos disponibles"
+        ]
+        [correo] = correos_de_respuestas()
+        assert (
+            "Las respuestas de la consulta CON-00000001 están listas: ningún proveedor tiene los "
+            "productos disponibles."
+        ) in correo.body
+
+    def test_a_las_48_horas(
+        self, con_dos, perez, avisados, gerente_de_la_consulta, martillo_y_clavos
+    ):
+        """[CP-1797]"""
+        responde(con_dos, perez, OFERTA_PEREZ)
+
+        Consulta.cerrar_vencidas(ahora=VENCE)
+        assert estado_de(con_dos) == "Pendiente"
+
+        Consulta.cerrar_vencidas(ahora=VENCIDO_A)
+        assert estado_de(con_dos) == "Respondida"
+        assert [a["detalle"] for a in avisados if a["operacion"] == LISTAS] == [
+            "CON-00000001: respondieron 1 de 2 proveedores"
+        ]
+
+    def test_a_las_48_horas_sin_respuestas(
+        self, gerente_de_la_consulta, perez, lopez, martillo_y_clavos, avisados
+    ):
+        """[CP-1797] paso 3"""
+        martillo, clavos = martillo_y_clavos
+        consulta = consulta_a(
+            gerente_de_la_consulta, [perez, lopez], [(martillo, 20), (clavos, 5)], numero=2
+        )
+
+        Consulta.cerrar_vencidas(ahora=VENCIDO_A)
+
+        assert estado_de(consulta) == "Finalizada"
+        assert [a["detalle"] for a in avisados if a["operacion"] == LISTAS] == [
+            "CON-00000002: ningún proveedor tiene los productos disponibles"
+        ]
+
+    def test_las_que_no_se_cierran(
+        self, gerente_de_la_consulta, perez, lopez, martillo_y_clavos, avisados
+    ):
+        """[CP-1798]"""
+        martillo, clavos = martillo_y_clavos
+        productos = [(martillo, 20), (clavos, 5)]
+        otras = [
+            consulta_a(gerente_de_la_consulta, [perez, lopez], productos, numero=numero)
+            for numero in (2, 3, 4)
+        ]
+        for consulta, estado in zip(otras, ("Finalizada", "Errónea", "Respondida")):
+            Consulta.objects.filter(pk=consulta.pk).update(estado=estado)
+        reciente = Consulta.objects.create(
+            **datos_consulta(
+                gerente_de_la_consulta,
+                numero=5,
+                fecha_hora_creacion=en_hora(19, 9),
+                fecha_hora_expiracion=en_hora(21, 9),
+            )
+        )
+
+        Consulta.cerrar_vencidas(ahora=VENCIDO_A)
+
+        assert [estado_de(c) for c in otras + [reciente]] == [
+            "Finalizada",
+            "Errónea",
+            "Respondida",
+            "Pendiente",
+        ]
+        assert avisados == []
+        assert correos_de_respuestas() == []
+
+
+class TestElAnalisis:
+    def test_el_analisis(self, con_cinco, cinco):
+        """[CP-1799] paso 1"""
+        analisis = con_cinco.analisis()
+
+        assert [
+            (oferta["proveedor"].nombre_proveedor, oferta["disponibles"], oferta["total"])
+            for oferta in analisis["ofertas"]
+        ] == [
+            ("López Herramientas", 2, Decimal("32750.00")),
+            ("Distribuidora Pérez S.R.L.", 2, Decimal("34502.50")),
+            ("Aguirre Hnos.", 1, Decimal("20000.00")),
+        ]
+        assert nombres(analisis["sin_oferta"]) == ["Sosa Herramientas"]
+        assert nombres(analisis["no_respondieron"]) == ["Ruiz Materiales"]
+        assert analisis["no_enviados"] == []
+        assert (analisis["respondieron"], analisis["consultados"]) == (4, 5)
+
+    def test_el_empate_por_nombre(self, gerente_de_la_consulta, cinco, martillo_y_clavos):
+        """[CP-1799] paso 2"""
+        martillo, clavos = martillo_y_clavos
+        consulta = consulta_a(
+            gerente_de_la_consulta,
+            [cinco["lopez"], cinco["aguirre"]],
+            [(martillo, 20), (clavos, 5)],
+        )
+        responde(consulta, cinco["lopez"], OFERTA_LOPEZ)
+        responde(consulta, cinco["aguirre"], OFERTA_LOPEZ)
+
+        assert [o["proveedor"].nombre_proveedor for o in consulta.analisis()["ofertas"]] == [
+            "Aguirre Hnos.",
+            "López Herramientas",
+        ]
+
+
+class TestFinalizarLaConsulta:
+    def test_finalizar(self, con_dos, perez, lopez, gerente_de_la_consulta, avisados):
+        """[CP-1800]"""
+        responde(con_dos, perez, OFERTA_PEREZ)
+        responde(con_dos, lopez, OFERTA_LOPEZ)
+        avisados.clear()
+
+        con_dos.finalizar(gerente_de_la_consulta)
+
+        assert estado_de(con_dos) == "Finalizada"
+        assert [(a["operacion"], a["detalle"], a["usuario"]) for a in avisados] == [
+            (FINALIZADA_ANUNCIO, "CON-00000001", gerente_de_la_consulta)
+        ]
+        avisados.clear()
+        with pytest.raises(ValidationError) as rechazo:
+            con_dos.finalizar(gerente_de_la_consulta)
+        assert rechazo.value.messages == [NO_SE_PUEDE_FINALIZAR]
+        assert avisados == []
+
+    def test_respondida_cuenta_como_pendiente(self, con_dos, perez, lopez, gerente_de_la_consulta):
+        """[CP-1801]"""
+        from apps.proveedores.servicios import producto_en_consulta_pendiente
+
+        responde(con_dos, perez, OFERTA_PEREZ)
+        responde(con_dos, lopez, OFERTA_LOPEZ)
+        martillo = ItemConsulta.objects.filter(respuesta__consulta=con_dos).first().producto
+        assert estado_de(con_dos) == "Respondida"
+
+        assert [c.cod_consulta for c in perez.consultas_pendientes()] == ["CON-00000001"]
+        assert producto_en_consulta_pendiente(martillo) is True
+
+        con_dos.finalizar(gerente_de_la_consulta)
+
+        assert list(perez.consultas_pendientes()) == []
+        assert producto_en_consulta_pendiente(martillo) is False
+
+
+class TestLaTareaYElCorreo:
+    def test_la_tarea_programada(self, con_dos, perez):
+        """[CP-1802]"""
+        from celery.schedules import crontab
+        from django.conf import settings
+
+        from apps.proveedores.tasks import cerrar_consultas_vencidas
+
+        responde(con_dos, perez, OFERTA_PEREZ)
+
+        with freeze_time(VENCIDO_A):
+            cerrar_consultas_vencidas()
+
+        assert estado_de(con_dos) == "Respondida"
+        programada = settings.CELERY_BEAT_SCHEDULE["cerrar-consultas-vencidas"]
+        assert programada["task"] == "apps.proveedores.tasks.cerrar_consultas_vencidas"
+        assert programada["schedule"] == crontab(minute=0)
+
+    def test_el_correo(self, con_cinco, django_capture_on_commit_callbacks):
+        """[CP-1803] paso 1"""
+        with django_capture_on_commit_callbacks(execute=True):
+            Consulta.cerrar_vencidas(ahora=VENCIDO_A)
+
+        [correo] = correos_de_respuestas()
+        assert correo.to == ["gerente@gama.com"]
+        assert correo.subject == "Respuestas de la consulta CON-00000001"
+        assert correo.body.strip() == (
+            "Las respuestas de la consulta CON-00000001 están listas: respondieron 4 de 5 "
+            "proveedores. La mejor oferta es de López Herramientas ($ 32.750,00, 2 de 2 productos "
+            "disponibles). Podés ver el análisis en la pestaña de consultas de disponibilidad.\n\n"
+            "-Gama"
+        )
+
+    def test_el_correo_de_una_automatica(
+        self, gerente_de_la_consulta, perez, martillo_y_clavos, django_capture_on_commit_callbacks
+    ):
+        """[CP-1803] paso 2"""
+        martillo, clavos = martillo_y_clavos
+        consulta = consulta_a(
+            None, [perez], [(martillo, 20), (clavos, 5)], numero=2, automatica=True
+        )
+
+        with django_capture_on_commit_callbacks(execute=True):
+            responde(consulta, perez, OFERTA_PEREZ)
+
+        assert [c.to for c in correos_de_respuestas()] == [["gerente@gama.com"]]
+
+    def test_si_falla_el_correo(
+        self, con_cinco, settings, caplog, django_capture_on_commit_callbacks
+    ):
+        """[CP-1803] paso 3"""
+        settings.EMAIL_BACKEND = "apps.proveedores.tests.test_vistas_catalogo.EnvioQueFalla"
+
+        with django_capture_on_commit_callbacks(execute=True):
+            Consulta.cerrar_vencidas(ahora=VENCIDO_A)
+
+        assert estado_de(con_cinco) == "Respondida"
+        assert "CON-00000001" in caplog.text
+
+    def test_el_correo_con_uno_que_no_recibio_la_consulta(
+        self, gerente_de_la_consulta, cinco, martillo_y_clavos, django_capture_on_commit_callbacks
+    ):
+        """[CP-1803] paso 4"""
+        martillo, clavos = martillo_y_clavos
+        proveedores = [cinco[c] for c in ("perez", "lopez", "molina")]
+        consulta = consulta_a(
+            gerente_de_la_consulta,
+            proveedores,
+            [(martillo, 20), (clavos, 5)],
+            sin_correo=[cinco["molina"]],
+        )
+        responde(consulta, cinco["perez"], OFERTA_PEREZ)
+
+        with django_capture_on_commit_callbacks(execute=True):
+            responde(consulta, cinco["lopez"], OFERTA_LOPEZ)
+
+        [correo] = correos_de_respuestas()
+        assert "No se les pudo enviar el correo de la consulta: Molina Hnos." in correo.body
+
+
+@pytest.mark.django_db(transaction=True)
+class TestDosCierresSimultaneos:
+    def test_se_cierra_una_sola_vez(self, con_dos, perez, avisados):
+        """[CP-1804]"""
+        responde(con_dos, perez, OFERTA_PEREZ)
+
+        with transaction.atomic():
+            Consulta.objects.get(pk=con_dos.pk).cerrar(ahora=VENCIDO_A)
+            hilo, salida = en_otra_conexion(
+                lambda: Consulta.objects.get(pk=con_dos.pk).cerrar(ahora=VENCIDO_A)
+            )
+            hilo.join(timeout=2)
+            esperaba = hilo.is_alive()
+        hilo.join(timeout=30)
+
+        assert esperaba
+        assert "error" not in salida
+        assert estado_de(con_dos) == "Respondida"
+        assert len([a for a in avisados if a["operacion"] == LISTAS]) == 1
+        assert len(correos_de_respuestas()) == 1

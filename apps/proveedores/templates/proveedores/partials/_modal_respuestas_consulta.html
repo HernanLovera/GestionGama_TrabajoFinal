@@ -1,0 +1,102 @@
+{% comment %}
+  RESPUESTAS DE UNA CONSULTA DE DISPONIBILIDAD - Gestion Gama
+  ----------------------------------------------------------------------------
+  El analisis de las respuestas de una consulta respondida o finalizada: las
+  ofertas, de la mejor a la peor (la primera, marcada como mejor oferta), con
+  el detalle desplegable de cada producto; debajo, los proveedores sin oferta,
+  los que no respondieron y a los que no se les pudo enviar el correo, cada
+  linea solo si tiene nombres. Sin ofertas, solo se avisa.
+
+  "Finalizar consulta" esta solo en una respondida y con el permiso de
+  realizar consultas; pide su confirmacion.
+{% endcomment %}
+
+<div class="modal-fondo">
+    <div class="modal-caja modal-caja-catalogo" role="dialog" aria-modal="true"
+         aria-labelledby="titulo-respuestas">
+        <div class="modal-contenido">
+
+            <div class="modal-encabezado">
+                <h2 class="modal-titulo" id="titulo-respuestas">Respuestas de la consulta {{ consulta.cod_consulta }}</h2>
+                <button type="button" class="modal-cerrar" onclick="cerrarModal()"
+                        aria-label="Cerrar la ventana">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                         stroke-width="2" aria-hidden="true">
+                        <line x1="18" y1="6" x2="6" y2="18"></line>
+                        <line x1="6" y1="6" x2="18" y2="18"></line>
+                    </svg>
+                </button>
+            </div>
+
+            <p class="catalogo-datos">
+                Creada el {{ consulta.fecha_hora_creacion|date:"d/m/Y" }} a las {{ consulta.fecha_hora_creacion|date:"H:i" }}
+                · Respondieron {{ analisis.respondieron }} de {{ analisis.consultados }} proveedores
+            </p>
+
+            {% if analisis.ofertas %}
+            <div class="tabla-envoltorio catalogo-lista">
+                <table class="tabla tabla-ofertas">
+                    <thead>
+                        <tr>
+                            <th>Proveedor</th>
+                            <th class="centro">Productos disponibles</th>
+                            <th class="num">Precio total</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for oferta in analisis.ofertas %}
+                        <tr class="fila-oferta{% if forloop.first %} mejor-oferta{% endif %}"
+                            onclick="this.nextElementSibling.classList.toggle('abierto')">
+                            <td>
+                                {{ oferta.proveedor.nombre_proveedor }}
+                                {% if forloop.first %}<span class="tag tag-mejor-oferta">Mejor oferta</span>{% endif %}
+                            </td>
+                            <td class="centro">{{ oferta.disponibles }} de {{ oferta.cantidad_productos }}</td>
+                            <td class="num">$ {{ oferta.total|floatformat:"2g" }}</td>
+                        </tr>
+                        <tr class="fila-detalle-oferta">
+                            <td colspan="3">
+                                <ul class="detalle-oferta">
+                                    {% for item in oferta.productos %}
+                                    <li>
+                                        {{ item.producto.nombre }} ({{ item.producto.cod_producto }}):
+                                        {% if item.hay_disponible %}
+                                        {{ item.cant_solicitada }} × $ {{ item.precio_unit|floatformat:"2g" }} = $ {{ item.precio_total|floatformat:"2g" }}
+                                        {% else %}
+                                        no disponible
+                                        {% endif %}
+                                    </li>
+                                    {% endfor %}
+                                </ul>
+                            </td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+            {% else %}
+            <p class="catalogo-datos">No hay ofertas para esta consulta.</p>
+            {% endif %}
+
+            {% if analisis.sin_oferta %}
+            <p class="respuestas-lista">Sin oferta: {% for proveedor in analisis.sin_oferta %}{{ proveedor.nombre_proveedor }}{% if not forloop.last %}, {% endif %}{% endfor %}</p>
+            {% endif %}
+            {% if analisis.no_respondieron %}
+            <p class="respuestas-lista">No respondieron: {% for proveedor in analisis.no_respondieron %}{{ proveedor.nombre_proveedor }}{% if not forloop.last %}, {% endif %}{% endfor %}</p>
+            {% endif %}
+            {% if analisis.no_enviados %}
+            <p class="respuestas-lista">No se les pudo enviar el correo: {% for proveedor in analisis.no_enviados %}{{ proveedor.nombre_proveedor }}{% if not forloop.last %}, {% endif %}{% endfor %}</p>
+            {% endif %}
+
+            <div class="modal-acciones">
+                {% if puede_finalizar %}
+                <button type="button" class="btn btn-primario"
+                        hx-get="{% url 'proveedores:finalizar_consulta' consulta.pk %}"
+                        hx-target="#modal-contenedor" hx-swap="innerHTML">Finalizar consulta</button>
+                {% endif %}
+                <button type="button" class="btn btn-secundario" onclick="cerrarModal()">Cerrar</button>
+            </div>
+
+        </div>
+    </div>
+</div>

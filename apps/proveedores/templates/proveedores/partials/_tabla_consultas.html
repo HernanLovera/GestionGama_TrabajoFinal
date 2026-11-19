@@ -2,10 +2,10 @@
   TABLA DE CONSULTAS DE DISPONIBILIDAD - Gestion Gama
   ----------------------------------------------------------------------------
   Cada consulta con su codigo, la fecha y hora en que se creo, su estado y los
-  botones para ver sus proveedores y su respuesta. Los botones "Ver
-  proveedores" y "Ver" todavia no hacen nada: ver una consulta se agrega en su
-  paso. "Ver" esta solo en las finalizadas; las pendientes y las erroneas
-  muestran "—".
+  botones para ver sus datos y su respuesta. "Ver consulta" abre la ventana
+  con los datos, los productos y los proveedores. "Ver" abre el analisis
+  de las respuestas: esta en las respondidas y las finalizadas; las
+  pendientes y las erroneas muestran "—".
 
   El id "tabla-consultas" es el destino de los intercambios de HTMX. Al
   buscar o filtrar, la respuesta trae tambien el contador del encabezado,
@@ -25,7 +25,7 @@
                 <tr>
                     <th>Código</th>
                     <th>Fecha y hora</th>
-                    <th class="centro">Proveedores</th>
+                    <th class="centro">Datos de consulta</th>
                     <th>Estado</th>
                     <th class="centro">Respuesta</th>
                 </tr>
@@ -36,7 +36,10 @@
                     <td class="mono">{{ consulta.cod_consulta }}</td>
                     <td>{{ consulta.fecha_hora_creacion|date:"d/m/Y H:i" }}</td>
                     <td class="centro">
-                        <button type="button" class="btn-lista-productos">
+                        <button type="button" class="btn-lista-productos"
+                                hx-get="{% url 'proveedores:ver_consulta' consulta.pk %}"
+                                hx-target="#modal-contenedor" hx-swap="innerHTML"
+                                hx-push-url="false">
                             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
                                  stroke-width="1.6" aria-hidden="true">
                                 <rect x="1" y="3" width="15" height="13"></rect>
@@ -44,12 +47,14 @@
                                 <circle cx="5.5" cy="18.5" r="2.5"></circle>
                                 <circle cx="18.5" cy="18.5" r="2.5"></circle>
                             </svg>
-                            <span>Ver proveedores</span>
+                            Ver consulta
                         </button>
                     </td>
                     <td>
                         {% if consulta.estado == "Pendiente" %}
                             <span class="tag tag-consulta-pendiente">Pendiente</span>
+                        {% elif consulta.estado == "Respondida" %}
+                            <span class="tag tag-consulta-respondida">Respondida</span>
                         {% elif consulta.estado == "Finalizada" %}
                             <span class="tag tag-consulta-finalizada">Finalizada</span>
                         {% else %}
@@ -57,8 +62,11 @@
                         {% endif %}
                     </td>
                     <td class="centro">
-                        {% if consulta.estado == "Finalizada" %}
-                        <button type="button" class="btn-lista-productos btn-ver-respuesta">
+                        {% if consulta.estado == "Respondida" or consulta.estado == "Finalizada" %}
+                        <button type="button" class="btn-lista-productos btn-ver-respuesta"
+                                hx-get="{% url 'proveedores:respuestas_consulta' consulta.pk %}"
+                                hx-target="#modal-contenedor" hx-swap="innerHTML"
+                                hx-push-url="false">
                             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
                                  stroke-width="1.6" aria-hidden="true">
                                 <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path>

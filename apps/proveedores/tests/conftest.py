@@ -151,9 +151,10 @@ DISPONIBLE = {
 
 
 def datos_item_catalogo(catalogo, /, **cambios):
-    """Datos válidos de un item del catálogo: TOR001, a 950,00."""
+    """Datos válidos de un item del catálogo: LT-01/b del proveedor, TOR001, a 950,00."""
     datos = {
         "catalogo": catalogo,
+        "cod_prod_prov": "LT-01/b",
         "cod_producto": "TOR001",
         "nombre_producto": "Caja de tornillos 6x40",
         "precio_compra": Decimal("950.00"),
@@ -238,3 +239,36 @@ def tornillos(db):
         cant_stock=Decimal("40"),
         umbral_minimo=10,
     )
+
+
+@pytest.fixture
+def productos_de_los_catalogos(db):
+    """
+    Los productos de los catálogos de ejemplo (TRES_PRODUCTOS y los que se le
+    agregan), activos en el inventario: las filas del catálogo se vinculan por
+    el nombre (D-952) y no quedan observaciones que avisar.
+    """
+    FormulaCalculo.obtener_formula()
+    clasificaciones = {
+        "marca": Marca.objects.get_or_create(nombre="Bahco")[0],
+        "modelo": Modelo.objects.get_or_create(nombre="B640")[0],
+        "categoria": Categoria.objects.get_or_create(nombre="Fijaciones")[0],
+        "tamano": Tamano.objects.get_or_create(nombre="6x40 mm")[0],
+    }
+    for codigo, nombre in (
+        ("TOR001", "Caja de tornillos 6x40"),
+        ("TOR002", "Caja de tornillos 8x60"),
+        ("TOR003", "Caja de tornillos 10x80"),
+        ("TOR004", "Caja de tornillos 12x100"),
+        ("CEM001", "Bolsa de cemento 25 kg"),
+    ):
+        ProductoEmpaquetado.crear(
+            nombre=nombre,
+            cod_producto=codigo,
+            tipo_medicion="Unidades",
+            precio_compra=Decimal("1000.00"),
+            es_fraccionable=False,
+            es_expirable=False,
+            cant_paquete=Decimal("1"),
+            **clasificaciones,
+        )

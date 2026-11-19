@@ -99,6 +99,57 @@ def avisar_rechazo_del_catalogo(nombre_proveedor, nombre_archivo, mensajes, usua
         registro.exception("No se pudo pedir el correo del catálogo rechazado.")
 
 
+@shared_task(name="apps.proveedores.tasks.enviar_correo_de_observaciones")
+def enviar_correo_de_observaciones(nombre_proveedor, nombre_archivo, observaciones):
+    """
+    Le envía al gerente el correo de un catálogo cargado con observaciones: los
+    productos que no se cargaron o quedaron sin código del sistema, con su
+    motivo. Si no hay un gerente activo o el correo falla, termina igual: el
+    aviso del sistema ya se hizo.
+    """
+    gerente = next((u for u in Usuario.objects.all() if es_gerente(u)), None)
+    if gerente is None:
+        return
+    cuerpo = (
+        f"El catálogo {nombre_archivo} del proveedor {nombre_proveedor} se cargó con "
+        "observaciones:\n\n"
+        + "\n".join(f"- {observacion}" for observacion in observaciones)
+        + "\n\n-Gama"
+    )
+    try:
+        send_mail(
+            f"Observaciones del catálogo de {nombre_proveedor}",
+            cuerpo,
+            None,
+            [gerente.correo_usuario],
+        )
+    except Exception:
+        registro.exception("No se pudo avisar al gerente de las observaciones del catálogo.")
+
+
+def avisar_observaciones_del_catalogo(
+    nombre_proveedor, nombre_archivo, observaciones, usuario=None
+):
+    """
+    Avisa al gerente las observaciones de un catálogo cargado: una notificación
+    del sistema solo para él y un correo, en segundo plano. `usuario` es quien
+    subió el archivo (ninguno si llegó por correo).
+    """
+    operacion_realizada.send_robust(
+        sender=None,
+        usuario=usuario,
+        operacion="Catálogo con observaciones",
+        detalle=f"{nombre_proveedor} ({nombre_archivo}): {' '.join(observaciones)}",
+        exito=True,
+        error=None,
+        solo_gerente=True,
+    )
+    try:
+        enviar_correo_de_observaciones.delay(nombre_proveedor, nombre_archivo, list(observaciones))
+    except Exception:
+        registro.exception("No se pudo pedir el correo de las observaciones del catálogo.")
+
+
 @shared_task(name="apps.proveedores.tasks.revisar_catalogos_por_correo")
 def revisar_catalogos_por_correo():
     """
@@ -231,3 +282,67 @@ def avisar_correos_no_enviados(consulta, proveedores):
         )
     except Exception:
         registro.exception("No se pudo avisar al gerente de los correos no enviados.")
+
+
+@shared_task(name="apps.proveedores.tasks.cerrar_consultas_vencidas")
+def cerrar_consultas_vencidas():
+    """
+    Cierra las consultas de disponibilidad que pasaron las 48 horas sin todas
+    las respuestas (cada hora, programada en CELERY_BEAT_SCHEDULE).
+    """
+    # Se importa acá: el modelo pide las tareas de este módulo.
+    from .models import Consulta
+
+    Consulta.cerrar_vencidas()
+
+
+@shared_task(name="apps.proveedores.tasks.enviar_correo_de_respuestas")
+def enviar_correo_de_respuestas(id_consulta):
+    """
+    Le avisa por correo a quien hizo la consulta (a una automática, al
+    gerente) que sus respuestas están listas: cuántos respondieron y la mejor
+    oferta, o que ningún proveedor tiene los productos; y, si hubo, a qué
+    proveedores no se les pudo enviar el correo de la consulta. Si falla, queda
+    en el registro, sin reintentos.
+    """
+    # Se importan acá: el modelo pide esta tarea, y el formato del importe es
+    # el de la pantalla del gráfico.
+    from .models import Consulta
+    from .views.grafico import pesos
+
+    consulta = Consulta.objects.select_related("usuario").get(pk=id_consulta)
+    destinatario = consulta.usuario or next(
+        (usuario for usuario in Usuario.objects.all() if es_gerente(usuario)), None
+    )
+    if destinatario is None:
+        return
+    analisis = consulta.analisis()
+    if analisis["ofertas"]:
+        mejor = analisis["ofertas"][0]
+        cuerpo = (
+            f"Las respuestas de la consulta {consulta.cod_consulta} están listas: respondieron "
+            f"{analisis['respondieron']} de {analisis['consultados']} proveedores. La mejor oferta "
+            f"es de {mejor['proveedor'].nombre_proveedor} ({pesos(mejor['total'])}, "
+            f"{mejor['disponibles']} de {mejor['cantidad_productos']} productos disponibles). "
+            "Podés ver el análisis en la pestaña de consultas de disponibilidad."
+        )
+    else:
+        cuerpo = (
+            f"Las respuestas de la consulta {consulta.cod_consulta} están listas: ningún "
+            "proveedor tiene los productos disponibles."
+        )
+    if analisis["no_enviados"]:
+        nombres = ", ".join(proveedor.nombre_proveedor for proveedor in analisis["no_enviados"])
+        cuerpo += f"\n\nNo se les pudo enviar el correo de la consulta: {nombres}."
+    try:
+        send_mail(
+            f"Respuestas de la consulta {consulta.cod_consulta}",
+            f"{cuerpo}\n\n-Gama",
+            None,
+            [destinatario.correo_usuario],
+        )
+    except Exception:
+        registro.exception(
+            "No se pudo enviar el correo de las respuestas de la consulta %s.",
+            consulta.cod_consulta,
+        )

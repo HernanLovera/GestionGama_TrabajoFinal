@@ -193,13 +193,14 @@ class TestConsulta:
         sin_errores(Consulta(**datos))
         acepta_la_base(Consulta(**datos))
 
-    @pytest.mark.parametrize("estado", ["Respondida", "Cancelada"])
+    # Respondida es un estado válido desde el paso 9 (D-975).
+    @pytest.mark.parametrize("estado", ["Abierta", "Cancelada"])
     def test_estado_invalido(self, empleado, estado):
         """[CP-1418] pasos 1 y 2"""
         assert campos_con_error(Consulta(**datos_consulta(empleado, estado=estado))) == {"estado"}
         rechaza_la_base(Consulta(**datos_consulta(empleado, estado=estado)))
 
-    @pytest.mark.parametrize("estado", ["Pendiente", "Finalizada", "Errónea"])
+    @pytest.mark.parametrize("estado", ["Pendiente", "Respondida", "Finalizada", "Errónea"])
     def test_estados_validos(self, empleado, estado):
         """[CP-1418] paso 3"""
         sin_errores(Consulta(**datos_consulta(empleado, estado=estado)))
@@ -494,7 +495,6 @@ class TestCatalogoDePrecios:
         "cambios, campo",
         [
             ({"catalogo": None}, "catalogo"),
-            ({"cod_producto": ""}, "cod_producto"),
             ({"precio_compra": None}, "precio_compra"),
             ({"cod_producto": "T" * 21}, "cod_producto"),
             ({"cod_producto": "TOR-001"}, "cod_producto"),
@@ -502,10 +502,18 @@ class TestCatalogoDePrecios:
         ],
     )
     def test_item_datos_obligatorios_y_largos(self, perez, cambios, campo):
-        """[CP-1432] pasos 2 a 6 y 10"""
+        """[CP-1432] pasos 2, 4 a 6 y 10"""
         catalogo = CatalogoPrecios.objects.create(proveedor=perez)
         item = ItemCatalogoPrecios(**datos_item_catalogo(catalogo, **cambios))
         assert campo in campos_con_error(item)
+
+    def test_item_sin_codigo_del_sistema(self, perez):
+        """[CP-1432] paso 3"""
+        catalogo = CatalogoPrecios.objects.create(proveedor=perez)
+        # El código del sistema puede quedar vacío: no se encontró el producto (D-952).
+        sin_codigo = ItemCatalogoPrecios(**datos_item_catalogo(catalogo, cod_producto=""))
+        sin_errores(sin_codigo)
+        acepta_la_base(sin_codigo)
 
     def test_item_sin_precio_en_la_base(self, perez):
         """[CP-1432] paso 7"""
@@ -517,9 +525,24 @@ class TestCatalogoDePrecios:
         catalogo = CatalogoPrecios.objects.create(proveedor=perez)
         largos = {"cod_producto": "T" * 20, "nombre_producto": "n" * 300}
         sin_errores(ItemCatalogoPrecios(**datos_item_catalogo(catalogo, **largos)))
+        # El nombre es obligatorio (D-968): antes, se aceptaba vacío.
         sin_nombre = {"cod_producto": "TOR002", "nombre_producto": ""}
-        sin_errores(ItemCatalogoPrecios(**datos_item_catalogo(catalogo, **sin_nombre)))
-        acepta_la_base(ItemCatalogoPrecios(**datos_item_catalogo(catalogo, **sin_nombre)))
+        assert "nombre_producto" in campos_con_error(
+            ItemCatalogoPrecios(**datos_item_catalogo(catalogo, **sin_nombre))
+        )
+        rechaza_la_base(ItemCatalogoPrecios(**datos_item_catalogo(catalogo, **sin_nombre)))
+
+    def test_el_nombre_obligatorio(self, perez):
+        """[CP-1770]"""
+        catalogo = CatalogoPrecios.objects.create(proveedor=perez)
+        sin_nombre = ItemCatalogoPrecios(
+            **datos_item_catalogo(catalogo, cod_prod_prov="LT-01", nombre_producto="")
+        )
+
+        with pytest.raises(ValidationError) as error:
+            sin_nombre.full_clean()
+        assert error.value.message_dict["nombre_producto"] == ["El nombre es obligatorio."]
+        rechaza_la_base(sin_nombre)
 
     @pytest.mark.parametrize("precio", ["-0.01", "950.001", "100000000.00"])
     def test_item_precio_invalido(self, perez, precio):
@@ -675,3 +698,47 @@ class TestBorrados:
 
         assert type(borrado).objects.filter(pk=borrado.pk).exists()
         assert type(quien_lo_usa).objects.filter(pk=quien_lo_usa.pk).exists()
+
+
+# ############################################################################
+# 17. EL CÓDIGO DEL PROVEEDOR Y LA COMPARACIÓN POR NOMBRE — D-952
+# ############################################################################
+
+
+class TestElItemConElCodigoDelProveedor:
+    def test_el_item_con_el_codigo_del_proveedor(self, perez, lopez):
+        """[CP-1710]"""
+        catalogo = CatalogoPrecios.objects.create(proveedor=perez)
+        ItemCatalogoPrecios.objects.create(**datos_item_catalogo(catalogo))  # LT-01/b, TOR001
+
+        # 1 y 2. El código del proveedor es obligatorio, de hasta 50, tal como viene.
+        sin_codigo = ItemCatalogoPrecios(**datos_item_catalogo(catalogo, cod_prod_prov=""))
+        assert "cod_prod_prov" in campos_con_error(sin_codigo)
+        largo = ItemCatalogoPrecios(**datos_item_catalogo(catalogo, cod_prod_prov="x" * 51))
+        assert "cod_prod_prov" in campos_con_error(largo)
+        cincuenta = "tr-9/x " + "y" * 43
+        assert len(cincuenta) == 50
+        sin_errores(
+            ItemCatalogoPrecios(
+                **datos_item_catalogo(catalogo, cod_prod_prov=cincuenta, cod_producto="")
+            )
+        )
+
+        # 3 y 4. Sin código del sistema, dos items, aunque repitan el nombre.
+        for codigo in ("LT-02", "LT-03"):
+            item = ItemCatalogoPrecios(
+                **datos_item_catalogo(catalogo, cod_prod_prov=codigo, cod_producto="")
+            )
+            sin_errores(item)
+            acepta_la_base(item)
+
+        # 5. El código del proveedor no se repite en el catálogo.
+        rechaza_la_validacion(ItemCatalogoPrecios(**datos_item_catalogo(catalogo, cod_producto="")))
+        rechaza_la_base(ItemCatalogoPrecios(**datos_item_catalogo(catalogo, cod_producto="")))
+
+        # 6. Un código del sistema (no vacío) tampoco.
+        rechaza_la_base(ItemCatalogoPrecios(**datos_item_catalogo(catalogo, cod_prod_prov="LT-09")))
+
+        # 7. En otro catálogo, los mismos códigos se aceptan.
+        otro = CatalogoPrecios.objects.create(proveedor=lopez)
+        acepta_la_base(ItemCatalogoPrecios(**datos_item_catalogo(otro)))
