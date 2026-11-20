@@ -88,7 +88,13 @@ def usuarios(request):
         "elipsis": paginador.ELLIPSIS,
         "total_resultados": total_resultados,
         "filtros": filtros,
-        "estados": Usuario.Estado.values,
+        # Los botones del filtro de estado, con sus rótulos en plural.
+        "estados": [
+            ("", "Todos"),
+            (Usuario.Estado.PENDIENTE, "Pendientes"),
+            (Usuario.Estado.ACTIVO, "Activos"),
+            (Usuario.Estado.INACTIVO, "Inactivos"),
+        ],
         "querystring": urlencode(parametros),
     }
 

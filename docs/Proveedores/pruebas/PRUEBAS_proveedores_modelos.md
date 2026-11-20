@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Módulo** | Gestión de proveedores (modelo) |
-| **Alcance de esta versión** | Paso 1 del plan del módulo (D-766, D-795): todo el modelo del módulo. `Proveedor`, con las reglas de sus datos, el correo único, el alta, la modificación, los pendientes del proveedor y la baja lógica (CU-28 a CU-30, CO-32 a CO-36); y las tablas de las consultas de disponibilidad y del catálogo (`Consulta`, `RespuestaProveedor`, `ItemConsulta`, `CatalogoPrecios`, `ItemCatalogoPrecios`, `ArchivoExcel`), con sus reglas, unicidades y borrados. Paso 4: el catálogo de precios: la lectura del archivo, su procesamiento, el alta y la modificación con el archivo, el rendimiento (RNF-12) y la limpieza de los temporales (D-825 a D-843), con las pruebas agregadas por la mutación 4 (D-845). Paso 5: los catálogos que llegan por correo: la revisión de la casilla, el remitente, los adjuntos, las fallas, el bloqueo, la tarea y el comando (D-847 a D-856). Paso 7: el estado Errónea de la consulta y la cantidad máxima del item (D-897). Paso 8: abrir el enlace de la respuesta del proveedor y registrarla (CU-33, D-954 y D-955). Las columnas elegidas del catálogo (D-963). El nombre obligatorio, la carga que actualiza solo el precio y la edición manual del catálogo (D-968 a D-970). Paso 9: el cierre, el análisis y finalizar la consulta (CU-34, D-975 a D-980). Paso 13: el admin del módulo y la limpieza del inventario (D-988 a D-991). |
+| **Alcance de esta versión** | Paso 1 del plan del módulo (D-766, D-795): todo el modelo del módulo. `Proveedor`, con las reglas de sus datos, el correo único, el alta, la modificación, los pendientes del proveedor y la baja lógica (CU-28 a CU-30, CO-32 a CO-36); y las tablas de las consultas de disponibilidad y del catálogo (`Consulta`, `RespuestaProveedor`, `ItemConsulta`, `CatalogoPrecios`, `ItemCatalogoPrecios`, `ArchivoExcel`), con sus reglas, unicidades y borrados. Paso 4: el catálogo de precios: la lectura del archivo, su procesamiento, el alta y la modificación con el archivo, el rendimiento (RNF-12) y la limpieza de los temporales (D-825 a D-843), con las pruebas agregadas por la mutación 4 (D-845). Paso 5: los catálogos que llegan por correo: la revisión de la casilla, el remitente, los adjuntos, las fallas, el bloqueo, la tarea y el comando (D-847 a D-856). Paso 7: el estado Errónea de la consulta y la cantidad máxima del item (D-897). Paso 8: abrir el enlace de la respuesta del proveedor y registrarla (CU-33, D-954 y D-955). Las columnas elegidas del catálogo (D-963). El nombre obligatorio, la carga que actualiza solo el precio y la edición manual del catálogo (D-968 a D-970). Paso 9: el cierre, el análisis y finalizar la consulta (CU-34, D-975 a D-980). Paso 13: el admin del módulo y la limpieza del inventario (D-988 a D-991). Paso 10a: la consulta automática, su correo y el tope de la cantidad de reposición (CU-35, D-1036 a D-1039). Paso 10b: el cierre de la consulta automática (CU-34 secuencias alternativas 1b y 2; las decisiones D-1040 y D-1041, en el documento del modelo de pedidos). |
 | **Código de pruebas** | `apps/proveedores/tests/test_models.py` (secciones 1 a 4, 18 y 21), `apps/proveedores/tests/test_tablas.py` (secciones 5 a 10), `apps/proveedores/tests/test_catalogo.py` (secciones 11 a 15, 19 y 20, con `catalogos.py`, que arma los archivos), `apps/proveedores/tests/test_buzon.py` (sección 16, con la casilla simulada), `apps/proveedores/tests/conftest.py`; el admin, en `apps/proveedores/tests/test_admin.py` (sección 22), y la limpieza del inventario, en `apps/proveedores/tests/test_comandos.py` (sección 23, con CP-1833). Las ventanas del paso 4, en [PRUEBAS_proveedores_pantallas.md](PRUEBAS_proveedores_pantallas.md) |
 | **Documentos relacionados** | [Dependencias_externas_inventario.md](../../Inventario/pruebas/Dependencias_externas_inventario.md) (DEP-02 y DEP-05, los puntos de contacto de proveedores con inventario) |
 | **Plantilla de los casos** | `docs/Estructuracaso de prueba.docx` |
@@ -42,7 +42,7 @@ Los casos y las decisiones continúan la numeración global (CP-1386 y D-766 en 
 | D-772 | **Operaciones** (DSD de CO-32 a CO-36; respuesta del autor, 14/11/2026). `Proveedor.crear(nombre, correo, direccion, telefono)` registra y devuelve el proveedor; `proveedor.modificar(nombre, direccion, telefono)` modifica sin el correo, que no se cambia (CU-29 paso 3), y devuelve el proveedor; `proveedor.consultas_pendientes()` devuelve las consultas de disponibilidad pendientes en las que participa, ordenadas por código (la &quot;obtenerConsultasDisponibilidadPendientes&quot; del DSD de CO-35; propuesta en las pruebas, aprobada); `proveedor.dar_baja()` lo da de baja de forma lógica, conservando sus datos y su historial (CU-30 paso 5). Los datos inválidos se informan todos juntos, cada uno en su dato, y no se guarda nada. El archivo del catálogo se suma al alta y a la modificación en el paso 4. |
 | D-773 | **Estado del proveedor** (CU-29, CU-30; respuesta del autor, 14/11/2026; como D-430). No se modifica ni se da de baja un proveedor dado de baja. La modificación y la baja se hacen en una transacción, con el proveedor bloqueado y releído: dos operaciones simultáneas sobre el mismo proveedor se hacen de a una, y la segunda ve el estado que dejó la primera. |
 | D-774 | **La baja con pendientes** (CU-30 paso 2 y secuencia alternativa 2; CO-36; DSD de CO-35; respuestas del autor, 14/11/2026). La baja se rechaza si el proveedor tiene pedidos pendientes (D-775) o consultas de disponibilidad pendientes, listándolos. Una consulta está pendiente mientras nadie respondió, o no respondieron todos los consultados y no pasaron las 48 horas: es su estado &quot;Pendiente&quot;. Cuenta para el proveedor aunque él ya haya respondido, y también si ya pasaron las 48 horas pero la consulta sigue pendiente (la tarea que la cierra todavía no corrió): mientras siga pendiente puede terminar en un pedido a él. Las consultas de otros proveedores no cuentan. Con D-795, las tablas de las consultas se crean en este mismo paso. |
-| D-775 | **Punto de contacto con pedidos** (DSD de CO-35: &quot;obtenerPedidosPendientes&quot;; respuesta del autor, 14/11/2026). `pedidos_pendientes_del_proveedor(proveedor)` en `apps/pedidos/servicios.py` devuelve los códigos de los pedidos pendientes del proveedor. Provisorio hasta implementar el módulo de pedidos: devuelve la lista vacía (como D-679). Lo usa también CU-37 (paso 12). En las pruebas se simula donde lo usa el modelo de proveedores; la respuesta provisoria no se prueba (no es el funcionamiento final). |
+| D-775 | **Punto de contacto con pedidos** (DSD de CO-35: &quot;obtenerPedidosPendientes&quot;; respuesta del autor, 14/11/2026). `pedidos_pendientes_del_proveedor(proveedor)` en `apps/pedidos/servicios.py` devuelve los códigos de los pedidos pendientes del proveedor. Provisorio hasta implementar el módulo de pedidos: devuelve la lista vacía (como D-679). Lo usa también CU-37 (paso 12). En las pruebas se simula donde lo usa el modelo de proveedores; la respuesta provisoria no se prueba (no es el funcionamiento final). Cambiado por D-1028 (documento de pantallas de pedidos): devuelve los pedidos pendientes, y la baja toma sus códigos. |
 | D-776 | **Mensajes** (aprobados por el autor, 14/11/2026; los de clientes adaptados, D-431). El nombre es obligatorio.; El correo es obligatorio.; El correo debe tener el formato nombre@dominio.extensión.; El teléfono debe tener entre 10 y 15 dígitos, sin espacios ni guiones.; El nombre no puede superar los 50 caracteres.; El correo no puede superar los 80 caracteres.; La dirección no puede superar los 80 caracteres.; Ya existe un proveedor con ese correo: &quot;Nombre&quot;. (con (dado de baja) si lo está); El proveedor ya está dado de baja.; El proveedor tiene pedidos o consultas de disponibilidad pendientes: PED-…, CON-00000003. (primero los pedidos, como los devuelve pedidos; después las consultas, por código). |
 | D-777 | **Los datos de los proveedores no se cifran** (RNF-14; respuesta del autor, 14/11/2026). Son datos de contacto de empresas; cifrarlos impediría buscar por nombre y controlar el correo único. Se quita &quot;proveedores&quot; de RNF-14 (sección 5). |
 | D-778 | **Consultas de disponibilidad: lo que necesita el paso 1** (modelo relacional; respuestas del autor, 14/11/2026). `Consulta`: `cod_consulta`, `usuario`, `fecha_hora_creacion`, `fecha_hora_expiracion`, `mensaje` y `estado`. `RespuestaProveedor`: `proveedor`, `consulta`, `precio_total_consulta` y `estado` (&quot;Pendiente&quot; o &quot;Respondida&quot;). Los estados, en un `TextChoices` de la clase, como en `Venta`. `cod_consulta` es nuevo (cambio del modelo relacional): texto de hasta 30 caracteres, único, con el formato CON- y ocho dígitos (CON-00000001), el siguiente al más alto, como `cod_venta` y `cod_reserva`. El enum `estado_consulta` no está definido en el modelo relacional: sus valores son &quot;Pendiente&quot; y &quot;Finalizada&quot; (D-783). |
@@ -118,6 +118,10 @@ Los casos y las decisiones continúan la numeración global (CP-1386 y D-766 en 
 | D-989 | **Los catálogos y las consultas en el admin** (respuestas del autor 510, 511 y 514, 19/11/2026). Solo se consultan: no se agrega, modifica ni borra nada. Los catálogos de precios (`CatalogoPreciosAdmin`), con sus filas dentro (`ItemCatalogoPreciosInline`: código del proveedor, código del sistema, nombre y precio); la edición manual se hace con el botón &quot;Modificar catálogo manualmente&quot; de la pantalla (D-971). Los archivos subidos (`ArchivoExcelAdmin`: proveedor, nombre del archivo, fecha y hora, si es el más reciente). Las consultas (`ConsultaAdmin`: código, fecha y hora, usuario, si es automática y estado; búsqueda por código y filtro por estado), con las respuestas de sus proveedores dentro (`RespuestaProveedorInline`); y las respuestas (`RespuestaProveedorAdmin`), con sus productos dentro (`ItemConsultaInline`). La huella del código del enlace no se muestra. Las filas de adentro son de solo lectura porque lo es lo que las contiene: los inlines no repiten los permisos (mutación 20, C01 equivalente; respuesta del autor 516). |
 | D-990 | **Limpiar el inventario borra también lo de proveedores** (respuesta del autor 513, opción a, 19/11/2026; amplía D-280). `poblar_inventario --limpiar` borraba los productos y fallaba si había consultas de disponibilidad (los productos consultados están protegidos). Ahora, antes de los productos, borra todo lo del módulo de proveedores: las consultas con sus respuestas y sus productos, los catálogos con sus filas, los archivos subidos (también del disco) y los proveedores; y lo informa en el resumen, con los descuentos (&quot;Eliminados … proveedores, …&quot;). Con ventas o reservas sigue fallando sin borrar nada (respuesta 515: los comandos se dejan como están). Los archivos se borran del disco recién cuando la limpieza termina bien: si falla en cualquier paso, la base vuelve atrás y los archivos siguen estando (CP-1833, agregado por la mutación 20, respuesta del autor 518). |
 | D-991 | **Cómo se prueba el paso 13** (respuesta del autor 508). Como el admin de clientes (D-529): con una sesión del admin de un gerente, se piden las páginas del admin (la lista con su búsqueda y su filtro, el detalle y la modificación) y se ejecuta la acción de la baja; se verifica lo que se muestra, lo que queda guardado y que no se anuncie nada. En `apps/proveedores/tests/test_admin.py` (sección 22). La limpieza del inventario se prueba ejecutando el comando, como CP-536 de descuentos, en `apps/proveedores/tests/test_comandos.py` (sección 23). |
+| D-1036 | **La consulta automática** (CU-35, RF-03; respuestas del autor 610, 611, 612, 616, 617, 668 y 674, 20/11/2026; completa D-780). `Consulta.consulta_automatica(producto)`, que llama `iniciar_reposicion_automatica(producto)` (DEP-05, ya real). En una transacción, con el producto bloqueado y releído (dos reposiciones del mismo producto al mismo tiempo registran una sola consulta): no se inicia, sin avisar nada, si el producto está en un pedido pendiente (manual o automático) o en una consulta automática Pendiente o Respondida (una manual no cuenta). Se consulta a los proveedores activos que tienen en su catálogo una fila vinculada al producto (con cualquier precio), por nombre; si no hay ninguno, no se registra nada y se anuncia a todos &quot;Reposición automática&quot; como falla, con &quot;No se pudo iniciar la reposición de Martillo carpintero (MAR001): ningún proveedor lo tiene en su catálogo.&quot;. Si hay, registra la consulta automática (sin usuario ni mensaje), Pendiente, con el siguiente código y el vencimiento a las 48 horas, a esos proveedores, con el producto y su cantidad de reposición; al terminar de guardarla pide la tarea de los correos, como la manual (los correos salen en segundo plano; la consulta queda registrada en el momento: respuesta 616 a), y anuncia a todos &quot;Reposición automática&quot;, &quot;CON-00000001: Martillo carpintero (MAR001), 50 unidades&quot;. Devuelve la consulta, o nada si no se registró. |
+| D-1037 | **El correo de la consulta automática** (respuesta del autor 614, 20/11/2026; completa D-895). Como el de la manual, pero en lugar del mensaje y de &quot;Productos consultados:&quot; va &quot;Gama necesita reponer el siguiente producto:&quot; y la línea del producto (&quot;- Martillo carpintero (MAR001): 50&quot;). El resto (el enlace, su vencimiento y la firma) no cambia. Si alguno no sale, como D-896. (Que el correo de las consultas use el código del catálogo del proveedor, respuesta 652, queda sin decidir.) |
+| D-1038 | **El tope de la cantidad de reposición** (respuesta del autor 613, 20/11/2026; cambia D-699 para la cantidad de reposición). Una consulta acepta hasta 100.000 por producto (D-897): para que la automática pueda consultar siempre la cantidad de reposición, ésta pasa de 2.147.483.647 a 100.000 en el modelo, en la base (regla nueva) y en los formularios del alta y de la modificación, con &quot;La cantidad de reposición no puede superar 100.000.&quot;. Ningún producto de la base supera 100.000. Cambian CP-85, CP-1308 (inventario, modelo) y CP-1304 y CP-1305 (inventario, pantallas). |
+| D-1039 | **Cómo se prueba el paso 10a** (respuesta del autor 610). En `apps/proveedores/tests/test_models.py`, sección 25: los catálogos y los pedidos se guardan directamente en la base; los correos quedan en memoria y las tareas se ejecutan en el momento; dos reposiciones al mismo tiempo, en dos conexiones, como lo hacía CP-1409, eliminado por D-1043. En inventario dejan de estar omitidos CP-110 (fraccionar bajo el umbral) y CP-232 (&quot;Sí&quot; en la ventana del umbral), con un proveedor que tiene el producto en su catálogo. El recorrido de CU-35 (flujo típico: el stock queda bajo el umbral y se consulta a los proveedores) es CP-1947, también en `Casos_recorrido_por_CU.md`. |
 
 ---
 
@@ -409,7 +413,7 @@ Los casos y las decisiones continúan la numeración global (CP-1386 y D-766 en 
 <tr><th align="left">Descripción</th><td colspan="2">Verifica que la baja sea lógica, consulte los pedidos pendientes del proveedor y conserve sus datos y su historial.</td></tr>
 <tr><th align="left">Tipo de prueba</th><td colspan="2">Unitaria (modelo), caja negra</td></tr>
 <tr><th align="left">Referencias</th><td colspan="2">CU-30 pasos 2 y 5; CO-36; DSD CO-35, CO-36; D-772, D-774, D-775</td></tr>
-<tr><th align="left">Precondición</th><td colspan="2">Los proveedores activos &quot;Distribuidora Pérez S.R.L.&quot; y &quot;López Herramientas&quot;. Consultas guardadas en la base (creadas el 10/11/2026 a las 9, vencen el 12/11/2026 a las 9): CON-00000002 finalizada, a Pérez; CON-00000005 pendiente, a López. El punto de contacto con pedidos simulado no devuelve pedidos.</td></tr>
+<tr><th align="left">Precondición</th><td colspan="2">Los proveedores activos &quot;Distribuidora Pérez S.R.L.&quot; y &quot;López Herramientas&quot;. Consultas guardadas en la base (creadas el 10/11/2026 a las 9, vencen el 12/11/2026 a las 9): CON-00000002 finalizada, a Pérez; CON-00000005 pendiente, a López. No hay pedidos.</td></tr>
 <tr><th rowspan="2" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>Dar de baja a Pérez.</td></tr>
 <tr><th align="left">Resultado esperado</th><td colspan="2">Pérez queda dado de baja, con sus datos sin cambios y su consulta CON-00000002. Se consultaron los pedidos pendientes de Pérez.</td></tr>
 <tr><th align="left">Resultado obtenido</th><td colspan="2">Igual al esperado (fase verde 1 de proveedores, 14/11/2026).</td></tr>
@@ -423,8 +427,8 @@ Los casos y las decisiones continúan la numeración global (CP-1386 y D-766 en 
 <tr><th align="left">Título</th><td colspan="2">La baja se rechaza con pedidos pendientes</td></tr>
 <tr><th align="left">Descripción</th><td colspan="2">Verifica que no se dé de baja un proveedor con pedidos pendientes, listándolos.</td></tr>
 <tr><th align="left">Tipo de prueba</th><td colspan="2">Unitaria (modelo), caja negra</td></tr>
-<tr><th align="left">Referencias</th><td colspan="2">CU-30 secuencia alternativa 2; CO-36; D-774 a D-776</td></tr>
-<tr><th align="left">Precondición</th><td colspan="2">El proveedor activo &quot;Distribuidora Pérez S.R.L.&quot; (ventas@perez.com.ar, dirección &quot;Av. San Martín 1234, Salta&quot;, teléfono 3874123456). El punto de contacto con pedidos simulado devuelve el pedido PED-00000007.</td></tr>
+<tr><th align="left">Referencias</th><td colspan="2">CU-30 secuencia alternativa 2; CO-36; D-774 a D-776, D-1028, D-1029</td></tr>
+<tr><th align="left">Precondición</th><td colspan="2">El proveedor activo &quot;Distribuidora Pérez S.R.L.&quot; (ventas@perez.com.ar, dirección &quot;Av. San Martín 1234, Salta&quot;, teléfono 3874123456). En el inventario, MAR001 &quot;Martillo carpintero&quot;. La gerente Gabriela Gómez (gerente@gama.com). El pedido PED-00000007 de la gerente a Pérez, Pendiente, con 20 MAR001.</td></tr>
 <tr><th rowspan="2" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>Dar de baja a Pérez.</td></tr>
 <tr><th align="left">Resultado esperado</th><td colspan="2">Se rechaza: &quot;El proveedor tiene pedidos o consultas de disponibilidad pendientes: PED-00000007.&quot;. Pérez sigue activo.</td></tr>
 <tr><th align="left">Resultado obtenido</th><td colspan="2">Igual al esperado (fase verde 1 de proveedores, 14/11/2026).</td></tr>
@@ -439,7 +443,7 @@ Los casos y las decisiones continúan la numeración global (CP-1386 y D-766 en 
 <tr><th align="left">Descripción</th><td colspan="2">Verifica que no se dé de baja un proveedor con consultas pendientes, aunque ya haya respondido y aunque hayan pasado las 48 horas.</td></tr>
 <tr><th align="left">Tipo de prueba</th><td colspan="2">Unitaria (modelo), caja negra</td></tr>
 <tr><th align="left">Referencias</th><td colspan="2">CU-30 secuencia alternativa 2; CO-36; D-774, D-776</td></tr>
-<tr><th align="left">Precondición</th><td colspan="2">Los proveedores activos &quot;Distribuidora Pérez S.R.L.&quot; y &quot;López Herramientas&quot;. Consultas guardadas en la base (creadas el 10/11/2026 a las 9, vencen el 12/11/2026 a las 9): CON-00000004 pendiente, a Pérez y López, sin respuestas; CON-00000003 pendiente, a Pérez (que ya respondió) y López; CON-00000002 finalizada, a Pérez. Son las 10 del 15/11/2026 (las dos pendientes ya vencieron). El punto de contacto con pedidos simulado no devuelve pedidos.</td></tr>
+<tr><th align="left">Precondición</th><td colspan="2">Los proveedores activos &quot;Distribuidora Pérez S.R.L.&quot; y &quot;López Herramientas&quot;. Consultas guardadas en la base (creadas el 10/11/2026 a las 9, vencen el 12/11/2026 a las 9): CON-00000004 pendiente, a Pérez y López, sin respuestas; CON-00000003 pendiente, a Pérez (que ya respondió) y López; CON-00000002 finalizada, a Pérez. Son las 10 del 15/11/2026 (las dos pendientes ya vencieron). No hay pedidos.</td></tr>
 <tr><th rowspan="2" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>Dar de baja a Pérez.</td></tr>
 <tr><th align="left">Resultado esperado</th><td colspan="2">Se rechaza: &quot;El proveedor tiene pedidos o consultas de disponibilidad pendientes: CON-00000003, CON-00000004.&quot;. Pérez sigue activo.</td></tr>
 <tr><th align="left">Resultado obtenido</th><td colspan="2">Igual al esperado (fase verde 1 de proveedores, 14/11/2026).</td></tr>
@@ -453,40 +457,10 @@ Los casos y las decisiones continúan la numeración global (CP-1386 y D-766 en 
 <tr><th align="left">Título</th><td colspan="2">La baja se rechaza con pedidos y consultas pendientes</td></tr>
 <tr><th align="left">Descripción</th><td colspan="2">Verifica que el mensaje liste primero los pedidos y después las consultas.</td></tr>
 <tr><th align="left">Tipo de prueba</th><td colspan="2">Unitaria (modelo), caja negra</td></tr>
-<tr><th align="left">Referencias</th><td colspan="2">CU-30 secuencia alternativa 2; D-774, D-776</td></tr>
-<tr><th align="left">Precondición</th><td colspan="2">El proveedor activo &quot;Distribuidora Pérez S.R.L.&quot; (ventas@perez.com.ar, dirección &quot;Av. San Martín 1234, Salta&quot;, teléfono 3874123456). La consulta CON-00000004, pendiente, a Pérez. El punto de contacto con pedidos simulado devuelve PED-00000007 y PED-00000009.</td></tr>
+<tr><th align="left">Referencias</th><td colspan="2">CU-30 secuencia alternativa 2; D-774, D-776, D-1028, D-1029</td></tr>
+<tr><th align="left">Precondición</th><td colspan="2">El proveedor activo &quot;Distribuidora Pérez S.R.L.&quot; (ventas@perez.com.ar, dirección &quot;Av. San Martín 1234, Salta&quot;, teléfono 3874123456). La consulta CON-00000004, pendiente, a Pérez. En el inventario, MAR001 &quot;Martillo carpintero&quot;. La gerente Gabriela Gómez (gerente@gama.com). Los pedidos PED-00000007 y PED-00000009 de la gerente a Pérez, Pendientes, con 20 MAR001 cada uno.</td></tr>
 <tr><th rowspan="2" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>Dar de baja a Pérez.</td></tr>
 <tr><th align="left">Resultado esperado</th><td colspan="2">Se rechaza: &quot;El proveedor tiene pedidos o consultas de disponibilidad pendientes: PED-00000007, PED-00000009, CON-00000004.&quot;. Pérez sigue activo.</td></tr>
-<tr><th align="left">Resultado obtenido</th><td colspan="2">Igual al esperado (fase verde 1 de proveedores, 14/11/2026).</td></tr>
-<tr><th align="left">Estado de la prueba</th><td colspan="2">Aprobada</td></tr>
-</table>
-
-#### CP-1408 — Dar de baja un proveedor ya dado de baja
-
-<table style="width:100%">
-<tr><th colspan="3" align="left">Identificador del caso de prueba (CP-1408)</th></tr>
-<tr><th align="left">Título</th><td colspan="2">Dar de baja un proveedor ya dado de baja</td></tr>
-<tr><th align="left">Descripción</th><td colspan="2">Verifica que no se dé de baja dos veces un proveedor.</td></tr>
-<tr><th align="left">Tipo de prueba</th><td colspan="2">Unitaria (modelo), caja negra</td></tr>
-<tr><th align="left">Referencias</th><td colspan="2">CU-30; D-773, D-776</td></tr>
-<tr><th align="left">Precondición</th><td colspan="2">El proveedor &quot;Ferretera Gómez&quot;, dado de baja. El punto de contacto con pedidos simulado no devuelve pedidos.</td></tr>
-<tr><th rowspan="2" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>Dar de baja a Gómez.</td></tr>
-<tr><th align="left">Resultado esperado</th><td colspan="2">Se rechaza: &quot;El proveedor ya está dado de baja.&quot;. Gómez no cambia.</td></tr>
-<tr><th align="left">Resultado obtenido</th><td colspan="2">Igual al esperado (fase verde 1 de proveedores, 14/11/2026).</td></tr>
-<tr><th align="left">Estado de la prueba</th><td colspan="2">Aprobada</td></tr>
-</table>
-
-#### CP-1409 — La segunda operación espera y ve la baja
-
-<table style="width:100%">
-<tr><th colspan="3" align="left">Identificador del caso de prueba (CP-1409)</th></tr>
-<tr><th align="left">Título</th><td colspan="2">La segunda operación espera y ve la baja</td></tr>
-<tr><th align="left">Descripción</th><td colspan="2">Verifica que una baja o una modificación simultánea con la baja del mismo proveedor espere y vea la baja.</td></tr>
-<tr><th align="left">Tipo de prueba</th><td colspan="2">Unitaria (modelo, concurrencia), caja negra</td></tr>
-<tr><th align="left">Referencias</th><td colspan="2">CU-29, CU-30; D-773, D-779</td></tr>
-<tr><th align="left">Precondición</th><td colspan="2">El proveedor activo &quot;Distribuidora Pérez S.R.L.&quot; (ventas@perez.com.ar, dirección &quot;Av. San Martín 1234, Salta&quot;, teléfono 3874123456). El punto de contacto con pedidos simulado no devuelve pedidos.</td></tr>
-<tr><th rowspan="4" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>En una transacción, dar de baja a Pérez.</td></tr><tr><td>2</td><td>Antes de confirmarla, desde otra conexión, dar de baja a Pérez (primera variante) o modificar su nombre a &quot;Pérez Mayorista&quot; (segunda variante).</td></tr><tr><td>3</td><td>Confirmar la primera.</td></tr>
-<tr><th align="left">Resultado esperado</th><td colspan="2">La segunda operación espera a que termine la primera y se rechaza: &quot;El proveedor ya está dado de baja.&quot;. Pérez queda dado de baja con su nombre original.</td></tr>
 <tr><th align="left">Resultado obtenido</th><td colspan="2">Igual al esperado (fase verde 1 de proveedores, 14/11/2026).</td></tr>
 <tr><th align="left">Estado de la prueba</th><td colspan="2">Aprobada</td></tr>
 </table>
@@ -2421,6 +2395,162 @@ Los casos y las decisiones continúan la numeración global (CP-1386 y D-766 en 
 </table>
 
 
+### 24. La baja del proveedor con un pedido real (D-998)
+
+#### CP-1852 — La baja del proveedor con un pedido pendiente real
+
+<table style="width:100%">
+<tr><th colspan="3" align="left">Identificador del caso de prueba (CP-1852)</th></tr>
+<tr><th align="left">Título</th><td colspan="2">La baja del proveedor con un pedido pendiente real</td></tr>
+<tr><th align="left">Descripción</th><td colspan="2">Verifica, sin simular el punto de contacto, que un pedido pendiente frene la baja del proveedor.</td></tr>
+<tr><th align="left">Tipo de prueba</th><td colspan="2">Integración (modelos de proveedores y pedidos), caja negra</td></tr>
+<tr><th align="left">Referencias</th><td colspan="2">CU-30; D-774; D-998 (en el documento del modelo de pedidos, respuesta del autor 539)</td></tr>
+<tr><th align="left">Precondición</th><td colspan="2">Ninguna.</td></tr>
+<tr><th align="left">Datos de prueba</th><td colspan="2">El proveedor activo &quot;Distribuidora Pérez S.R.L.&quot;, con el pedido PED-00000001 Pendiente (20 MAR001), guardado directamente en la base, y &quot;López Herramientas&quot;, con el pedido PED-00000002 Recibido.</td></tr>
+<tr><th rowspan="3" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>Dar de baja a Pérez.</td></tr><tr><td>2</td><td>Dar de baja a López.</td></tr>
+<tr><th align="left">Resultado esperado</th><td colspan="2">Paso 1: se rechaza con &quot;El proveedor tiene pedidos o consultas de disponibilidad pendientes: PED-00000001.&quot; y Pérez sigue activo. Paso 2: López queda dado de baja (un pedido recibido no lo frena).</td></tr>
+<tr><th align="left">Estado de la prueba</th><td colspan="2">Aprobada</td></tr>
+</table>
+
+### 25. La consulta automática (paso 10a, D-1036 a D-1039)
+
+#### CP-1942 — La consulta automática
+
+<table style="width:100%">
+<tr><th colspan="3" align="left">Identificador del caso de prueba (CP-1942)</th></tr>
+<tr><th align="left">Título</th><td colspan="2">La consulta automática</td></tr>
+<tr><th align="left">Descripción</th><td colspan="2">Verifica que se consulte a los proveedores que tienen el producto en su catálogo, por su cantidad de reposición, y que salgan los correos y el anuncio.</td></tr>
+<tr><th align="left">Tipo de prueba</th><td colspan="2">Integración (modelos de proveedores, inventario y pedidos, tareas y correos), caja negra</td></tr>
+<tr><th align="left">Referencias</th><td colspan="2">CU-35 pasos 1 a 4; RF-03; D-1036, D-1037</td></tr>
+<tr><th align="left">Precondición</th><td colspan="2">Son las 10:00 del 20/11/2026. Hay un oyente de prueba en el anuncio de operaciones; los correos quedan en memoria y las tareas se ejecutan en el momento.</td></tr>
+<tr><th align="left">Datos de prueba</th><td colspan="2">En el inventario, el empaquetado activo MAR001 &quot;Martillo carpintero&quot; (stock 5, umbral 10, reposición 50) y CLV001 &quot;Caja de clavos 2 pulgadas&quot;. Los proveedores activos, con sus catálogos: Distribuidora Pérez S.R.L. (ventas@perez.com.ar), con LT-01 &quot;Martillo carpintero&quot; (MAR001, 9500,00); López Herramientas (contacto@lopez.com), con LH-9 &quot;Martillo carpintero&quot; (MAR001, 9800,00); Aguirre Hnos. (ventas@aguirre.com), con A-7 &quot;Martillo de carpintero&quot; (MAR001, 0,00); Sosa Herramientas, solo con S-2 &quot;Caja de clavos&quot; (CLV001, 1200,00). Ferretera Gómez, dado de baja, con G-1 (MAR001). La gerente Gabriela Gómez (gerente@gama.com).</td></tr>
+<tr><th rowspan="2" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>Iniciar la reposición automática de MAR001.</td></tr>
+<tr><th align="left">Resultado esperado</th><td colspan="2">CON-00000001, automática, sin usuario ni mensaje, Pendiente, creada a las 10:00 y con vencimiento el 22/11/2026 a las 10:00, a Aguirre Hnos., Distribuidora Pérez S.R.L. y López Herramientas (no a Sosa, que no tiene MAR001, ni a Ferretera Gómez, dada de baja), cada uno con 50 MAR001. Sale un correo a cada uno, &quot;Consulta de disponibilidad CON-00000001&quot;, con &quot;Gama necesita reponer el siguiente producto:&quot; y &quot;- Martillo carpintero (MAR001): 50&quot;, sin &quot;Productos consultados:&quot;, y su enlace; sus respuestas quedan enviadas. Se anunció &quot;Reposición automática&quot;, &quot;CON-00000001: Martillo carpintero (MAR001), 50 unidades&quot;.</td></tr>
+<tr><th align="left">Estado de la prueba</th><td colspan="2">Aprobada</td></tr>
+</table>
+
+#### CP-1943 — Cuándo no se inicia
+
+<table style="width:100%">
+<tr><th colspan="3" align="left">Identificador del caso de prueba (CP-1943)</th></tr>
+<tr><th align="left">Título</th><td colspan="2">Cuándo no se inicia</td></tr>
+<tr><th align="left">Descripción</th><td colspan="2">Verifica que no se inicie una reposición si el producto ya tiene un pedido pendiente o una consulta automática en curso, y que una manual no la impida.</td></tr>
+<tr><th align="left">Tipo de prueba</th><td colspan="2">Integración (modelos de proveedores, inventario y pedidos, tareas y correos), caja negra</td></tr>
+<tr><th align="left">Referencias</th><td colspan="2">CU-35 precondición y secuencia alternativa 2; D-1036; respuestas del autor 612 y 674</td></tr>
+<tr><th align="left">Precondición</th><td colspan="2">Son las 10:00 del 20/11/2026. Hay un oyente de prueba en el anuncio de operaciones; los correos quedan en memoria y las tareas se ejecutan en el momento.</td></tr>
+<tr><th align="left">Datos de prueba</th><td colspan="2">En el inventario, el empaquetado activo MAR001 &quot;Martillo carpintero&quot; (stock 5, umbral 10, reposición 50) y CLV001 &quot;Caja de clavos 2 pulgadas&quot;. Los proveedores activos, con sus catálogos: Distribuidora Pérez S.R.L. (ventas@perez.com.ar), con LT-01 &quot;Martillo carpintero&quot; (MAR001, 9500,00); López Herramientas (contacto@lopez.com), con LH-9 &quot;Martillo carpintero&quot; (MAR001, 9800,00); Aguirre Hnos. (ventas@aguirre.com), con A-7 &quot;Martillo de carpintero&quot; (MAR001, 0,00); Sosa Herramientas, solo con S-2 &quot;Caja de clavos&quot; (CLV001, 1200,00). Ferretera Gómez, dado de baja, con G-1 (MAR001). La gerente Gabriela Gómez (gerente@gama.com).</td></tr>
+<tr><th rowspan="7" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>Con el pedido manual PED-00000001 de la gerente a Pérez, Pendiente, con 20 MAR001, iniciar la reposición de MAR001.</td></tr><tr><td>2</td><td>Con el pedido automático PED-00000001 a Pérez, Pendiente, con 20 MAR001 (en lugar del anterior), iniciarla.</td></tr><tr><td>3</td><td>Con la consulta automática CON-00000001, Pendiente, con 50 MAR001, iniciarla.</td></tr><tr><td>4</td><td>Con la consulta automática CON-00000001, Respondida, con 50 MAR001, iniciarla.</td></tr><tr><td>5</td><td>Con la consulta manual CON-00000001 de la gerente, Pendiente, con 20 MAR001, iniciarla.</td></tr><tr><td>6</td><td>Con el pedido manual PED-00000001, Recibido, con 20 MAR001, iniciarla.</td></tr>
+<tr><th align="left">Resultado esperado</th><td colspan="2">Pasos 1 a 4: no se registra ninguna consulta nueva, no sale ningún correo y no se anuncia nada. Pasos 5 y 6: se registra la consulta automática (CON-00000002 en el paso 5; CON-00000001 en el 6) y se anuncia &quot;Reposición automática&quot;.</td></tr>
+<tr><th align="left">Estado de la prueba</th><td colspan="2">Aprobada</td></tr>
+</table>
+
+#### CP-1944 — Ningún proveedor tiene el producto
+
+<table style="width:100%">
+<tr><th colspan="3" align="left">Identificador del caso de prueba (CP-1944)</th></tr>
+<tr><th align="left">Título</th><td colspan="2">Ningún proveedor tiene el producto</td></tr>
+<tr><th align="left">Descripción</th><td colspan="2">Verifica que, sin proveedores con el producto en su catálogo, no se registre la consulta y se avise a todos.</td></tr>
+<tr><th align="left">Tipo de prueba</th><td colspan="2">Integración (modelos de proveedores, inventario y pedidos, tareas y correos), caja negra</td></tr>
+<tr><th align="left">Referencias</th><td colspan="2">CU-35; D-1036; respuestas del autor 611 y 668</td></tr>
+<tr><th align="left">Precondición</th><td colspan="2">Son las 10:00 del 20/11/2026. Hay un oyente de prueba en el anuncio de operaciones; los correos quedan en memoria y las tareas se ejecutan en el momento.</td></tr>
+<tr><th align="left">Datos de prueba</th><td colspan="2">En el inventario, el empaquetado activo PIN001 &quot;Pintura látex interior 4 L&quot; (stock 0, umbral 5, reposición 30). Los proveedores y los catálogos de los datos de CP-1942 (ninguno tiene PIN001).</td></tr>
+<tr><th rowspan="2" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>Iniciar la reposición automática de PIN001.</td></tr>
+<tr><th align="left">Resultado esperado</th><td colspan="2">No se registra ninguna consulta y no sale ningún correo. Se anunció &quot;Reposición automática&quot; como falla: &quot;No se pudo iniciar la reposición de Pintura látex interior 4 L (PIN001): ningún proveedor lo tiene en su catálogo.&quot;.</td></tr>
+<tr><th align="left">Estado de la prueba</th><td colspan="2">Aprobada</td></tr>
+</table>
+
+#### CP-1945 — Dos reposiciones al mismo tiempo
+
+<table style="width:100%">
+<tr><th colspan="3" align="left">Identificador del caso de prueba (CP-1945)</th></tr>
+<tr><th align="left">Título</th><td colspan="2">Dos reposiciones al mismo tiempo</td></tr>
+<tr><th align="left">Descripción</th><td colspan="2">Verifica que dos reposiciones del mismo producto al mismo tiempo registren una sola consulta.</td></tr>
+<tr><th align="left">Tipo de prueba</th><td colspan="2">Integración (modelos de proveedores e inventario, dos conexiones a la base), caja negra</td></tr>
+<tr><th align="left">Referencias</th><td colspan="2">CU-35 secuencia alternativa 2; D-1036</td></tr>
+<tr><th align="left">Precondición</th><td colspan="2">Son las 10:00 del 20/11/2026. Hay un oyente de prueba en el anuncio de operaciones; los correos quedan en memoria y las tareas se ejecutan en el momento.</td></tr>
+<tr><th align="left">Datos de prueba</th><td colspan="2">En el inventario, el empaquetado activo MAR001 &quot;Martillo carpintero&quot; (stock 5, umbral 10, reposición 50) y CLV001 &quot;Caja de clavos 2 pulgadas&quot;. Los proveedores activos, con sus catálogos: Distribuidora Pérez S.R.L. (ventas@perez.com.ar), con LT-01 &quot;Martillo carpintero&quot; (MAR001, 9500,00); López Herramientas (contacto@lopez.com), con LH-9 &quot;Martillo carpintero&quot; (MAR001, 9800,00); Aguirre Hnos. (ventas@aguirre.com), con A-7 &quot;Martillo de carpintero&quot; (MAR001, 0,00); Sosa Herramientas, solo con S-2 &quot;Caja de clavos&quot; (CLV001, 1200,00). Ferretera Gómez, dado de baja, con G-1 (MAR001). La gerente Gabriela Gómez (gerente@gama.com).</td></tr>
+<tr><th rowspan="2" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>Iniciar la reposición automática de MAR001 en dos conexiones a la vez.</td></tr>
+<tr><th align="left">Resultado esperado</th><td colspan="2">Una sola consulta automática, CON-00000001, con 50 MAR001; un solo anuncio &quot;Reposición automática&quot;.</td></tr>
+<tr><th align="left">Estado de la prueba</th><td colspan="2">Aprobada</td></tr>
+</table>
+
+#### CP-1946 — El punto de contacto
+
+<table style="width:100%">
+<tr><th colspan="3" align="left">Identificador del caso de prueba (CP-1946)</th></tr>
+<tr><th align="left">Título</th><td colspan="2">El punto de contacto</td></tr>
+<tr><th align="left">Descripción</th><td colspan="2">Verifica que el punto de contacto que usa inventario registre la consulta automática.</td></tr>
+<tr><th align="left">Tipo de prueba</th><td colspan="2">Integración (modelos de proveedores, inventario y pedidos, tareas y correos), caja negra</td></tr>
+<tr><th align="left">Referencias</th><td colspan="2">DEP-05; RF-03; D-1036</td></tr>
+<tr><th align="left">Precondición</th><td colspan="2">Son las 10:00 del 20/11/2026. Hay un oyente de prueba en el anuncio de operaciones; los correos quedan en memoria y las tareas se ejecutan en el momento.</td></tr>
+<tr><th align="left">Datos de prueba</th><td colspan="2">En el inventario, el empaquetado activo MAR001 &quot;Martillo carpintero&quot; (stock 5, umbral 10, reposición 50) y CLV001 &quot;Caja de clavos 2 pulgadas&quot;. Los proveedores activos, con sus catálogos: Distribuidora Pérez S.R.L. (ventas@perez.com.ar), con LT-01 &quot;Martillo carpintero&quot; (MAR001, 9500,00); López Herramientas (contacto@lopez.com), con LH-9 &quot;Martillo carpintero&quot; (MAR001, 9800,00); Aguirre Hnos. (ventas@aguirre.com), con A-7 &quot;Martillo de carpintero&quot; (MAR001, 0,00); Sosa Herramientas, solo con S-2 &quot;Caja de clavos&quot; (CLV001, 1200,00). Ferretera Gómez, dado de baja, con G-1 (MAR001). La gerente Gabriela Gómez (gerente@gama.com).</td></tr>
+<tr><th rowspan="2" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>Llamar a iniciar_reposicion_automatica con MAR001.</td></tr>
+<tr><th align="left">Resultado esperado</th><td colspan="2">CON-00000001, automática, Pendiente, con 50 MAR001, a los tres proveedores de CP-1942.</td></tr>
+<tr><th align="left">Estado de la prueba</th><td colspan="2">Aprobada</td></tr>
+</table>
+
+#### CP-1947 — Recorrido completo de la consulta automática
+
+<table style="width:100%">
+<tr><th colspan="3" align="left">Identificador del caso de prueba (CP-1947)</th></tr>
+<tr><th align="left">Título</th><td colspan="2">Recorrido completo de la consulta automática</td></tr>
+<tr><th align="left">Descripción</th><td colspan="2">Verifica CU-35 de principio a fin por las ventanas reales: el stock de un producto queda por debajo de su umbral y el sistema consulta a los proveedores que lo tienen en su catálogo.</td></tr>
+<tr><th align="left">Tipo de prueba</th><td colspan="2">Integración (recorrido completo del caso de uso: vistas, formularios, plantillas, modelos, tareas y correos), caja negra</td></tr>
+<tr><th align="left">Referencias</th><td colspan="2">CU-35; RF-03, RF-07; DEP-05; D-1036, D-1037</td></tr>
+<tr><th align="left">Precondición</th><td colspan="2">Una sesión del empleado (tiene los permisos de inventario y de proveedores). Son las 10:00 del 20/11/2026. Hay un oyente de prueba en el anuncio de operaciones; los correos quedan en memoria y las tareas se ejecutan en el momento.</td></tr>
+<tr><th align="left">Datos de prueba</th><td colspan="2">En el inventario, el empaquetado activo MAR001 &quot;Martillo carpintero&quot; (stock 12, umbral 10, reposición 50) y CLV001 &quot;Caja de clavos 2 pulgadas&quot;. Los proveedores activos, con sus catálogos: Distribuidora Pérez S.R.L. (ventas@perez.com.ar), con LT-01 &quot;Martillo carpintero&quot; (MAR001, 9500,00); López Herramientas (contacto@lopez.com), con LH-9 &quot;Martillo carpintero&quot; (MAR001, 9800,00); Aguirre Hnos. (ventas@aguirre.com), con A-7 &quot;Martillo de carpintero&quot; (MAR001, 0,00); Sosa Herramientas, solo con S-2 &quot;Caja de clavos&quot; (CLV001, 1200,00). Ferretera Gómez, dado de baja, con G-1 (MAR001). No hay consultas ni pedidos.</td></tr>
+<tr><th rowspan="4" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>El empleado modifica el umbral mínimo de MAR001 a 20 en la ventana del umbral y responde &quot;Sí&quot; a la pregunta por la reposición.</td></tr><tr><td>2</td><td>Abre la pestaña de las consultas de disponibilidad.</td></tr><tr><td>3</td><td>Distribuidora Pérez S.R.L. abre el enlace de su correo.</td></tr>
+<tr><th align="left">Resultado esperado</th><td colspan="2">Paso 1: la pantalla se recarga; salen los correos a Aguirre Hnos., Distribuidora Pérez S.R.L. y López Herramientas, con &quot;Gama necesita reponer el siguiente producto:&quot; y &quot;- Martillo carpintero (MAR001): 50&quot;; se anunció &quot;Reposición automática&quot;, &quot;CON-00000001: Martillo carpintero (MAR001), 50 unidades&quot;. Paso 2: CON-00000001, automática, Pendiente. Paso 3: la página de la respuesta, con 50 Martillo carpintero.</td></tr>
+<tr><th align="left">Estado de la prueba</th><td colspan="2">Aprobada</td></tr>
+</table>
+
+### 26. El cierre de la consulta automática (paso 10b, D-1040 y D-1041)
+
+#### CP-1951 — El cierre con ofertas pide el pedido automático
+
+<table style="width:100%">
+<tr><th colspan="3" align="left">Identificador del caso de prueba (CP-1951)</th></tr>
+<tr><th align="left">Título</th><td colspan="2">El cierre con ofertas pide el pedido automático</td></tr>
+<tr><th align="left">Descripción</th><td colspan="2">Verifica que, al responder el último proveedor de una consulta automática, se pida a la mejor oferta.</td></tr>
+<tr><th align="left">Tipo de prueba</th><td colspan="2">Integración (modelos de pedidos y proveedores, tareas y correos), caja negra</td></tr>
+<tr><th align="left">Referencias</th><td colspan="2">CU-34 secuencia alternativa 2; CU-102; D-1040</td></tr>
+<tr><th align="left">Precondición</th><td colspan="2">Son las 10:00 del 20/11/2026. Hay un oyente de prueba en el anuncio de operaciones; los correos quedan en memoria y las tareas se ejecutan en el momento; se puede simular que el servidor de correo no responde para una dirección.</td></tr>
+<tr><th align="left">Datos de prueba</th><td colspan="2">En el inventario, el empaquetado activo MAR001 &quot;Martillo carpintero&quot; (stock 5, umbral 10, reposición 50). Distribuidora Pérez S.R.L. (ventas@perez.com.ar), con LT-01 &quot;Martillo carpintero&quot; (MAR001, 9500,00) en su catálogo; López Herramientas (contacto@lopez.com), con LH-9 &quot;Martillo carpintero&quot; (MAR001, 9800,00). La gerente Gabriela Gómez (gerente@gama.com), activa. CON-00000001, automática, Pendiente, a Pérez y López, con 50 MAR001, con los correos enviados; López ya respondió 1500,00.</td></tr>
+<tr><th rowspan="2" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>Pérez responde por su enlace: MAR001 disponible a 1400,00.</td></tr>
+<tr><th align="left">Resultado esperado</th><td colspan="2">CON-00000001 se cierra y queda Finalizada, vinculada a PED-00000001, automático, a Pérez, con 50 MAR001 (70.000,00). Salen el correo de las respuestas listas, a la gerente, y el del pedido, a Pérez. Se anunciaron &quot;Respuestas de consulta listas&quot; y &quot;Pedido de reposición automática&quot;: &quot;PED-00000001 a Distribuidora Pérez S.R.L.: Martillo carpintero (MAR001), 50 unidades (consulta CON-00000001)&quot;.</td></tr>
+<tr><th align="left">Estado de la prueba</th><td colspan="2">Aprobada</td></tr>
+</table>
+
+#### CP-1952 — El cierre sin ofertas avisa
+
+<table style="width:100%">
+<tr><th colspan="3" align="left">Identificador del caso de prueba (CP-1952)</th></tr>
+<tr><th align="left">Título</th><td colspan="2">El cierre sin ofertas avisa</td></tr>
+<tr><th align="left">Descripción</th><td colspan="2">Verifica que una consulta automática sin ofertas quede finalizada, sin pedido, y se avise a todos.</td></tr>
+<tr><th align="left">Tipo de prueba</th><td colspan="2">Integración (modelos de pedidos y proveedores, tareas y correos), caja negra</td></tr>
+<tr><th align="left">Referencias</th><td colspan="2">CU-34 secuencia alternativa 1b; CU-35; D-1041</td></tr>
+<tr><th align="left">Precondición</th><td colspan="2">Son las 10:00 del 20/11/2026. Hay un oyente de prueba en el anuncio de operaciones; los correos quedan en memoria y las tareas se ejecutan en el momento; se puede simular que el servidor de correo no responde para una dirección.</td></tr>
+<tr><th align="left">Datos de prueba</th><td colspan="2">En el inventario, el empaquetado activo MAR001 &quot;Martillo carpintero&quot; (stock 5, umbral 10, reposición 50). Distribuidora Pérez S.R.L. (ventas@perez.com.ar), con LT-01 &quot;Martillo carpintero&quot; (MAR001, 9500,00) en su catálogo; López Herramientas (contacto@lopez.com), con LH-9 &quot;Martillo carpintero&quot; (MAR001, 9800,00). La gerente Gabriela Gómez (gerente@gama.com), activa. CON-00000001, automática, Pendiente, a Pérez y López, con 50 MAR001, con los correos enviados; López ya respondió sin el producto disponible.</td></tr>
+<tr><th rowspan="2" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>Pérez responde por su enlace: MAR001 no disponible.</td></tr>
+<tr><th align="left">Resultado esperado</th><td colspan="2">CON-00000001 queda Finalizada, sin pedido. Sale el correo de las respuestas listas a la gerente. Se anunció &quot;Reposición automática&quot; como falla: &quot;La reposición automática de Martillo carpintero (MAR001) no se concretó: ningún proveedor lo tiene disponible. Realice otro pedido.&quot;.</td></tr>
+<tr><th align="left">Estado de la prueba</th><td colspan="2">Aprobada</td></tr>
+</table>
+
+#### CP-1953 — Una consulta manual no pide sola
+
+<table style="width:100%">
+<tr><th colspan="3" align="left">Identificador del caso de prueba (CP-1953)</th></tr>
+<tr><th align="left">Título</th><td colspan="2">Una consulta manual no pide sola</td></tr>
+<tr><th align="left">Descripción</th><td colspan="2">Verifica que el cierre de una consulta manual con ofertas no haga un pedido.</td></tr>
+<tr><th align="left">Tipo de prueba</th><td colspan="2">Integración (modelos de pedidos y proveedores, tareas y correos), caja negra</td></tr>
+<tr><th align="left">Referencias</th><td colspan="2">CU-34 paso 3; D-1040; respuesta del autor 676</td></tr>
+<tr><th align="left">Precondición</th><td colspan="2">Son las 10:00 del 20/11/2026. Hay un oyente de prueba en el anuncio de operaciones; los correos quedan en memoria y las tareas se ejecutan en el momento; se puede simular que el servidor de correo no responde para una dirección.</td></tr>
+<tr><th align="left">Datos de prueba</th><td colspan="2">En el inventario, el empaquetado activo MAR001 &quot;Martillo carpintero&quot; (stock 5, umbral 10, reposición 50). Distribuidora Pérez S.R.L. (ventas@perez.com.ar), con LT-01 &quot;Martillo carpintero&quot; (MAR001, 9500,00) en su catálogo; López Herramientas (contacto@lopez.com), con LH-9 &quot;Martillo carpintero&quot; (MAR001, 9800,00). La gerente Gabriela Gómez (gerente@gama.com), activa. CON-00000001, manual, de la gerente, Pendiente, a Pérez y López, con 50 MAR001, con los correos enviados; López ya respondió 1500,00.</td></tr>
+<tr><th rowspan="2" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>Pérez responde por su enlace: MAR001 disponible a 1400,00.</td></tr>
+<tr><th align="left">Resultado esperado</th><td colspan="2">CON-00000001 queda Respondida, sin pedido; no se anuncia &quot;Pedido de reposición automática&quot; ni &quot;Reposición automática&quot;.</td></tr>
+<tr><th align="left">Estado de la prueba</th><td colspan="2">Aprobada</td></tr>
+</table>
+
 ---
 
 ## 4. Trazabilidad
@@ -2428,8 +2558,8 @@ Los casos y las decisiones continúan la numeración global (CP-1386 y D-766 en 
 | Documentación | Casos |
 |---|---|
 | CU-28 (alta de proveedor), CO-32 y su DSD | CP-1386 a CP-1398 |
-| CU-29 (modificación de proveedor), CO-33, CO-34 y su DSD | CP-1399 a CP-1402, CP-1409 |
-| CU-30 (baja de proveedor), CO-35, CO-36 y sus DSD | CP-1403 a CP-1409 |
+| CU-29 (modificación de proveedor), CO-33, CO-34 y su DSD | CP-1399 a CP-1402 |
+| CU-30 (baja de proveedor), CO-35, CO-36 y sus DSD | CP-1403 a CP-1407 |
 | RF-09 (registrar y modificar proveedores) | CP-1386, CP-1399 |
 | Modelo relacional (`Proveedor`) | CP-1390, CP-1393, CP-1394, CP-1397, CP-1410 |
 | Modelo relacional (`Consulta`), CU-32, CU-35, CO-37, CO-41, RF-07 | CP-1403, CP-1411 a CP-1418 |
@@ -2450,6 +2580,10 @@ Los casos y las decisiones continúan la numeración global (CP-1386 y D-766 en 
 | CU-34 (comparación de respuestas), RF-07: el cierre, el análisis y finalizar (D-975 a D-980) | CP-1794 a CP-1804 |
 | El admin del módulo (D-988, D-989): CU-29, CU-30 (lo que el admin respeta) | CP-1825 a CP-1831 |
 | La limpieza del inventario (D-280, D-990) | CP-1832, CP-1833 |
+| CU-30 con un pedido real (D-998, en el documento de pedidos) | CP-1852 |
+| CU-35 (consulta automática), RF-03, DEP-05 (D-1036, D-1037) | CP-1942 a CP-1946; el recorrido, CP-1947; en inventario, CP-110 y CP-232 |
+| El tope de la cantidad de reposición (D-1038) | En inventario, CP-85, CP-1304, CP-1305 y CP-1308 |
+| CU-34 secuencias alternativas 1b y 2: el cierre de la consulta automática (D-1040, D-1041, en el documento de pedidos) | CP-1951 a CP-1953 |
 
 ---
 
@@ -2485,3 +2619,5 @@ Anotados también en `Cambios_pendiente_documentacion2.md` (sección 1.1 y secci
 | CU-27 (excepción 2), CU-28 y CU-29 (excepción 4a) | Al subir el catálogo en el alta o la modificación, si no se encuentran por su título las columnas del código, del nombre o del precio, el sistema no lo rechaza: muestra las columnas del archivo, numeradas, con sus primeras filas, y el usuario elige en desplegables cuál es cada una; el catálogo se lee con esas columnas. Un archivo sin filas o de menos de tres columnas se sigue rechazando. Los catálogos que llegan por correo se siguen rechazando si falta una columna. | D-963 a D-965 |
 | CU-27 (paso 2, excepción 2), RF-08, modelo relacional (`ItemCatalogoPrecios.nombre_producto`) | El nombre de cada producto del catálogo es obligatorio: una fila sin nombre rechaza el catálogo. Un catálogo nuevo actualiza solo el precio de las filas que ya estaban (el nombre guardado se conserva). | D-968, D-969 |
 | CU-34 (pasos 2 y 3) y el modelo relacional (enum `estado_consulta`) | La consulta se cierra cuando respondieron todos los proveedores a los que les llegó el correo, o a las 48 horas (una tarea cada hora); queda "Respondida" (estado nuevo) hasta que el usuario la finaliza (o hace el pedido, con pedidos), o "Finalizada" directamente si no hay ninguna oferta. Se avisa por el sistema y por correo a quien la hizo. El análisis ordena por la cantidad de productos disponibles, el precio total y el nombre del proveedor. "Respondida" cuenta como pendiente para las bajas. | D-975 a D-980 |
+| CU-35 (pasos 2 y 3, secuencia alternativa 2) | Se consulta a los proveedores activos que tienen el producto vinculado en su catálogo; no se inicia si el producto está en un pedido pendiente (manual o automático) o en una consulta automática pendiente o respondida; sin proveedores, se avisa a todos y no se registra la consulta. El correo dice &quot;Gama necesita reponer el siguiente producto:&quot;. | D-1036, D-1037 |
+| Modelo relacional (`ProductoEmpaquetado.cant_reposicion`) | No puede superar 100.000 (lo que acepta una consulta por producto). | D-1038 |

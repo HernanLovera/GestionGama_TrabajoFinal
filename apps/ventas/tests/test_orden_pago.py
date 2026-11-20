@@ -91,13 +91,6 @@ def reloj():
         yield congelado
 
 
-@pytest.fixture(autouse=True)
-def reposicion():
-    """La reposición automática (módulo de pedidos), simulada."""
-    with patch("apps.inventario.models.iniciar_reposicion_automatica") as simulador:
-        yield simulador
-
-
 @pytest.fixture
 def productos(datos_paquete):
     """
@@ -293,21 +286,35 @@ class TestDatosDeLaOrden:
 
 class TestReposicionAlCrear:
     def test_crear_inicia_la_reposicion(
-        self, cajero, productos, reposicion, django_capture_on_commit_callbacks
+        self, cajero, productos, django_capture_on_commit_callbacks
     ):
         """[CP-716]"""
+        from apps.proveedores.models import CatalogoPrecios, Consulta, Proveedor
+
+        perez = Proveedor.crear("Distribuidora Pérez S.R.L.", "ventas@perez.com.ar", "", "")
+        CatalogoPrecios.objects.create(proveedor=perez).items.create(
+            cod_prod_prov="T-40",
+            nombre_producto="Tornillos 6x40",
+            cod_producto="TOR001",
+            precio_compra=Decimal("900.00"),
+        )
         with django_capture_on_commit_callbacks(execute=True):
             orden = OrdenPago.crear(cajero, [("TOR001", d("31"))], "")
 
         assert stock("TOR001") == 9
-        assert reposicion.call_count == 1
-        assert reposicion.call_args.args[0].pk == productos.tornillo.pk
+        # La consulta automática real, a Pérez, por la cantidad de reposición.
+        consulta = Consulta.objects.get()
+        assert consulta.es_automatica is True
+        assert [
+            (r.proveedor, r.items.get().producto.cod_producto) for r in consulta.respuestas.all()
+        ] == [(perez, "TOR001")]
 
         with django_capture_on_commit_callbacks(execute=True):
             orden.terminar("Cancelada")
 
         assert stock("TOR001") == 40
-        assert reposicion.call_count == 1
+        # La consulta sigue registrada y no se registra otra.
+        assert list(Consulta.objects.all()) == [consulta]
 
 
 @pytest.mark.django_db(transaction=True)

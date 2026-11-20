@@ -28,13 +28,15 @@ El nombre del producto aparece entre comillas en esos mensajes (en el HTML, &quo
 Puntos de contacto simulados (D-43: solo en las fronteras):
   - permisos (DEP-08): para un usuario sin el permiso de modificar productos se quita
     ese permiso de la respuesta provisoria de permisos;
-  - proveedores (DEP-05): iniciar_reposicion_automatica, donde lo usa la pantalla;
+  - proveedores (DEP-05): iniciar_reposicion_automatica, solo para su falla (CP-227);
+    en las demás pruebas es la real (D-1043);
   - notificaciones: un oyente de prueba anotado en la señal operacion_realizada;
   - base de datos: para simular una falla inesperada, el guardado lanza DatabaseError.
 """
 
 import html
 import re
+from decimal import Decimal
 from unittest.mock import patch
 
 import pytest
@@ -43,8 +45,11 @@ from django.urls import reverse
 
 from apps.comun.operaciones import operacion_realizada
 from apps.inventario.models import Producto, ProductoEmpaquetado
+from apps.proveedores.models import Consulta
 from apps.usuarios.tests.ayudantes import crear_usuario, rol_sin_permiso
 from apps.roles.models import Rol
+
+from .test_models import proveedor_con, reposiciones
 
 URL_FORMULARIO = "inventario:editar_umbral"
 URL_GUARDAR = "inventario:confirmar_umbral"  # "Guardar": pide la confirmación
@@ -103,13 +108,6 @@ def sin_permiso_de_modificar(usuario):
 
 
 @pytest.fixture
-def reposicion():
-    """Proveedores simulado (DEP-05): se registra cada pedido de reposición."""
-    with patch(REPOSICION) as simulado:
-        yield simulado
-
-
-@pytest.fixture
 def anuncios():
     """Oyente de prueba en lugar del módulo de notificaciones (RNF-10, D-79)."""
     recibidos = []
@@ -151,7 +149,7 @@ class TestAccesoUmbral:
         assert (url(URL_FORMULARIO, paquete) in contenido) is con_permiso
 
     def test_sin_el_permiso_de_modificar(
-        self, cliente, paquete, sin_permiso_de_modificar, anuncios, reposicion
+        self, cliente, paquete, sin_permiso_de_modificar, anuncios
     ):
         """[CP-219]"""
         respuestas = [cliente.get(url(URL_FORMULARIO, paquete), HTTP_HX_REQUEST="true")]
@@ -162,7 +160,7 @@ class TestAccesoUmbral:
         paquete.refresh_from_db()
         assert paquete.umbral_minimo == 10
         assert anuncios == []
-        reposicion.assert_not_called()
+        assert reposiciones(anuncios) == []
 
 
 class TestModificarUmbral:
@@ -178,7 +176,7 @@ class TestModificarUmbral:
         "nombre_url", [URL_FORMULARIO, URL_GUARDAR, URL_CONFIRMAR, URL_REPONER]
     )
     def test_producto_inexistente_dado_de_baja_o_fraccionado(
-        self, request, cliente, paquete, anuncios, reposicion, caso, nombre_url
+        self, request, cliente, paquete, anuncios, caso, nombre_url
     ):
         """[CP-221]"""
         if caso == "inexistente":
@@ -198,7 +196,7 @@ class TestModificarUmbral:
 
         assert "no existe" in pagina(respuesta)
         assert anuncios == []
-        reposicion.assert_not_called()
+        assert reposiciones(anuncios) == []
 
     def test_guardar_pide_confirmacion_sin_modificar(self, cliente, paquete, anuncios):
         """[CP-222]"""
@@ -223,7 +221,7 @@ class TestModificarUmbral:
     # umbral todavía es "Stock ideal", D-11). En los dos casos no hay pregunta.
     @pytest.mark.parametrize("umbral", ["30", "40"])
     def test_confirmar_sin_quedar_por_debajo_del_umbral(
-        self, cliente, usuario, paquete, anuncios, reposicion, umbral
+        self, cliente, usuario, paquete, anuncios, umbral
     ):
         """[CP-224]"""
         respuesta = enviar(cliente, URL_CONFIRMAR, paquete, umbral)
@@ -242,14 +240,14 @@ class TestModificarUmbral:
                 "error": None,
             }
         ]
-        reposicion.assert_not_called()
+        assert reposiciones(anuncios) == []
         contenido = pagina(cliente.get(reverse(URL_INVENTARIO)))
         mensaje = "umbral mínimo de &quot;caja de tornillos 6x40&quot; modificado con éxito"
         assert mensaje in contenido
         assert contenido.index(mensaje) < contenido.index('id="tabla-productos"')
 
     def test_confirmar_quedando_por_debajo_pregunta_por_la_reposicion(
-        self, cliente, usuario, paquete, anuncios, reposicion
+        self, cliente, usuario, paquete, anuncios
     ):
         """[CP-225]"""
         respuesta = enviar(cliente, URL_CONFIRMAR, paquete, "50")  # stock 40 < 50
@@ -264,30 +262,40 @@ class TestModificarUmbral:
         assert paquete.umbral_minimo == 50
         assert paquete.estado_stock == "Stock bajo"
         assert len(anuncios) == 1 and anuncios[0]["exito"] is True
-        reposicion.assert_not_called()
+        assert reposiciones(anuncios) == []
         # Con "No", la pantalla se recarga y muestra el mensaje de éxito.
         assert "modificado con éxito" in pagina(cliente.get(reverse(URL_INVENTARIO)))
 
-    def test_si_inicia_la_reposicion_y_recarga(self, cliente, paquete, anuncios, reposicion):
+    def test_si_inicia_la_reposicion_y_recarga(
+        self, cliente, paquete, anuncios, django_capture_on_commit_callbacks
+    ):
         """[CP-226]"""
+        perez = proveedor_con(paquete)
         enviar(cliente, URL_CONFIRMAR, paquete, "50")
 
-        respuesta = enviar(cliente, URL_REPONER, paquete)
+        with django_capture_on_commit_callbacks(execute=True):
+            respuesta = enviar(cliente, URL_REPONER, paquete)
 
         assert respuesta.headers.get("HX-Refresh") == "true"
-        reposicion.assert_called_once()
-        assert reposicion.call_args.args[0].pk == paquete.pk
-        assert len(anuncios) == 1  # la reposición no es otra operación
+        # La consulta automática real, a Pérez, por la cantidad de reposición.
+        consulta = Consulta.objects.get()
+        assert [(r.proveedor, r.items.get().producto) for r in consulta.respuestas.all()] == [
+            (perez, paquete)
+        ]
+        # El umbral se anunció al confirmarlo; ahora, solo la reposición.
+        assert [a["operacion"] for a in anuncios] == [
+            "Modificación de umbral mínimo",
+            "Reposición automática",
+        ]
         assert "modificado con éxito" in pagina(cliente.get(reverse(URL_INVENTARIO)))
 
-    def test_si_falla_el_aviso_a_proveedores_el_umbral_se_mantiene(
-        self, cliente, paquete, reposicion
-    ):
+    def test_si_falla_el_aviso_a_proveedores_el_umbral_se_mantiene(self, cliente, paquete):
         """[CP-227]"""
         enviar(cliente, URL_CONFIRMAR, paquete, "50")
-        reposicion.side_effect = RuntimeError("proveedores no responde")
 
-        respuesta = enviar(cliente, URL_REPONER, paquete)
+        # Proveedores falla: se simula, porque con el módulo real no se puede provocar.
+        with patch(REPOSICION, side_effect=RuntimeError("proveedores no responde")):
+            respuesta = enviar(cliente, URL_REPONER, paquete)
 
         assert respuesta.headers.get("HX-Refresh") == "true"
         paquete.refresh_from_db()
@@ -326,9 +334,7 @@ class TestModificarUmbral:
         assert paquete.umbral_minimo == 10
         assert anuncios == []
 
-    def test_falla_inesperada_al_modificar_el_umbral(
-        self, cliente, usuario, paquete, anuncios, reposicion
-    ):
+    def test_falla_inesperada_al_modificar_el_umbral(self, cliente, usuario, paquete, anuncios):
         """[CP-231]"""
         with patch.object(
             ProductoEmpaquetado, "save", side_effect=DatabaseError("conexión perdida")
@@ -347,7 +353,7 @@ class TestModificarUmbral:
                 "error": "conexión perdida",
             }
         ]
-        reposicion.assert_not_called()
+        assert reposiciones(anuncios) == []
         contenido = pagina(cliente.get(reverse(URL_INVENTARIO)))
         assert "no se pudo" in contenido
         assert contenido.index("no se pudo") < contenido.index('id="tabla-productos"')
@@ -359,13 +365,34 @@ class TestModificarUmbral:
 
 
 class TestIntegracionReposicionDesdeUmbral:
-    @pytest.mark.skip(reason="Pendiente: módulo de proveedores no implementado (DEP-05).")
-    def test_si_inicia_una_consulta_de_reposicion(self, cliente, paquete):
+    def test_si_inicia_una_consulta_de_reposicion(
+        self, cliente, paquete, django_capture_on_commit_callbacks
+    ):
         """[CP-232]"""
+        from apps.proveedores.models import CatalogoPrecios, Consulta, ItemConsulta, Proveedor
+
+        perez = Proveedor.crear("Distribuidora Pérez S.R.L.", "ventas@perez.com.ar", "", "")
+        CatalogoPrecios.objects.create(proveedor=perez).items.create(
+            cod_prod_prov="T-40",
+            nombre_producto="Tornillos 6x40",
+            cod_producto=paquete.cod_producto,
+            precio_compra=Decimal("900.00"),
+        )
+
         enviar(cliente, URL_CONFIRMAR, paquete, "50")
-        enviar(cliente, URL_REPONER, paquete)
-        # Verificación: existe una consulta de disponibilidad automática pendiente
-        # para el paquete, por su cantidad de reposición (CU-35).
+        with django_capture_on_commit_callbacks(execute=True):
+            enviar(cliente, URL_REPONER, paquete)
+
+        # Una consulta automática pendiente, a Pérez, por su cantidad de reposición.
+        consulta = Consulta.objects.get()
+        assert (consulta.es_automatica, consulta.estado) == (True, "Pendiente")
+        assert list(
+            ItemConsulta.objects.values_list(
+                "respuesta__proveedor__nombre_proveedor",
+                "producto__cod_producto",
+                "cant_solicitada",
+            )
+        ) == [("Distribuidora Pérez S.R.L.", "TOR001", 20)]
 
 
 # ############################################################################
@@ -429,9 +456,7 @@ class TestDatosControladosUmbral:
 
 
 class TestUmbralDeUnProductoDadoDeBaja:
-    def test_al_confirmar_el_producto_se_dio_de_baja(
-        self, cliente, paquete_fraccionable, anuncios, reposicion
-    ):
+    def test_al_confirmar_el_producto_se_dio_de_baja(self, cliente, paquete_fraccionable, anuncios):
         """[CP-1030]"""
         paquete = paquete_fraccionable
         no_se_puede = "No se puede modificar: el producto está dado de baja."

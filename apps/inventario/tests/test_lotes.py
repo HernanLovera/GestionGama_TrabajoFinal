@@ -48,7 +48,6 @@ A_LAS_1030 = timezone.make_aware(datetime(2026, 10, 18, 10, 30))
 
 # Puntos de contacto con otros módulos: se reemplazan donde inventario los usa.
 AVISO_A_DESCUENTOS = "apps.inventario.models.actualizar_descuento_expiracion"  # DEP-11
-REPOSICION = "apps.inventario.models.iniciar_reposicion_automatica"  # DEP-05
 NOTIFICAR_PROMOCION = "apps.clientes.servicios.notificar_promocion"
 
 
@@ -98,13 +97,6 @@ def cambiar_stock(producto, cantidad):
     """Cambia el stock como lo hace un proceso del sistema (una venta, un pedido; D-179)."""
     producto.cant_stock = cantidad
     producto.save()
-
-
-@pytest.fixture(autouse=True)
-def sin_reposicion():
-    """La reposición automática (DEP-05) se simula: estas pruebas no la ejercitan (D-43)."""
-    with patch(REPOSICION) as simulador:
-        yield simulador
 
 
 @pytest.fixture

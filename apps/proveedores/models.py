@@ -35,7 +35,7 @@ from django.utils import timezone
 
 from apps.comun.operaciones import operacion_realizada
 from apps.inventario.models import validar_codigo
-from apps.pedidos.servicios import pedidos_pendientes_del_proveedor
+from apps.pedidos.servicios import pedidos_pendientes_del_proveedor, producto_en_pedido_pendiente
 
 from .catalogo import leer_catalogo, sin_tildes
 
@@ -415,7 +415,7 @@ class Proveedor(models.Model):
         if self.baja:
             raise ValidationError("El proveedor ya está dado de baja.")
         if para_la_baja:
-            pendientes = list(pedidos_pendientes_del_proveedor(self))
+            pendientes = [pedido.cod_pedido for pedido in pedidos_pendientes_del_proveedor(self)]
             pendientes += [consulta.cod_consulta for consulta in self.consultas_pendientes()]
             if pendientes:
                 raise ValidationError(
@@ -639,6 +639,106 @@ class Consulta(models.Model):
             )
         return consulta
 
+    @classmethod
+    def consulta_automatica(cls, producto):
+        """
+        Inicia la reposición del producto empaquetado que quedó por debajo de su
+        umbral: registra la consulta automática (sin usuario ni mensaje) a los
+        proveedores activos que lo tienen vinculado en su catálogo, con su
+        cantidad de reposición, y la anuncia a todos. Al terminar de guardarla,
+        pide la tarea que les manda los correos, como la manual.
+
+        No se inicia si el producto está en un pedido pendiente o en una
+        consulta automática pendiente o respondida. Si ningún proveedor lo tiene
+        en su catálogo, no registra nada y lo anuncia como falla.
+
+        Con el producto bloqueado y releído: dos reposiciones del mismo producto
+        al mismo tiempo registran una sola consulta (la segunda la encuentra).
+        Devuelve la consulta, o None si no se registró.
+        """
+        from apps.inventario.models import ProductoEmpaquetado
+        from apps.ventas.models import siguiente_codigo
+
+        from .tasks import enviar_correos_de_consulta
+
+        with transaction.atomic():
+            vigente = ProductoEmpaquetado.objects.select_for_update().get(pk=producto.pk)
+            en_curso = cls.objects.filter(
+                es_automatica=True,
+                estado__in=[cls.Estado.PENDIENTE, cls.Estado.RESPONDIDA],
+                respuestas__items__producto=vigente,
+            ).exists()
+            if en_curso or producto_en_pedido_pendiente(vigente):
+                return None
+
+            proveedores = list(
+                Proveedor.objects.filter(
+                    baja=False, catalogo__items__cod_producto=vigente.cod_producto
+                )
+                .distinct()
+                .order_by("nombre_proveedor", "pk")
+            )
+            consulta = None
+            if proveedores:
+                ahora = timezone.now()
+                consulta = cls(
+                    cod_consulta=siguiente_codigo(cls, "CON"),
+                    usuario=None,
+                    es_automatica=True,
+                    fecha_hora_creacion=ahora,
+                    fecha_hora_expiracion=ahora + PLAZO_DE_LA_CONSULTA,
+                    mensaje="",
+                    estado=cls.Estado.PENDIENTE,
+                )
+                consulta.full_clean()
+                consulta.save()
+                for proveedor in proveedores:
+                    respuesta = RespuestaProveedor(
+                        proveedor=proveedor,
+                        consulta=consulta,
+                        estado=RespuestaProveedor.Estado.PENDIENTE,
+                        codigo_enlace=hashlib.sha256(
+                            secrets.token_urlsafe(32).encode()
+                        ).hexdigest(),
+                        enviado=False,
+                    )
+                    respuesta.full_clean()
+                    respuesta.save()
+                    item = ItemConsulta(
+                        respuesta=respuesta,
+                        producto=vigente,
+                        cant_solicitada=vigente.cant_reposicion,
+                    )
+                    item.full_clean()
+                    item.save()
+                # robust: si no se puede pedir la tarea, la consulta queda
+                # registrada y el error, en el log.
+                transaction.on_commit(
+                    lambda: enviar_correos_de_consulta.delay(consulta.pk), robust=True
+                )
+
+        producto_y_codigo = f"{vigente.nombre} ({vigente.cod_producto})"
+        if consulta is None:
+            detalle = (
+                f"No se pudo iniciar la reposición de {producto_y_codigo}: ningún proveedor lo "
+                "tiene en su catálogo."
+            )
+        else:
+            cantidad = vigente.cant_reposicion
+            detalle = (
+                f"{consulta.cod_consulta}: {producto_y_codigo}, {cantidad} "
+                f"{'unidad' if cantidad == 1 else 'unidades'}"
+            )
+        operacion_realizada.send_robust(
+            sender=None,
+            usuario=None,
+            operacion="Reposición automática",
+            detalle=detalle,
+            exito=consulta is not None,
+            error=None,
+        )
+        return consulta
+
     def analisis(self):
         """
         El análisis de las respuestas: las ofertas (las respuestas con al menos
@@ -704,12 +804,16 @@ class Consulta(models.Model):
         los que les llegó el correo o si pasó su vencimiento (a la hora justa
         todavía no): queda respondida si hay al menos una oferta, o finalizada
         si no hay ninguna. Lo avisa y, al terminar de guardar, pide el correo
-        para quien la hizo. Devuelve si la cerró.
+        para quien la hizo. Una automática con ofertas pide además el pedido a
+        la mejor (en segundo plano); sin ofertas, avisa a todos que la
+        reposición no se concretó. Devuelve si la cerró.
 
         Con la consulta bloqueada y releída: dos cierres al mismo tiempo la
         cierran una sola vez (el segundo la encuentra cerrada).
         """
-        # Se importa acá: las tareas del módulo usan sus modelos.
+        # Se importan acá: las tareas usan los modelos.
+        from apps.pedidos.tasks import realizar_pedido_automatico
+
         from .tasks import enviar_correo_de_respuestas
 
         ahora = ahora or timezone.now()
@@ -732,6 +836,11 @@ class Consulta(models.Model):
             transaction.on_commit(
                 lambda: enviar_correo_de_respuestas.delay(consulta.pk), robust=True
             )
+            # Una automática con ofertas termina sola en el pedido a la mejor.
+            if consulta.es_automatica and analisis["ofertas"]:
+                transaction.on_commit(
+                    lambda: realizar_pedido_automatico.delay(consulta.pk), robust=True
+                )
         self.refresh_from_db()
         if analisis["ofertas"]:
             detalle = (
@@ -748,6 +857,25 @@ class Consulta(models.Model):
             exito=True,
             error=None,
         )
+        if self.es_automatica and not analisis["ofertas"]:
+            # La reposición no se concretó: hay que reponer el producto por otro
+            # lado. Todos los proveedores recibieron los mismos productos.
+            primera = self.respuestas.order_by("pk").first()
+            productos = ", ".join(
+                f"{item.producto.nombre} ({item.producto.cod_producto})"
+                for item in primera.items.select_related("producto").order_by("pk")
+            )
+            operacion_realizada.send_robust(
+                sender=None,
+                usuario=None,
+                operacion="Reposición automática",
+                detalle=(
+                    f"La reposición automática de {productos} no se concretó: ningún proveedor lo "
+                    "tiene disponible. Realice otro pedido."
+                ),
+                exito=False,
+                error=None,
+            )
         return True
 
     @classmethod
@@ -1309,6 +1437,20 @@ class ItemCatalogoPrecios(models.Model):
 
     def __str__(self):
         return f"{self.cod_prod_prov} — {self.nombre_producto}"
+
+    @classmethod
+    def datos_para_pedido(cls):
+        """
+        Las filas de los catálogos que se pueden pedir: de un proveedor activo,
+        vinculadas a un producto empaquetado activo y con precio mayor a 0.
+        """
+        from apps.inventario.models import ProductoEmpaquetado
+
+        return cls.objects.filter(
+            catalogo__proveedor__baja=False,
+            precio_compra__gt=0,
+            cod_producto__in=ProductoEmpaquetado.objects.filter(baja=False).values("cod_producto"),
+        )
 
 
 class ArchivoExcel(models.Model):

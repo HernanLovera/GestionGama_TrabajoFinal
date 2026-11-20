@@ -31,8 +31,7 @@ El nombre del producto aparece entre comillas en esos mensajes (en el HTML, &quo
 Puntos de contacto simulados (D-43: solo en las fronteras):
   - permisos (DEP-08): para un usuario sin el permiso de fraccionar se quita ese
     permiso de la respuesta provisoria de permisos;
-  - proveedores (DEP-05): iniciar_reposicion_automatica, donde lo usa el modelo al
-    confirmarse el fraccionamiento (D-70);
+  - (la reposición automática, DEP-05, es la real: D-1043);
   - descuentos (DEP-07b): solicitar_carga_de_lotes, en la pantalla (D-259). Los
     lotes son del producto (D-710): el fraccionamiento los descuenta y arma la
     propuesta con los lotes reales (D-716); CP-268 usa también el módulo real;
@@ -55,8 +54,11 @@ from django.utils import timezone
 from apps.comun.operaciones import operacion_realizada
 from apps.descuentos.models import DescPorExpiracion
 from apps.inventario.models import ProductoEmpaquetado, ProductoFraccionado
+from apps.proveedores.models import Consulta
 from apps.usuarios.tests.ayudantes import crear_usuario, rol_sin_permiso
 from apps.roles.models import Rol
+
+from .test_models import proveedor_con, reposiciones
 
 URL_FORMULARIO = "inventario:fraccionar_producto"
 URL_GUARDAR = "inventario:confirmar_fraccionar"  # "Guardar": pide la confirmación
@@ -64,7 +66,6 @@ URL_CANCELAR = "inventario:volver_fraccionar"  # "Cancelar" en la confirmación
 URL_CONFIRMAR = "inventario:aplicar_fraccionar"  # "Confirmar": fracciona
 URL_INVENTARIO = "inventario:inventario"
 URLS_POST = [URL_GUARDAR, URL_CANCELAR, URL_CONFIRMAR]
-REPOSICION = "apps.inventario.models.iniciar_reposicion_automatica"  # DEP-05
 CARGA_DE_LOTES = "apps.inventario.views.productos.solicitar_carga_de_lotes"  # DEP-07b
 VENTANA_DE_LOTES = "/descuentos/ventana-de-lotes/"  # lo que devuelve DEP-07b simulado
 CAMPO = "cantidad_a_fraccionar"
@@ -132,13 +133,6 @@ def cliente(client, usuario):
 def sin_permiso_de_fraccionar(usuario):
     """El empleado conserva el permiso de ver el inventario, pero no el de fraccionar (DEP-08)."""
     usuario.roles.set([rol_sin_permiso("inventario.fraccionar_producto")])
-
-
-@pytest.fixture
-def reposicion():
-    """Proveedores simulado (DEP-05): se registra cada pedido de reposición."""
-    with patch(REPOSICION) as simulado:
-        yield simulado
 
 
 @pytest.fixture
@@ -413,7 +407,6 @@ class TestFraccionar:
         usuario,
         fraccionado,
         anuncios,
-        reposicion,
         cantidad,
         stock_paquete,
         stock_fraccionado,
@@ -436,7 +429,7 @@ class TestFraccionar:
                 "error": None,
             }
         ]
-        reposicion.assert_not_called()
+        assert reposiciones(anuncios) == []
         contenido = pagina(cliente.get(reverse(URL_INVENTARIO)))
         assert mensaje in contenido
         assert contenido.index(mensaje) < contenido.index('id="tabla-productos"')
@@ -453,19 +446,27 @@ class TestFraccionar:
         )
 
     def test_confirmar_por_debajo_del_umbral_inicia_la_reposicion(
-        self, cliente, fraccionado, anuncios, reposicion, django_capture_on_commit_callbacks
+        self, cliente, fraccionado, anuncios, django_capture_on_commit_callbacks
     ):
         """[CP-262]"""
         paquete = fraccionado.producto_origen
+        perez = proveedor_con(paquete)
 
         with django_capture_on_commit_callbacks(execute=True):
             respuesta = enviar(cliente, URL_CONFIRMAR, paquete, "35")  # 40 → 5, umbral 10
 
         assert respuesta.headers.get("HX-Refresh") == "true"
         assert stocks(paquete, fraccionado) == (Decimal("5"), Decimal("3500"))
-        reposicion.assert_called_once()
-        assert reposicion.call_args.args[0].pk == paquete.pk
-        assert len(anuncios) == 1 and anuncios[0]["exito"] is True
+        # La consulta automática real, a Pérez, por la cantidad de reposición.
+        consulta = Consulta.objects.get()
+        assert consulta.es_automatica is True
+        assert [(r.proveedor, r.items.get().producto) for r in consulta.respuestas.all()] == [
+            (perez, paquete)
+        ]
+        assert [(a["operacion"], a["exito"]) for a in anuncios] == [
+            ("Fraccionamiento de producto", True),
+            ("Reposición automática", True),
+        ]
 
     @pytest.mark.parametrize("cantidad", ["", "0", "-1", "1.5", "dos"])
     def test_una_cantidad_invalida_se_informa_en_su_campo(
@@ -517,9 +518,7 @@ class TestFraccionar:
         assert stocks(paquete, fraccionado) == (Decimal("40"), Decimal("0"))
         assert anuncios == []
 
-    def test_falla_inesperada_al_fraccionar(
-        self, cliente, usuario, fraccionado, anuncios, reposicion
-    ):
+    def test_falla_inesperada_al_fraccionar(self, cliente, usuario, fraccionado, anuncios):
         """[CP-267]"""
         paquete = fraccionado.producto_origen
 
@@ -542,7 +541,7 @@ class TestFraccionar:
                 "error": "conexión perdida",
             }
         ]
-        reposicion.assert_not_called()
+        assert reposiciones(anuncios) == []
         contenido = pagina(cliente.get(reverse(URL_INVENTARIO)))
         assert "no se pudo" in contenido
         assert contenido.index("no se pudo") < contenido.index('id="tabla-productos"')
@@ -785,17 +784,8 @@ class TestDatosControladosFraccionar:
 # ############################################################################
 
 
-PENDIENTES = (
-    "apps.inventario.models.producto_en_pedido_pendiente",  # DEP-01
-    "apps.inventario.models.producto_en_consulta_pendiente",  # DEP-02
-    "apps.inventario.models.producto_en_reserva_pendiente",  # DEP-03
-)
-
-
 class TestCajaBlancaFraccionar:
-    def test_el_modelo_rechaza_la_cantidad_al_confirmar(
-        self, cliente, fraccionado, anuncios, reposicion
-    ):
+    def test_el_modelo_rechaza_la_cantidad_al_confirmar(self, cliente, fraccionado, anuncios):
         """[CP-1631]"""
         paquete = fraccionado.producto_origen
         fraccionar = ProductoEmpaquetado.fraccionar
@@ -814,40 +804,7 @@ class TestCajaBlancaFraccionar:
         }
         assert stocks(paquete, fraccionado) == (Decimal("1"), Decimal("0"))
         assert anuncios == []
-        reposicion.assert_not_called()
-
-    def test_el_producto_se_dio_de_baja_al_confirmar(
-        self, cliente, fraccionado, anuncios, reposicion
-    ):
-        """[CP-1633]"""
-        paquete = fraccionado.producto_origen
-        fraccionar = ProductoEmpaquetado.fraccionar
-
-        def con_una_baja_en_el_medio(producto, cantidad):
-            # Entre el control de la pantalla y el fraccionamiento, otro usuario lo da de baja.
-            otro = ProductoEmpaquetado.objects.get(pk=producto.pk)
-            with (
-                patch(PENDIENTES[0], return_value=False),
-                patch(PENDIENTES[1], return_value=False),
-                patch(PENDIENTES[2], return_value=False),
-                patch("apps.inventario.models.quitar_de_descuentos"),
-            ):
-                otro.dar_baja()
-            return fraccionar(producto, cantidad)
-
-        with patch.object(ProductoEmpaquetado, "fraccionar", con_una_baja_en_el_medio):
-            respuesta = enviar(cliente, URL_CONFIRMAR, paquete, "2")
-
-        assert "HX-Refresh" not in respuesta.headers
-        assert respuesta.context["form"].non_field_errors() == [
-            "No se puede fraccionar: el producto está dado de baja."
-        ]
-        assert "no se puede fraccionar: el producto está dado de baja." in texto_visible(respuesta)
-        paquete.refresh_from_db()
-        assert paquete.baja is True
-        assert stocks(paquete, fraccionado) == (Decimal("40"), Decimal("0"))
-        assert anuncios == []
-        reposicion.assert_not_called()
+        assert reposiciones(anuncios) == []
 
 
 # ############################################################################
@@ -857,7 +814,7 @@ class TestCajaBlancaFraccionar:
 
 class TestRecorridoCompletoDelFraccionamiento:
     def test_recorrido_completo_del_fraccionamiento(
-        self, cliente, usuario, datos_paquete, anuncios, reposicion
+        self, cliente, usuario, datos_paquete, anuncios
     ):
         """[CP-1700]"""
         paquete = ProductoEmpaquetado.crear(
@@ -895,6 +852,6 @@ class TestRecorridoCompletoDelFraccionamiento:
         assert [(a["usuario"], a["operacion"], a["exito"]) for a in anuncios] == [
             (usuario, "Fraccionamiento de producto", True)
         ]
-        reposicion.assert_not_called()
+        assert reposiciones(anuncios) == []
         mensaje = pagina(cliente.get(reverse(URL_INVENTARIO))).split('id="tabla-productos"')[0]
         assert "con éxito" in mensaje

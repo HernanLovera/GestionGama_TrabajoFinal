@@ -21,7 +21,6 @@ permiso. La reposición automática se simula (D-43).
 import html
 import re
 from decimal import Decimal
-from unittest.mock import patch
 
 import pytest
 from django.urls import reverse
@@ -61,13 +60,6 @@ def texto(respuesta):
 def codigos(respuesta):
     """Códigos de las ventas que muestra la pantalla (la página actual), en orden."""
     return [venta.cod_venta for venta in respuesta.context["ventas"]]
-
-
-@pytest.fixture(autouse=True)
-def reposicion():
-    """La reposición automática (módulo de pedidos), simulada."""
-    with patch("apps.inventario.models.iniciar_reposicion_automatica"):
-        yield
 
 
 TODAS = ["VTA-00000003", "VTA-00000002", "VTA-00000001"]

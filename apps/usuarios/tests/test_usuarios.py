@@ -365,3 +365,44 @@ class TestRolesYAcciones:
 
         assert SIN_ROLES in texto(ver_roles(cliente, usuarios["carlos"].pk))
         assert NO_EXISTE in texto(ver_roles(cliente, 999999))
+
+
+def botones_del_estado(contenido):
+    """Los botones de opción del estado: (valor, rótulo, marcado), en orden."""
+    return [
+        (valor, rotulo.strip(), "checked" in etiqueta)
+        for etiqueta, valor, rotulo in re.findall(
+            r'(<input\b[^>]*type="radio"[^>]*name="estado"[^>]*value="([^"]*)"[^>]*>).*?'
+            r'<span class="texto">(.*?)</span>',
+            contenido,
+            re.S,
+        )
+    ]
+
+
+# ############################################################################
+# 21. EL FILTRO DE ESTADO CON BOTONES — D-1007
+# ############################################################################
+
+
+@pytest.mark.django_db
+class TestElFiltroDeEstadoConBotones:
+    def test_los_botones_del_filtro_de_estado(self, cliente):
+        """[CP-1870]"""
+        contenido = texto(pedir(cliente))
+
+        assert not re.search(r'<select\b[^>]*name="estado"', contenido)
+        assert re.search(r'<select\b[^>]*name="campo"', contenido)
+        assert re.search(r"<button\b[^>]*>\s*Limpiar filtros\s*</button>", contenido)
+        assert botones_del_estado(contenido) == [
+            ("", "Todos", True),
+            ("Pendiente", "Pendientes", False),
+            ("Activo", "Activos", False),
+            ("Inactivo", "Inactivos", False),
+        ]
+        assert contenido.index('name="campo"') < contenido.index('type="radio"')
+
+        filtrada = pedir(cliente, estado="Pendiente")
+        marcados = [v for v, _, marcado in botones_del_estado(texto(filtrada)) if marcado]
+        assert marcados == ["Pendiente"]
+        assert nombres(filtrada) == ["María Gómez"]

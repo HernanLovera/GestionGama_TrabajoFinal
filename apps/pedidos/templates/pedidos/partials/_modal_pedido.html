@@ -1,0 +1,73 @@
+{% comment %}
+  UN PEDIDO DE MERCANCIA - Gestion Gama
+  ----------------------------------------------------------------------------
+  Los datos del pedido (el proveedor, cuando y quien lo hizo, o si es
+  automatico, el estado y, si termino, cuando llego o se rechazo, con la razon
+  y la aclaracion), sus productos con la cantidad y el precio total, en el
+  orden en que se cargaron, y el total. Solo se mira: no tiene otros botones
+  que los de cerrar.
+{% endcomment %}
+
+<div class="modal-fondo">
+    <div class="modal-caja modal-caja-pedido-ver" role="dialog" aria-modal="true"
+         aria-labelledby="titulo-pedido">
+        <div class="modal-contenido">
+
+            <div class="modal-encabezado">
+                <h2 class="modal-titulo" id="titulo-pedido">Pedido {{ pedido.cod_pedido }}</h2>
+                <button type="button" class="modal-cerrar" onclick="cerrarModal()"
+                        aria-label="Cerrar la ventana">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                         stroke-width="2" aria-hidden="true">
+                        <line x1="18" y1="6" x2="6" y2="18"></line>
+                        <line x1="6" y1="6" x2="18" y2="18"></line>
+                    </svg>
+                </button>
+            </div>
+
+            <p class="pedido-datos">Proveedor: {{ pedido.proveedor.nombre_proveedor }}</p>
+            <p class="pedido-datos">
+                Creado el {{ pedido.fecha_hora_creacion|date:"d/m/Y" }} a las {{ pedido.fecha_hora_creacion|date:"H:i" }}
+                {% if pedido.es_automatico %}(automático){% else %}por {{ pedido.usuario.nombre_usuario }} {{ pedido.usuario.apellido_usuario }}{% endif %}
+            </p>
+            <p class="pedido-datos">Estado: {{ pedido.estado_pedido }}</p>
+            {% if pedido.estado_pedido == "Recibido" %}
+            <p class="pedido-datos">Recibido el {{ pedido.fecha_hora_finalizacion|date:"d/m/Y" }} a las {{ pedido.fecha_hora_finalizacion|date:"H:i" }}</p>
+            {% elif pedido.estado_pedido == "Rechazado" %}
+            <p class="pedido-datos">Rechazado el {{ pedido.fecha_hora_finalizacion|date:"d/m/Y" }} a las {{ pedido.fecha_hora_finalizacion|date:"H:i" }}</p>
+            <p class="pedido-datos">Razón: {{ pedido.razon_rechazo }}</p>
+            {% if pedido.aclaracion_rechazo %}
+            <p class="pedido-datos">Aclaración: {{ pedido.aclaracion_rechazo }}</p>
+            {% endif %}
+            {% endif %}
+
+            <h3 class="pedido-titulo-tabla">Productos del pedido</h3>
+            <div class="tabla-envoltorio pedido-lista">
+                <table class="tabla">
+                    <thead>
+                        <tr>
+                            <th>Producto</th>
+                            <th class="num">Cantidad</th>
+                            <th class="num">Precio total</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for item in items %}
+                        <tr>
+                            <td>{{ item.producto.nombre }} ({{ item.producto.cod_producto }})</td>
+                            <td class="num">{{ item.cantidad }}</td>
+                            <td class="num">$ {{ item.precio_total_compra|floatformat:"2g" }}</td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+            <p class="pedido-total">Total: $ {{ total|floatformat:"2g" }}</p>
+
+            <div class="modal-acciones">
+                <button type="button" class="btn btn-secundario" onclick="cerrarModal()">Cerrar</button>
+            </div>
+
+        </div>
+    </div>
+</div>

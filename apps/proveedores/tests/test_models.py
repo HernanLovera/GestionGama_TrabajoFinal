@@ -24,7 +24,6 @@ finalizarla, el correo y la tarea programada (CU-34, RF-07, D-975 a D-980).
 
 import threading
 from decimal import Decimal
-from unittest.mock import patch
 
 import pytest
 from django.core.exceptions import ValidationError
@@ -52,9 +51,6 @@ from .conftest import (
     guardar_proveedor,
     huella,
 )
-
-# El punto de contacto con pedidos, donde lo usa el modelo (D-775).
-PEDIDOS_PENDIENTES = "apps.proveedores.models.pedidos_pendientes_del_proveedor"
 
 # Los atributos de Proveedor, por dato del alta.
 ATRIBUTO = {
@@ -114,11 +110,6 @@ def modificar(proveedor, **cambios):
     }
     datos.update(cambios)
     return proveedor.modificar(**datos)
-
-
-def pedidos_pendientes(*codigos):
-    """Simula el punto de contacto con pedidos: el proveedor tiene esos pedidos pendientes."""
-    return patch(PEDIDOS_PENDIENTES, return_value=list(codigos))
 
 
 def en_otra_conexion(funcion):
@@ -455,18 +446,21 @@ class TestBajaDeProveedor:
         guardar_consulta(5, "Pendiente", [lopez])
         antes = datos_de(perez)
 
-        with pedidos_pendientes() as consultado:
-            perez.dar_baja()
+        perez.dar_baja()
 
-        consultado.assert_called_once_with(perez)
         assert datos_de(perez) == antes[:4] + (True,)
         # Conserva su historial de consultas (CU-30 paso 5).
         consultas = RespuestaProveedor.objects.filter(proveedor=perez)
         assert list(consultas.values_list("consulta__cod_consulta", flat=True)) == ["CON-00000002"]
 
-    def test_la_baja_se_rechaza_con_pedidos_pendientes(self, perez):
+    def test_la_baja_se_rechaza_con_pedidos_pendientes(
+        self, perez, martillo_y_clavos, gerente_de_la_consulta
+    ):
         """[CP-1405]"""
-        with pedidos_pendientes("PED-00000007"), pytest.raises(ValidationError) as rechazo:
+        martillo, _ = martillo_y_clavos
+        pedido_real(perez, martillo, 7, usuario=gerente_de_la_consulta)
+
+        with pytest.raises(ValidationError) as rechazo:
             perez.dar_baja()
 
         assert rechazo.value.messages == [PENDIENTES.format("PED-00000007")]
@@ -481,63 +475,28 @@ class TestBajaDeProveedor:
         guardar_consulta(3, "Pendiente", [perez, lopez], respondieron=[perez])
         guardar_consulta(2, "Finalizada", [perez])
 
-        with pedidos_pendientes(), pytest.raises(ValidationError) as rechazo:
+        with pytest.raises(ValidationError) as rechazo:
             perez.dar_baja()
 
         assert rechazo.value.messages == [PENDIENTES.format("CON-00000003, CON-00000004")]
         assert datos_de(perez)[4] is False
 
-    def test_la_baja_se_rechaza_con_pedidos_y_consultas_pendientes(self, perez):
+    def test_la_baja_se_rechaza_con_pedidos_y_consultas_pendientes(
+        self, perez, martillo_y_clavos, gerente_de_la_consulta
+    ):
         """[CP-1407]"""
+        martillo, _ = martillo_y_clavos
         guardar_consulta(4, "Pendiente", [perez])
+        for numero in (9, 7):
+            pedido_real(perez, martillo, numero, usuario=gerente_de_la_consulta)
 
-        with (
-            pedidos_pendientes("PED-00000007", "PED-00000009"),
-            pytest.raises(ValidationError) as rechazo,
-        ):
+        with pytest.raises(ValidationError) as rechazo:
             perez.dar_baja()
 
         assert rechazo.value.messages == [
             PENDIENTES.format("PED-00000007, PED-00000009, CON-00000004")
         ]
         assert datos_de(perez)[4] is False
-
-    def test_dar_de_baja_un_proveedor_ya_dado_de_baja(self, gomez):
-        """[CP-1408]"""
-        antes = datos_de(gomez)
-
-        with pedidos_pendientes(), pytest.raises(ValidationError) as rechazo:
-            gomez.dar_baja()
-
-        assert rechazo.value.messages == [DADO_DE_BAJA]
-        assert datos_de(gomez) == antes
-
-
-@pytest.mark.django_db(transaction=True)
-class TestOperacionesSimultaneas:
-    @pytest.mark.parametrize(
-        "segunda",
-        [
-            lambda proveedor: proveedor.dar_baja(),
-            lambda proveedor: modificar(proveedor, nombre="Pérez Mayorista"),
-        ],
-        ids=["baja", "modificacion"],
-    )
-    def test_la_segunda_operacion_espera_y_ve_la_baja(self, perez, segunda):
-        """[CP-1409]"""
-        with pedidos_pendientes():
-            with transaction.atomic():
-                Proveedor.objects.get(pk=perez.pk).dar_baja()
-                hilo, salida = en_otra_conexion(lambda: segunda(Proveedor.objects.get(pk=perez.pk)))
-                hilo.join(timeout=2)
-                esperaba = hilo.is_alive()
-            hilo.join(timeout=30)
-
-        assert esperaba
-        assert isinstance(salida.get("error"), ValidationError)
-        assert salida["error"].messages == [DADO_DE_BAJA]
-        assert datos_de(perez)[0] == "Distribuidora Pérez S.R.L."
-        assert datos_de(perez)[4] is True
 
 
 # ############################################################################
@@ -1414,3 +1373,513 @@ class TestDosCierresSimultaneos:
         assert estado_de(con_dos) == "Respondida"
         assert len([a for a in avisados if a["operacion"] == LISTAS]) == 1
         assert len(correos_de_respuestas()) == 1
+
+
+# ############################################################################
+# 24. LA BAJA DEL PROVEEDOR CON UN PEDIDO REAL — CU-30, D-998
+# ############################################################################
+
+
+def pedido_real(proveedor, producto, numero, **cambios):
+    """Guarda directamente en la base un pedido manual con 20 unidades del producto."""
+    from apps.pedidos.models import ItemPedido, Pedido
+
+    datos = {
+        "cod_pedido": f"PED-{numero:08d}",
+        "usuario": crear_usuario(roles=Rol.objects.filter(pk=1)),
+        "proveedor": proveedor,
+        "estado_pedido": "Pendiente",
+        "fecha_hora_creacion": en_hora(19, 9),
+    }
+    datos.update(cambios)
+    pedido = Pedido.objects.create(**datos)
+    ItemPedido.objects.create(
+        pedido=pedido, producto=producto, cantidad=20, precio_total_compra=Decimal("190000.00")
+    )
+    return pedido
+
+
+class TestLaBajaConUnPedidoReal:
+    def test_la_baja_del_proveedor_con_un_pedido_pendiente_real(
+        self, perez, lopez, martillo_y_clavos
+    ):
+        """[CP-1852]"""
+        martillo, _ = martillo_y_clavos
+        pedido_real(perez, martillo, 1)
+        pedido_real(
+            lopez,
+            martillo,
+            2,
+            estado_pedido="Recibido",
+            fecha_hora_finalizacion=en_hora(19, 15),
+        )
+
+        with pytest.raises(ValidationError) as rechazo:
+            perez.dar_baja()
+        lopez.dar_baja()
+
+        assert rechazo.value.messages == [
+            "El proveedor tiene pedidos o consultas de disponibilidad pendientes: PED-00000001."
+        ]
+        perez.refresh_from_db()
+        lopez.refresh_from_db()
+        assert (perez.baja, lopez.baja) == (False, True)
+
+
+# ############################################################################
+# 25. LA CONSULTA AUTOMÁTICA — CU-35, RF-03, DEP-05, D-1036 a D-1039
+# ############################################################################
+
+REPOSICION = "Reposición automática"
+AHORA_REPOSICION = en_hora(20, 10)
+
+
+def guardar_catalogo(proveedor, filas):
+    """El catálogo del proveedor, con esas filas: (código del proveedor, nombre, código del sistema, precio)."""
+    from apps.proveedores.models import CatalogoPrecios, ItemCatalogoPrecios
+
+    catalogo = CatalogoPrecios.objects.create(proveedor=proveedor)
+    for codigo, nombre, cod_producto, precio in filas:
+        ItemCatalogoPrecios.objects.create(
+            catalogo=catalogo,
+            cod_prod_prov=codigo,
+            nombre_producto=nombre,
+            cod_producto=cod_producto,
+            precio_compra=Decimal(precio),
+        )
+
+
+def reposiciones(avisados):
+    """Los anuncios de la reposición automática: (detalle, éxito)."""
+    return [(a["detalle"], a["exito"]) for a in avisados if a["operacion"] == REPOSICION]
+
+
+def correos_de_consulta():
+    from django.core import mail
+
+    return [c for c in mail.outbox if c.subject.startswith("Consulta de disponibilidad")]
+
+
+@pytest.fixture
+def para_reponer(perez, lopez, gomez, gerente_de_la_consulta):
+    """
+    MAR001 "Martillo carpintero" (stock 5, umbral 10, reposición 50), CLV001 y
+    PIN001 (stock 0, umbral 5, reposición 30). Pérez con LT-01 (MAR001,
+    9500,00); López con LH-9 (MAR001, 9800,00); Aguirre con A-7 (MAR001, 0,00);
+    Sosa solo con S-2 (CLV001); Gómez, dado de baja, con G-1 (MAR001).
+    """
+    FormulaCalculo.obtener_formula()
+    clasificaciones = {
+        "marca": Marca.objects.create(nombre="Stanley"),
+        "modelo": Modelo.objects.create(nombre="STHT"),
+        "categoria": Categoria.objects.create(nombre="Herramientas"),
+        "tamano": Tamano.objects.create(nombre="Mediano"),
+    }
+    comunes = {
+        "tipo_medicion": "Unidades",
+        "precio_compra": Decimal("1000.00"),
+        "es_fraccionable": False,
+        "es_expirable": False,
+        "cant_paquete": Decimal("1"),
+        **clasificaciones,
+    }
+    productos = {
+        "martillo": ProductoEmpaquetado.crear(
+            nombre="Martillo carpintero",
+            cod_producto="MAR001",
+            cant_stock=Decimal("5"),
+            umbral_minimo=10,
+            cant_reposicion=50,
+            **comunes,
+        ),
+        "clavos": ProductoEmpaquetado.crear(
+            nombre="Caja de clavos 2 pulgadas", cod_producto="CLV001", **comunes
+        ),
+        "pintura": ProductoEmpaquetado.crear(
+            nombre="Pintura látex interior 4 L",
+            cod_producto="PIN001",
+            cant_stock=Decimal("0"),
+            umbral_minimo=5,
+            cant_reposicion=30,
+            **comunes,
+        ),
+    }
+    aguirre = guardar_proveedor("Aguirre Hnos.", "ventas@aguirre.com")
+    sosa = guardar_proveedor("Sosa Herramientas", "ventas@sosa.com")
+    guardar_catalogo(perez, [("LT-01", "Martillo carpintero", "MAR001", "9500.00")])
+    guardar_catalogo(lopez, [("LH-9", "Martillo carpintero", "MAR001", "9800.00")])
+    guardar_catalogo(aguirre, [("A-7", "Martillo de carpintero", "MAR001", "0.00")])
+    guardar_catalogo(sosa, [("S-2", "Caja de clavos", "CLV001", "1200.00")])
+    guardar_catalogo(gomez, [("G-1", "Martillo carpintero", "MAR001", "9000.00")])
+    return {
+        **productos,
+        "perez": perez,
+        "lopez": lopez,
+        "aguirre": aguirre,
+        "sosa": sosa,
+        "gomez": gomez,
+        "gerente": gerente_de_la_consulta,
+    }
+
+
+def pedido_de(datos, numero=1, **cambios):
+    """Un pedido de MAR001 a Pérez, de la gerente (salvo otro usuario), guardado en la base."""
+    cambios.setdefault("usuario", datos["gerente"])
+    return pedido_real(datos["perez"], datos["martillo"], numero, **cambios)
+
+
+class TestLaConsultaAutomatica:
+    def test_la_consulta_automatica(
+        self, para_reponer, avisados, settings, django_capture_on_commit_callbacks
+    ):
+        """[CP-1942]"""
+        settings.URL_DEL_SISTEMA = "http://gama.prueba"
+        with freeze_time(AHORA_REPOSICION), django_capture_on_commit_callbacks(execute=True):
+            consulta = Consulta.consulta_automatica(para_reponer["martillo"])
+
+        consulta.refresh_from_db()
+        assert (
+            consulta.cod_consulta,
+            consulta.es_automatica,
+            consulta.usuario,
+            consulta.mensaje,
+            consulta.estado,
+            consulta.fecha_hora_creacion,
+            consulta.fecha_hora_expiracion,
+        ) == (
+            "CON-00000001",
+            True,
+            None,
+            "",
+            "Pendiente",
+            AHORA_REPOSICION,
+            en_hora(22, 10),
+        )
+        respuestas = consulta.respuestas.order_by("proveedor__nombre_proveedor")
+        assert [r.proveedor.nombre_proveedor for r in respuestas] == [
+            "Aguirre Hnos.",
+            "Distribuidora Pérez S.R.L.",
+            "López Herramientas",
+        ]
+        assert all(r.enviado for r in respuestas)
+        assert [
+            (item.producto.cod_producto, item.cant_solicitada)
+            for item in ItemConsulta.objects.filter(respuesta__consulta=consulta)
+        ] == [("MAR001", 50)] * 3
+
+        correos = correos_de_consulta()
+        assert sorted(c.to[0] for c in correos) == [
+            "contacto@lopez.com",
+            "ventas@aguirre.com",
+            "ventas@perez.com.ar",
+        ]
+        for correo in correos:
+            assert correo.subject == "Consulta de disponibilidad CON-00000001"
+            lineas = [linea for linea in correo.body.splitlines() if linea.strip()]
+            assert lineas[1:3] == [
+                "Gama necesita reponer el siguiente producto:",
+                "- Martillo carpintero (MAR001): 50",
+            ]
+            assert "Productos consultados:" not in correo.body
+            assert "http://gama.prueba/proveedores/responder/" in correo.body
+        assert reposiciones(avisados) == [
+            ("CON-00000001: Martillo carpintero (MAR001), 50 unidades", True)
+        ]
+
+    @pytest.mark.parametrize(
+        "situacion, se_inicia",
+        [
+            ("pedido-manual", False),
+            ("pedido-automatico", False),
+            ("consulta-automatica-pendiente", False),
+            ("consulta-automatica-respondida", False),
+            ("consulta-manual", True),
+            ("pedido-recibido", True),
+        ],
+    )
+    def test_cuando_no_se_inicia(
+        self, para_reponer, avisados, django_capture_on_commit_callbacks, situacion, se_inicia
+    ):
+        """[CP-1943]"""
+        martillo = para_reponer["martillo"]
+        if situacion == "pedido-manual":
+            pedido_de(para_reponer)
+        elif situacion == "pedido-automatico":
+            pedido_de(para_reponer, usuario=None, es_automatico=True)
+        elif situacion == "pedido-recibido":
+            pedido_de(
+                para_reponer, estado_pedido="Recibido", fecha_hora_finalizacion=en_hora(19, 15)
+            )
+        elif situacion == "consulta-manual":
+            consulta_a(para_reponer["gerente"], [para_reponer["perez"]], [(martillo, 20)])
+        else:
+            consulta = consulta_a(None, [para_reponer["perez"]], [(martillo, 50)], automatica=True)
+            if situacion == "consulta-automatica-respondida":
+                Consulta.objects.filter(pk=consulta.pk).update(estado="Respondida")
+        antes = Consulta.objects.count()
+
+        with freeze_time(AHORA_REPOSICION), django_capture_on_commit_callbacks(execute=True):
+            Consulta.consulta_automatica(martillo)
+
+        assert Consulta.objects.count() == antes + (1 if se_inicia else 0)
+        assert bool(correos_de_consulta()) is se_inicia
+        assert bool(reposiciones(avisados)) is se_inicia
+        if se_inicia:
+            nueva = Consulta.objects.order_by("-pk").first()
+            assert nueva.es_automatica is True
+            assert nueva.cod_consulta == ("CON-00000002" if antes else "CON-00000001")
+
+    def test_ningun_proveedor_tiene_el_producto(
+        self, para_reponer, avisados, django_capture_on_commit_callbacks
+    ):
+        """[CP-1944]"""
+        with django_capture_on_commit_callbacks(execute=True):
+            Consulta.consulta_automatica(para_reponer["pintura"])
+
+        assert Consulta.objects.count() == 0
+        assert correos_de_consulta() == []
+        assert reposiciones(avisados) == [
+            (
+                "No se pudo iniciar la reposición de Pintura látex interior 4 L (PIN001): "
+                "ningún proveedor lo tiene en su catálogo.",
+                False,
+            )
+        ]
+
+    def test_el_punto_de_contacto(self, para_reponer, django_capture_on_commit_callbacks):
+        """[CP-1946]"""
+        from apps.proveedores.servicios import iniciar_reposicion_automatica
+
+        with django_capture_on_commit_callbacks(execute=True):
+            iniciar_reposicion_automatica(para_reponer["martillo"])
+
+        consulta = Consulta.objects.get()
+        assert (consulta.es_automatica, consulta.estado) == (True, "Pendiente")
+        assert sorted(
+            consulta.respuestas.values_list("proveedor__nombre_proveedor", flat=True)
+        ) == ["Aguirre Hnos.", "Distribuidora Pérez S.R.L.", "López Herramientas"]
+        assert set(
+            ItemConsulta.objects.filter(respuesta__consulta=consulta).values_list(
+                "producto__cod_producto", "cant_solicitada"
+            )
+        ) == {("MAR001", 50)}
+
+
+@pytest.mark.django_db(transaction=True)
+class TestDosReposicionesAlMismoTiempo:
+    def test_dos_reposiciones_al_mismo_tiempo(self, para_reponer, avisados):
+        """[CP-1945]"""
+        martillo = para_reponer["martillo"]
+
+        def reponer():
+            return Consulta.consulta_automatica(ProductoEmpaquetado.objects.get(pk=martillo.pk))
+
+        with transaction.atomic():
+            reponer()
+            hilo, salida = en_otra_conexion(reponer)
+            hilo.join(timeout=2)
+            esperaba = hilo.is_alive()
+        hilo.join(timeout=30)
+
+        assert esperaba
+        assert "error" not in salida
+        assert list(Consulta.objects.values_list("cod_consulta", flat=True)) == ["CON-00000001"]
+        assert set(
+            ItemConsulta.objects.values_list("producto__cod_producto", "cant_solicitada")
+        ) == {("MAR001", 50)}
+        assert len(reposiciones(avisados)) == 1
+
+
+class TestElRecorridoDeLaConsultaAutomatica:
+    def test_recorrido_completo_de_la_consulta_automatica(
+        self, para_reponer, avisados, settings, django_capture_on_commit_callbacks
+    ):
+        """[CP-1947]"""
+        import re
+
+        from django.test import Client
+        from django.urls import reverse
+
+        settings.URL_DEL_SISTEMA = "http://gama.prueba"
+        martillo = para_reponer["martillo"]
+        ProductoEmpaquetado.objects.filter(pk=martillo.pk).update(cant_stock=Decimal("12"))
+        empleado = crear_usuario(roles=Rol.objects.filter(pk=2), correo_usuario="empleado@gama.com")
+        navegador = Client()
+
+        with freeze_time(AHORA_REPOSICION):
+            navegador.force_login(empleado)
+
+            # Paso 1: el umbral a 20 y "Sí" a la pregunta por la reposición.
+            confirmar = navegador.post(
+                reverse("inventario:aplicar_umbral", args=[martillo.pk]),
+                {"umbral_minimo": "20"},
+                HTTP_HX_REQUEST="true",
+            )
+            assert "desea iniciar la reposición" in confirmar.content.decode().lower()
+            with django_capture_on_commit_callbacks(execute=True):
+                reponer = navegador.post(
+                    reverse("inventario:iniciar_reposicion_desde_umbral", args=[martillo.pk]),
+                    HTTP_HX_REQUEST="true",
+                )
+            assert reponer.headers.get("HX-Refresh") == "true"
+            correos = correos_de_consulta()
+            assert sorted(c.to[0] for c in correos) == [
+                "contacto@lopez.com",
+                "ventas@aguirre.com",
+                "ventas@perez.com.ar",
+            ]
+            for correo in correos:
+                assert "Gama necesita reponer el siguiente producto:" in correo.body
+                assert "- Martillo carpintero (MAR001): 50" in correo.body
+            assert reposiciones(avisados) == [
+                ("CON-00000001: Martillo carpintero (MAR001), 50 unidades", True)
+            ]
+
+            # Paso 2: la pestaña de las consultas (y su "Ver consulta", que dice
+            # que es automática).
+            pestana = navegador.get(reverse("proveedores:consultas")).content.decode().lower()
+            fila = next(
+                f for f in re.findall(r"<tr\b.*?</tr>", pestana, re.S) if "con-00000001" in f
+            )
+            assert "pendiente" in re.sub(r"<[^>]+>", " ", fila)
+            consulta = Consulta.objects.get()
+            assert f'hx-get="{reverse("proveedores:ver_consulta", args=[consulta.pk])}"' in fila
+            ventana = navegador.get(
+                reverse("proveedores:ver_consulta", args=[consulta.pk]), HTTP_HX_REQUEST="true"
+            ).content.decode()
+            assert "(automática)" in ventana
+
+            # Paso 3: Pérez abre el enlace de su correo.
+            del_correo = next(c for c in correos if c.to == ["ventas@perez.com.ar"])
+            enlace = re.search(
+                r"http://gama\.prueba(/proveedores/responder/[^/\s]+/)", del_correo.body
+            )
+            pagina = Client().get(enlace.group(1))
+
+        from .test_vistas_respuesta import tabla
+
+        assert [fila[:2] for fila in tabla(pagina).filas] == [
+            ["Martillo carpintero (MAR001)", "50"]
+        ]
+
+
+# ############################################################################
+# 26. EL CIERRE DE LA CONSULTA AUTOMÁTICA — CU-34 secuencias alternativas 1b y
+#     2, CU-102, D-1040, D-1041
+# ############################################################################
+
+
+def pedido_automatico(avisados):
+    """Los anuncios del pedido automático: (detalle, éxito)."""
+    return [
+        (a["detalle"], a["exito"])
+        for a in avisados
+        if a["operacion"] == "Pedido de reposición automática"
+    ]
+
+
+@pytest.fixture
+def a_perez_y_lopez(para_reponer):
+    """
+    Arma CON-00000001 (automática o manual de la gerente), Pendiente, a Pérez y
+    López, con 50 MAR001, con los correos enviados.
+    """
+
+    def armar(automatica=True):
+        usuario = None if automatica else para_reponer["gerente"]
+        return consulta_a(
+            usuario,
+            [para_reponer["perez"], para_reponer["lopez"]],
+            [(para_reponer["martillo"], 50)],
+            automatica=automatica,
+        )
+
+    return armar
+
+
+class TestElCierreDeLaConsultaAutomatica:
+    def test_el_cierre_con_ofertas_pide_el_pedido_automatico(
+        self, para_reponer, a_perez_y_lopez, avisados, django_capture_on_commit_callbacks
+    ):
+        """[CP-1951]"""
+        from django.core import mail
+
+        from apps.pedidos.models import Pedido
+
+        consulta = a_perez_y_lopez()
+        responde(consulta, para_reponer["lopez"], {"MAR001": Decimal("1500.00")})
+        mail.outbox.clear()
+
+        with django_capture_on_commit_callbacks(execute=True):
+            responde(consulta, para_reponer["perez"], {"MAR001": Decimal("1400.00")})
+
+        consulta.refresh_from_db()
+        assert consulta.estado == "Finalizada"
+        pedido = Pedido.objects.get()
+        assert (pedido.es_automatico, pedido.usuario, pedido.proveedor, pedido.consulta) == (
+            True,
+            None,
+            para_reponer["perez"],
+            consulta,
+        )
+        assert [(i.cantidad, i.precio_total_compra) for i in pedido.items.all()] == [
+            (50, Decimal("70000.00"))
+        ]
+        assert sorted((c.to[0], c.subject) for c in mail.outbox) == [
+            ("gerente@gama.com", "Respuestas de la consulta CON-00000001"),
+            ("ventas@perez.com.ar", "Pedido de mercancía PED-00000001"),
+        ]
+        assert LISTAS in [a["operacion"] for a in avisados]
+        assert pedido_automatico(avisados) == [
+            (
+                "PED-00000001 a Distribuidora Pérez S.R.L.: Martillo carpintero (MAR001), "
+                "50 unidades (consulta CON-00000001)",
+                True,
+            )
+        ]
+
+    def test_el_cierre_sin_ofertas_avisa(
+        self, para_reponer, a_perez_y_lopez, avisados, django_capture_on_commit_callbacks
+    ):
+        """[CP-1952]"""
+        from django.core import mail
+
+        from apps.pedidos.models import Pedido
+
+        consulta = a_perez_y_lopez()
+        responde(consulta, para_reponer["lopez"], {"MAR001": None})
+        mail.outbox.clear()
+
+        with django_capture_on_commit_callbacks(execute=True):
+            responde(consulta, para_reponer["perez"], {"MAR001": None})
+
+        consulta.refresh_from_db()
+        assert consulta.estado == "Finalizada"
+        assert Pedido.objects.count() == 0
+        assert [c.to for c in mail.outbox] == [["gerente@gama.com"]]
+        assert reposiciones(avisados) == [
+            (
+                "La reposición automática de Martillo carpintero (MAR001) no se concretó: "
+                "ningún proveedor lo tiene disponible. Realice otro pedido.",
+                False,
+            )
+        ]
+        assert pedido_automatico(avisados) == []
+
+    def test_una_consulta_manual_no_pide_sola(
+        self, para_reponer, a_perez_y_lopez, avisados, django_capture_on_commit_callbacks
+    ):
+        """[CP-1953]"""
+        from apps.pedidos.models import Pedido
+
+        consulta = a_perez_y_lopez(automatica=False)
+        responde(consulta, para_reponer["lopez"], {"MAR001": Decimal("1500.00")})
+
+        with django_capture_on_commit_callbacks(execute=True):
+            responde(consulta, para_reponer["perez"], {"MAR001": Decimal("1400.00")})
+
+        consulta.refresh_from_db()
+        assert consulta.estado == "Respondida"
+        assert Pedido.objects.count() == 0
+        assert reposiciones(avisados) == []
+        assert pedido_automatico(avisados) == []

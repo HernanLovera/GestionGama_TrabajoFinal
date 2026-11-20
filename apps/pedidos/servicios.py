@@ -1,14 +1,12 @@
 """
 Servicios que el módulo de pedidos ofrece a otros módulos.
 
-Por ahora solo declara los puntos de contacto acordados: el módulo de pedidos
-todavía no está implementado (CU-101 a CU-108). Ver
-docs/pruebas/Dependencias_externas_inventario.md.
+Son los puntos de contacto acordados con inventario y proveedores (ver
+docs/Inventario/pruebas/Dependencias_externas_inventario.md): con ellos, un
+pedido pendiente no deja dar de baja sus productos ni su proveedor.
 
-Provisorio: mientras el módulo no exista, no puede haber pedidos registrados,
-así que producto_en_pedido_pendiente responde que el producto no participa de
-ninguno y pedidos_pendientes_del_proveedor, que el proveedor no tiene ninguno.
-Así la baja de un producto y la de un proveedor funcionan en el sistema real.
+Los modelos se importan dentro de cada función: inventario y proveedores
+importan este archivo al cargar sus modelos, y los de pedidos dependen de ellos.
 """
 
 
@@ -24,25 +22,30 @@ def producto_en_pedido_pendiente(producto):
 
     Recibe: el producto empaquetado.
     Devuelve: True si participa de algún pedido pendiente; si no, False.
-
-    Provisorio hasta implementar el módulo de pedidos: devuelve siempre False,
-    porque todavía no hay pedidos registrados.
     """
-    return False
+    from .models import ItemPedido, Pedido
+
+    return ItemPedido.objects.filter(
+        producto_id=producto.pk, pedido__estado_pedido=Pedido.Estado.PENDIENTE
+    ).exists()
 
 
 def pedidos_pendientes_del_proveedor(proveedor):
     """
-    Los códigos de los pedidos de mercancía pendientes de un proveedor.
+    Los pedidos de mercancía pendientes de un proveedor.
 
-    Lo usa proveedores antes de dar de baja un proveedor: no se da de baja un
-    proveedor con pedidos pendientes, que se informan. Lo usará también la
-    consulta de los pendientes del proveedor.
+    Lo usa proveedores antes de dar de baja un proveedor (no se da de baja un
+    proveedor con pedidos pendientes, que se informan por su código) y en la
+    ventana de sus pendientes, que muestra la fecha de cada uno y abre su
+    ventana.
 
     Recibe: el proveedor.
-    Devuelve: la lista de los códigos de sus pedidos pendientes.
-
-    Provisorio hasta implementar el módulo de pedidos: devuelve siempre la
-    lista vacía, porque todavía no hay pedidos registrados.
+    Devuelve: la lista de sus pedidos pendientes, por código.
     """
-    return []
+    from .models import Pedido
+
+    return list(
+        Pedido.objects.filter(proveedor=proveedor, estado_pedido=Pedido.Estado.PENDIENTE).order_by(
+            "cod_pedido"
+        )
+    )

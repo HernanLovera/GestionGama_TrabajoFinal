@@ -17,7 +17,6 @@ pedidos y se simula (D-43).
 import threading
 from datetime import date
 from decimal import Decimal
-from unittest.mock import patch
 
 import pytest
 from django.core.exceptions import ValidationError
@@ -109,13 +108,6 @@ def en_otra_conexion(funcion):
     hilo = threading.Thread(target=correr)
     hilo.start()
     return hilo, salida
-
-
-@pytest.fixture(autouse=True)
-def reposicion():
-    """La reposición automática (módulo de pedidos), simulada."""
-    with patch("apps.inventario.models.iniciar_reposicion_automatica") as simulador:
-        yield simulador
 
 
 @pytest.fixture

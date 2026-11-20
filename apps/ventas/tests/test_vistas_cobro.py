@@ -150,12 +150,6 @@ def vuelve_a_la_carga(respuesta, aviso=None):
 
 
 @pytest.fixture(autouse=True)
-def reposicion():
-    with patch("apps.inventario.models.iniciar_reposicion_automatica"):
-        yield
-
-
-@pytest.fixture(autouse=True)
 def reloj():
     with freeze_time(AHORA) as congelado:
         yield congelado

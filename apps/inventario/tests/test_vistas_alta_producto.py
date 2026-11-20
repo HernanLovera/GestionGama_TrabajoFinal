@@ -843,7 +843,7 @@ PRECIO_FUERA = "El precio de compra no puede superar 99.999.999,99."
 CONTENIDO_FUERA = "El contenido por paquete no puede superar 99.999.999,99."
 STOCK_FUERA = "El stock no puede superar 99.999.999."
 UMBRAL_FUERA = "El umbral mínimo no puede superar 2.147.483.647."
-REPOSICION_FUERA = "La cantidad de reposición no puede superar 2.147.483.647."
+REPOSICION_FUERA = "La cantidad de reposición no puede superar 100.000."
 
 
 @pytest.mark.django_db
@@ -861,7 +861,7 @@ class TestNumerosFueraDeRangoAlta:
             ),
             ("cant_stock", "99999999", "100000000", STOCK_FUERA, {}),
             ("umbral_minimo", "2147483647", "2147483648", UMBRAL_FUERA, {}),
-            ("cant_reposicion", "2147483647", "2147483648", REPOSICION_FUERA, {}),
+            ("cant_reposicion", "100000", "100001", REPOSICION_FUERA, {}),
         ],
         ids=["precio", "contenido", "stock", "umbral", "reposicion"],
     )

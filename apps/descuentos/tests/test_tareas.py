@@ -14,8 +14,7 @@ del día.
 
 Puntos de contacto simulados (D-43: solo en las fronteras):
   - notificaciones: un oyente de prueba anotado en la señal operacion_realizada;
-  - proveedores (DEP-05): iniciar_reposicion_automatica, donde lo usa el modelo
-    de inventario cuando el stock queda bajo el umbral;
+  - (la reposición automática, DEP-05, es la real: D-1043);
   - base de datos: para simular una falla inesperada, el guardado lanza DatabaseError.
 """
 
@@ -35,8 +34,6 @@ from apps.inventario.models import ProductoEmpaquetado
 
 from .conftest import HOY
 from .test_models import en
-
-REPOSICION = "apps.inventario.models.iniciar_reposicion_automatica"  # DEP-05
 
 
 def guardados(descuento):

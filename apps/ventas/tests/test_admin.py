@@ -14,7 +14,6 @@ _add y _delete) y de los parámetros de la búsqueda (q) y de los filtros
 """
 
 import re
-from unittest.mock import patch
 
 import pytest
 from django.contrib import admin
@@ -49,13 +48,6 @@ def editables_de_los_items(contenido):
 def mostrados(respuesta):
     """Los objetos que muestra la lista del admin."""
     return list(respuesta.context["cl"].result_list)
-
-
-@pytest.fixture(autouse=True)
-def reposicion():
-    """La reposición automática (módulo de pedidos), simulada."""
-    with patch("apps.inventario.models.iniciar_reposicion_automatica"):
-        yield
 
 
 @pytest.fixture

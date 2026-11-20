@@ -13,7 +13,7 @@ Celery la llama sin datos; las pruebas le pasan la fecha.
 
 Puntos de contacto simulados (D-43: solo en las fronteras):
   - notificaciones: un oyente de prueba anotado en la señal operacion_realizada;
-  - proveedores (DEP-05): iniciar_reposicion_automatica;
+  - (la reposición automática, DEP-05, es la real: D-1043);
   - base de datos: para simular una falla inesperada, se lanza DatabaseError.
 """
 
@@ -43,7 +43,6 @@ from apps.inventario.tasks import revisar_lotes
 pytestmark = pytest.mark.django_db
 
 HOY = date(2026, 10, 18)
-REPOSICION = "apps.inventario.models.iniciar_reposicion_automatica"  # DEP-05
 
 
 def en(dias):
@@ -71,12 +70,6 @@ def anuncio(operacion, detalle, exito=True, error=None):
         "exito": exito,
         "error": error,
     }
-
-
-@pytest.fixture(autouse=True)
-def reposicion():
-    with patch(REPOSICION) as simulador:
-        yield simulador
 
 
 @pytest.fixture
@@ -183,9 +176,18 @@ class TestTareaDeLosLotes:
         assert anuncios == []
 
     def test_bajo_el_umbral_se_inicia_la_reposicion(
-        self, latex, reposicion, django_capture_on_commit_callbacks
+        self, latex, django_capture_on_commit_callbacks
     ):
         """[CP-525]"""
+        from apps.proveedores.models import CatalogoPrecios, Consulta, Proveedor
+
+        perez = Proveedor.crear("Distribuidora Pérez S.R.L.", "ventas@perez.com.ar", "", "")
+        CatalogoPrecios.objects.create(proveedor=perez).items.create(
+            cod_prod_prov="L-4",
+            nombre_producto="Latex interior 4 L",
+            cod_producto=latex.cod_producto,
+            precio_compra=Decimal("9000.00"),
+        )
         # LAT004 tiene umbral 10: al vencer 25 unidades, quedan 5.
         latex.cargar_lotes([(Decimal("25"), en(3)), (Decimal("5"), en(60))], fecha=HOY)
 
@@ -193,8 +195,13 @@ class TestTareaDeLosLotes:
             revisar_lotes(fecha=en(4))
 
         assert stock(latex) == Decimal("5")
-        reposicion.assert_called_once()
-        assert reposicion.call_args.args[0].pk == latex.pk
+        # La consulta automática real, a Pérez, por la cantidad de reposición.
+        consulta = Consulta.objects.get()
+        assert consulta.es_automatica is True
+        assert [
+            (r.proveedor, r.items.get().producto, r.items.get().cant_solicitada)
+            for r in consulta.respuestas.all()
+        ] == [(perez, latex, latex.cant_reposicion)]
 
     def test_una_falla_no_frena_a_los_demas(self, con_vencidos, anuncios):
         """[CP-1319]"""

@@ -48,6 +48,8 @@ URL_INVENTARIO = "inventario:inventario"
 URL_VENTAS = "ventas:ventas"
 URL_CLIENTES = "clientes:clientes"
 URL_DESCUENTOS = "descuentos:descuentos"
+URL_PEDIDOS = "pedidos:pedidos"
+URL_PROVEEDORES = "proveedores:proveedores"
 
 OBLIGATORIO_CORREO = "El correo es obligatorio."
 OBLIGATORIA_CONTRASENA = "La contraseña es obligatoria."
@@ -272,9 +274,19 @@ class TestInicioDeSesion:
             (("ventas.ver_ventas",), URL_VENTAS),
             (("clientes.ver_clientes",), URL_CLIENTES),
             (("descuentos.ver_descuentos",), URL_DESCUENTOS),
+            (("pedidos.ver_pedidos",), URL_PEDIDOS),
+            (("proveedores.ver_proveedores",), URL_PROVEEDORES),
             (("ventas.ver_ventas", "inventario.ver_inventario"), URL_INVENTARIO),
         ],
-        ids=["gerente", "ventas", "clientes", "descuentos", "ventas-e-inventario"],
+        ids=[
+            "gerente",
+            "ventas",
+            "clientes",
+            "descuentos",
+            "pedidos",
+            "proveedores",
+            "ventas-e-inventario",
+        ],
     )
     def test_la_primera_pantalla_que_puede_ver(self, client, db, permisos, destino):
         """[CP-1146]"""
@@ -313,9 +325,6 @@ def menu_sin_pantallas(contenido):
 
 @pytest.mark.django_db
 class TestPantallaSinPantallas:
-    @pytest.mark.skip(
-        reason="Pendiente: módulo de pedidos no implementado (el menú muestra el botón Pedidos)."
-    )
     def test_un_usuario_sin_roles(self, client, sin_roles):
         """[CP-1148]"""
         assert va_a(entrar(client, "sin@gama.com", CONTRASENA), URL_SIN_ROL)
@@ -328,9 +337,6 @@ class TestPantallaSinPantallas:
         assert SIN_PANTALLA not in contenido
         menu_sin_pantallas(contenido)
 
-    @pytest.mark.skip(
-        reason="Pendiente: módulo de pedidos no implementado (el menú muestra el botón Pedidos)."
-    )
     def test_un_usuario_con_roles_sin_pantallas(self, client, db):
         """[CP-1149]"""
         usuario = crear_usuario(roles=[rol_nuevo("Cargador", "clientes.alta_cliente")])

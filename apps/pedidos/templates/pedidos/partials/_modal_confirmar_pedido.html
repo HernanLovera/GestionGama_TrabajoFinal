@@ -1,0 +1,52 @@
+{% comment %}
+  CONFIRMACION DEL PEDIDO - Gestion Gama
+  ----------------------------------------------------------------------------
+  Muestra a quien se le pide, cada producto con su cantidad, el precio del
+  catalogo y lo que cuesta, y el total. Los datos, ya validados, viajan
+  ocultos (el precio, solo para saber si cambio): "Confirmar" realiza el
+  pedido y "Cancelar" vuelve a la ventana de los productos con todo lo
+  cargado.
+{% endcomment %}
+
+<div class="modal-fondo">
+    <div class="modal-caja modal-caja-pedido" role="dialog" aria-modal="true"
+         aria-labelledby="titulo-confirmar-pedido">
+        <div class="modal-contenido">
+
+            <div class="modal-encabezado">
+                <h2 class="modal-titulo" id="titulo-confirmar-pedido">Crear pedido</h2>
+            </div>
+
+            <p class="pedido-pregunta">¿Está seguro de que quiere realizar el pedido a {{ proveedor.nombre_proveedor }}?</p>
+
+            <div class="pedido-detalle">
+                <ul>
+                    {% for fila in filas %}
+                    <li>{{ fila.producto.nombre }} ({{ fila.producto.cod_producto }}): {{ fila.cantidad }} × $ {{ fila.fila.precio_compra|floatformat:"2g" }} = $ {{ fila.subtotal|floatformat:"2g" }}</li>
+                    {% endfor %}
+                </ul>
+                <p class="pedido-total">Total: $ {{ total|floatformat:"2g" }}</p>
+            </div>
+
+            <form id="form-confirmar-pedido"
+                  hx-target="#modal-contenedor"
+                  hx-swap="innerHTML"
+                  data-sin-carga>
+                {% csrf_token %}
+                {% for campo, valor in ocultos %}
+                <input type="hidden" name="{{ campo }}" value="{{ valor }}">
+                {% endfor %}
+
+                <div class="modal-acciones">
+                    <button type="button" class="btn btn-primario"
+                            hx-post="{% url 'pedidos:aplicar_pedido' %}"
+                            hx-include="#form-confirmar-pedido">Confirmar</button>
+                    <button type="button" class="btn btn-secundario"
+                            hx-post="{% url 'pedidos:volver_pedido' %}"
+                            hx-include="#form-confirmar-pedido">Cancelar</button>
+                </div>
+            </form>
+
+        </div>
+    </div>
+</div>

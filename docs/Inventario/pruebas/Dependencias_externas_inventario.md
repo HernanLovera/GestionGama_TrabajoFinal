@@ -39,7 +39,7 @@ Algunas reglas de inventario dependen de módulos que todavía no están impleme
 | D-51 | DEP-01 y DEP-02 reciben solo productos empaquetados (a proveedores no se les piden fraccionados); DEP-03 también puede recibir el fraccionado. CU-27 no tiene relación con inventario. |
 | D-52 | Cada dependencia tiene una prueba de integración completa sin simuladores, omitida hasta implementar el módulo correspondiente. |
 | D-53 | Las condiciones propias de la reposición automática las revisa proveedores dentro de `iniciar_reposicion_automatica()`: no repetir si ya hay una consulta automática pendiente (CU-35 alternativa 2) y no iniciarla si ya hay un pedido pendiente del producto (CU-35 precondición). Inventario solo avisa. |
-| D-679 | DEP-01 y DEP-02 devuelven `False` (provisorio) hasta implementar pedidos y proveedores, para que la baja funcione en el sistema real; ver D-679 en [PRUEBAS_inventario_modelos.md](PRUEBAS_inventario_modelos.md). |
+| D-679 | DEP-01 y DEP-02 devuelven `False` (provisorio) hasta implementar pedidos y proveedores, para que la baja funcione en el sistema real; ver D-679 en [PRUEBAS_inventario_modelos.md](PRUEBAS_inventario_modelos.md). DEP-02 es real desde el paso 7 de proveedores (D-898) y DEP-01 desde el paso 1 de pedidos (IMPL-172, D-998). |
 
 ---
 
@@ -47,7 +47,7 @@ Algunas reglas de inventario dependen de módulos que todavía no están impleme
 
 | ID | Función | App (`servicios.py`) | Recibe | Devuelve | Documentación |
 |---|---|---|---|---|---|
-| DEP-01 | `producto_en_pedido_pendiente(producto)` | `pedidos` (esqueleto nuevo) | Un producto **empaquetado** (D-51) | `True` si participa de algún pedido pendiente; si no, `False`. **Provisorio (D-679):** hasta implementar el módulo, devuelve siempre `False` | CU-03 paso 4; DSD CO-05 |
+| DEP-01 | `producto_en_pedido_pendiente(producto)` | `pedidos` | Un producto **empaquetado** (D-51) | `True` si participa de algún pedido pendiente; si no, `False`. **Real desde el paso 1 de pedidos** (IMPL-172, D-998): responde según los pedidos pendientes. Antes era provisorio y devolvía siempre `False` (D-679) | CU-03 paso 4; DSD CO-05 |
 | DEP-02 | `producto_en_consulta_pendiente(producto)` | `proveedores` (esqueleto nuevo) | Un producto **empaquetado** (D-51) | `True` si participa de alguna consulta de disponibilidad pendiente; si no, `False`. Implementada en el paso 7 de proveedores (D-898): `True` si es un item de alguna consulta con estado Pendiente (antes, provisoria, D-679) | CU-03 paso 4; DSD CO-05 |
 | DEP-03 | `producto_en_reserva_pendiente(producto)` | `ventas` | Un producto (empaquetado o fraccionado) | `True` si participa de alguna reserva pendiente; si no, `False`. Implementado en el paso 5 de ventas: una reserva &quot;Pendiente&quot; con un item de ese producto (D-349, 28/10/2026) | CU-03 paso 4 |
 | DEP-03b | `producto_en_cobro_pendiente(producto)` y `vencer_cobros_pendientes()` | `ventas` | Un producto (empaquetado o fraccionado); sin datos | `True` si está en una orden de Mercado Pago &quot;Pendiente&quot;; si no, `False`. `vencer_cobros_pendientes` vence las órdenes pasadas de plazo y devuelve su stock. Paso 8 de ventas (D-372, D-374, 28/10/2026) | CU-03 paso 4; RNF-17 |
@@ -93,7 +93,7 @@ El detalle de cada caso (precondición, pasos y resultado esperado) está en [PR
 | CP-127 | Integración: una disminución de stock descuenta de los lotes (activa desde el paso 2 de descuentos) | DEP-07d |
 | CP-109 | Integración: la baja da de baja el descuento por expiración del producto (activa desde el paso 2 de descuentos; simula pedidos, proveedores y reservas) | DEP-04 |
 | CP-108 | Integración con el módulo de ventas real (habilitada en el paso 5 de ventas, D-349) | DEP-03 |
-| CP-106, CP-107, CP-110, CP-112 | Integración completa sin simuladores (**omitidas**, salvo CP-107, habilitada en el paso 7 de proveedores, D-898; CP-112: la llegada de un pedido abre la carga de lotes) | DEP-01, DEP-02, DEP-05, DEP-07b |
+| CP-106, CP-107, CP-110, CP-112 | Integración completa sin simuladores (**omitidas**, salvo CP-107, habilitada en el paso 7 de proveedores, D-898, y CP-106, habilitada en el paso 1 de pedidos, D-998; CP-112: la llegada de un pedido abre la carga de lotes) | DEP-01, DEP-02, DEP-05, DEP-07b |
 | CP-111 | Integración: el alta de un expirable lleva a la ventana real de su descuento (en el documento de pantallas; **activa** desde el paso 9 de descuentos) | DEP-07a |
 | CP-120 | Fraccionar un no expirable: no se avisa a descuentos | DEP-07c |
 | CP-122 | Fraccionar un expirable avisa a descuentos y devuelve su respuesta tal cual | DEP-07c |
@@ -116,7 +116,7 @@ Pruebas existentes que se modificaron: CP-13 y CP-36 (solo resultado, D-46); CP-
 | Contraseña del gerente (CO-27) | La verifica `:Sistema`; se prueba con la vista de la fórmula (D-45). |
 | Notificaciones y auditoría | Se implementan con sus módulos (D-42). |
 | Aplicar precio de compra desde proveedores (CU-40, CO-46) | Es proveedores quien llama a inventario. |
-| Descuento de stock por una venta (CU-76) y aumento por un pedido recibido (CU-103) | Son ventas y pedidos quienes llaman a inventario. |
+| Descuento de stock por una venta (CU-76) y aumento por un pedido recibido (CU-103) | Son ventas y pedidos quienes llaman a inventario (un pedido recibido, con `ProductoEmpaquetado.aumentar_stock`, D-1000). |
 
 ---
 

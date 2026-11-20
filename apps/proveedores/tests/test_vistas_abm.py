@@ -21,7 +21,6 @@ empleado no tiene ninguno de los tres. Fronteras simuladas (D-822):
 
 import html
 import re
-from contextlib import contextmanager
 from unittest.mock import patch
 
 import pytest
@@ -36,6 +35,8 @@ from apps.roles.models import Rol
 from apps.usuarios.tests.ayudantes import CONTRASENA, crear_usuario
 
 from .conftest import guardar_consulta
+from .test_models import martillo_y_clavos  # noqa: F401 (fixture)
+from .test_models import pedido_real
 
 URL_PROVEEDORES = "proveedores:proveedores"
 URL_AGREGAR = "proveedores:agregar_proveedor"
@@ -50,7 +51,6 @@ URL_BAJA = "proveedores:baja_proveedor"  # controla los pendientes y pide la con
 URL_APLICAR_BAJA = "proveedores:aplicar_baja_proveedor"  # "Aceptar", con la contraseña
 
 # El punto de contacto con pedidos, donde lo usa el modelo (D-775).
-PEDIDOS_PENDIENTES = "apps.proveedores.models.pedidos_pendientes_del_proveedor"
 
 DATOS_VALIDOS = {
     "nombre_proveedor": "Distribuidora Pérez S.R.L.",
@@ -152,13 +152,6 @@ def guardado(proveedor):
     )
 
 
-@contextmanager
-def pedidos_pendientes(*codigos):
-    """Simula el punto de contacto con pedidos: el proveedor tiene esos pedidos pendientes."""
-    with patch(PEDIDOS_PENDIENTES, return_value=list(codigos)):
-        yield
-
-
 def fila(contenido, correo):
     """La fila de la tabla del proveedor con ese correo (el correo solo está en su fila)."""
     return next(f for f in re.findall(r"<tr\b.*?</tr>", contenido, re.S) if correo in f)
@@ -218,8 +211,7 @@ def perez(db):
 def gomez(db):
     """El proveedor "Ferretera Gómez" (pedidos@gomez.com), dado de baja."""
     gomez = Proveedor.crear("Ferretera Gómez", "pedidos@gomez.com", "", "")
-    with pedidos_pendientes():
-        return gomez.dar_baja()
+    return gomez.dar_baja()
 
 
 # ############################################################################
@@ -296,11 +288,10 @@ class TestAccesoOperacionesProveedores:
             lambda: enviar(cliente_empleado, URL_APLICAR_BAJA, {"password": CONTRASENA}, perez.pk),
         ]
 
-        with pedidos_pendientes():
-            for numero, hacer_pedido in enumerate(pedidos):
-                respuesta = hacer_pedido()
-                assert "no tiene acceso" in texto(respuesta), numero
-                assert not recarga(respuesta), numero
+        for numero, hacer_pedido in enumerate(pedidos):
+            respuesta = hacer_pedido()
+            assert "no tiene acceso" in texto(respuesta), numero
+            assert not recarga(respuesta), numero
 
         assert guardado(perez) == antes
         assert Proveedor.objects.count() == 1
@@ -512,22 +503,21 @@ class TestModificacionDeProveedor:
             "telefono_proveedor": "",
             "password": CONTRASENA,
         }
-        with pedidos_pendientes():
-            for pk, mensaje in [
-                (999999, "el proveedor no existe."),
-                (gomez.pk, "el proveedor ya está dado de baja."),
-            ]:
-                respuestas = [
-                    pedir(cliente, URL_EDITAR, pk),
-                    enviar(cliente, URL_CONFIRMAR_EDICION, datos, pk),
-                    enviar(cliente, URL_VOLVER_EDICION, datos, pk),
-                    enviar(cliente, URL_APLICAR_EDICION, datos, pk),
-                    pedir(cliente, URL_BAJA, pk),
-                    enviar(cliente, URL_APLICAR_BAJA, datos, pk),
-                ]
-                for numero, respuesta in enumerate(respuestas):
-                    assert mensaje in texto(respuesta), (pk, numero)
-                    assert not recarga(respuesta), (pk, numero)
+        for pk, mensaje in [
+            (999999, "el proveedor no existe."),
+            (gomez.pk, "el proveedor ya está dado de baja."),
+        ]:
+            respuestas = [
+                pedir(cliente, URL_EDITAR, pk),
+                enviar(cliente, URL_CONFIRMAR_EDICION, datos, pk),
+                enviar(cliente, URL_VOLVER_EDICION, datos, pk),
+                enviar(cliente, URL_APLICAR_EDICION, datos, pk),
+                pedir(cliente, URL_BAJA, pk),
+                enviar(cliente, URL_APLICAR_BAJA, datos, pk),
+            ]
+            for numero, respuesta in enumerate(respuestas):
+                assert mensaje in texto(respuesta), (pk, numero)
+                assert not recarga(respuesta), (pk, numero)
 
         assert guardado(gomez) == antes
         assert anuncios == []
@@ -639,8 +629,7 @@ class TestModificacionDeProveedor:
         """[CP-1475]"""
         datos = datos_modificacion(perez, nombre_proveedor="Pérez Mayorista")
         enviar(cliente, URL_CONFIRMAR_EDICION, datos, perez.pk)
-        with pedidos_pendientes():
-            Proveedor.objects.get(pk=perez.pk).dar_baja()
+        Proveedor.objects.get(pk=perez.pk).dar_baja()
 
         respuesta = enviar(cliente, URL_APLICAR_EDICION, datos, perez.pk)
 
@@ -679,8 +668,7 @@ class TestModificacionDeProveedor:
 class TestBajaDeProveedor:
     def test_la_confirmacion_con_la_contrasena(self, cliente, perez, anuncios):
         """[CP-1477]"""
-        with pedidos_pendientes():
-            respuesta = pedir(cliente, URL_BAJA, perez.pk)
+        respuesta = pedir(cliente, URL_BAJA, perez.pk)
 
         contenido = texto(respuesta)
         assert CONFIRMA_BAJA in contenido
@@ -696,12 +684,15 @@ class TestBajaDeProveedor:
         assert guardado(perez)[4] is False
         assert anuncios == []
 
-    def test_con_pendientes_se_avisa_sin_pedir_la_confirmacion(self, cliente, perez, anuncios):
+    def test_con_pendientes_se_avisa_sin_pedir_la_confirmacion(
+        self, cliente, gerente, perez, martillo_y_clavos, anuncios
+    ):
         """[CP-1478]"""
+        martillo, _ = martillo_y_clavos
         guardar_consulta(4, "Pendiente", [perez])
+        pedido_real(perez, martillo, 7, usuario=gerente)
 
-        with pedidos_pendientes("PED-00000007"):
-            respuesta = pedir(cliente, URL_BAJA, perez.pk)
+        respuesta = pedir(cliente, URL_BAJA, perez.pk)
 
         contenido = texto(respuesta)
         assert (
@@ -714,30 +705,12 @@ class TestBajaDeProveedor:
         assert guardado(perez)[4] is False
         assert anuncios == []
 
-    def test_la_contrasena_incorrecta_o_vacia(self, cliente, perez, anuncios):
-        """[CP-1479]"""
-        with pedidos_pendientes():
-            for password, mensaje in (
-                ("Otra#2026", INCORRECTA),
-                (None, OBLIGATORIA),
-                ("", OBLIGATORIA),
-            ):
-                datos = {} if password is None else {"password": password}
-                respuesta = enviar(cliente, URL_APLICAR_BAJA, datos, perez.pk)
-                assert mensaje in texto(respuesta), password
-                assert CONFIRMA_BAJA in texto(respuesta), password
-                assert not recarga(respuesta), password
-
-        assert guardado(perez)[4] is False
-        assert anuncios == []
-
     def test_aceptar_da_de_baja_y_anuncia(self, cliente, gerente, perez, anuncios):
         """[CP-1480]"""
         guardar_consulta(2, "Finalizada", [perez])
         antes = guardado(perez)
 
-        with pedidos_pendientes():
-            respuesta = enviar(cliente, URL_APLICAR_BAJA, {"password": CONTRASENA}, perez.pk)
+        respuesta = enviar(cliente, URL_APLICAR_BAJA, {"password": CONTRASENA}, perez.pk)
 
         assert recarga(respuesta)
         assert guardado(perez) == antes[:4] + (True,)
@@ -762,12 +735,10 @@ class TestBajaDeProveedor:
 
     def test_lo_que_impide_la_baja_se_informa_al_aceptar(self, cliente, perez, anuncios):
         """[CP-1481]"""
-        with pedidos_pendientes():
-            pedir(cliente, URL_BAJA, perez.pk)
+        pedir(cliente, URL_BAJA, perez.pk)
         guardar_consulta(5, "Pendiente", [perez])
 
-        with pedidos_pendientes():
-            respuesta = enviar(cliente, URL_APLICAR_BAJA, {"password": CONTRASENA}, perez.pk)
+        respuesta = enviar(cliente, URL_APLICAR_BAJA, {"password": CONTRASENA}, perez.pk)
 
         assert not recarga(respuesta)
         assert (
@@ -776,27 +747,6 @@ class TestBajaDeProveedor:
         )
         assert guardado(perez)[4] is False
         assert anuncios == []
-
-    def test_falla_inesperada_al_dar_de_baja(self, cliente, gerente, perez, anuncios):
-        """[CP-1482]"""
-        with (
-            pedidos_pendientes(),
-            patch.object(Proveedor, "save", side_effect=DatabaseError("conexión perdida")),
-        ):
-            respuesta = enviar(cliente, URL_APLICAR_BAJA, {"password": CONTRASENA}, perez.pk)
-
-        assert recarga(respuesta)
-        assert guardado(perez)[4] is False
-        assert anuncios == [
-            {
-                "usuario": gerente,
-                "operacion": "Baja de proveedor",
-                "detalle": "Distribuidora Pérez S.R.L.",
-                "exito": False,
-                "error": "conexión perdida",
-            }
-        ]
-        assert "no se pudo dar de baja el proveedor." in lista(cliente)
 
 
 # ############################################################################

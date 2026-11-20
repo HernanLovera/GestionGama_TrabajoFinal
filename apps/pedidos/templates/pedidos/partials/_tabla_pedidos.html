@@ -1,0 +1,143 @@
+{% load permisos %}
+{% comment %}
+  TABLA DE PEDIDOS - Gestion Gama
+  ----------------------------------------------------------------------------
+  Cada pedido con su codigo, el dia de creacion y el de finalizacion ("—" si
+  no tiene), el proveedor, el estado y sus botones. "Ver" abre el contenido del
+  pedido; "Confirmar llegada" y "Rechazar pedido" estan solo en los
+  pendientes y con el permiso de confirmar pedidos (los demas muestran "—").
+  Los tres botones abren sus ventanas.
+
+  El id "tabla-pedidos" es el destino de los intercambios de HTMX. Al buscar o
+  filtrar, la respuesta trae tambien el contador del encabezado, marcado para
+  reemplazar al de la pantalla.
+{% endcomment %}
+
+{% if request.htmx %}
+<span class="contador" id="contador-pedidos" hx-swap-oob="true">
+    {{ total_resultados }} pedido{{ total_resultados|pluralize }}
+</span>
+{% endif %}
+
+<div class="panel" id="tabla-pedidos">
+    <div class="tabla-envoltorio">
+        <table class="tabla tabla-pedidos">
+            <thead>
+                <tr>
+                    <th>Código</th>
+                    <th>Fecha de creación</th>
+                    <th>Fecha de finalización</th>
+                    <th>Proveedor</th>
+                    <th>Estado</th>
+                    <th class="centro">Contenido pedido</th>
+                    <th class="centro">Acciones</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% with puede_confirmar=user|tiene_permiso:"pedidos.confirmar_pedido" %}
+                {% for pedido in pedidos %}
+                <tr>
+                    <td class="mono">{{ pedido.cod_pedido }}</td>
+                    <td>{{ pedido.fecha_hora_creacion|date:"d/m/Y" }}</td>
+                    <td>{{ pedido.fecha_hora_finalizacion|date:"d/m/Y"|default:"—" }}</td>
+                    <td>{{ pedido.proveedor.nombre_proveedor }}</td>
+                    <td>
+                        {% if pedido.estado_pedido == "Pendiente" %}
+                            <span class="tag tag-pedido-pendiente">Pendiente</span>
+                        {% elif pedido.estado_pedido == "Recibido" %}
+                            <span class="tag tag-pedido-recibido">Recibido</span>
+                        {% else %}
+                            <span class="tag tag-pedido-rechazado">Rechazado</span>
+                        {% endif %}
+                    </td>
+                    <td class="centro">
+                        <button type="button" class="btn-lista-productos"
+                                hx-get="{% url 'pedidos:ver_pedido' pedido.pk %}"
+                                hx-target="#modal-contenedor" hx-swap="innerHTML"
+                                data-sin-carga>
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                                 stroke-width="1.6" aria-hidden="true">
+                                <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path>
+                                <circle cx="12" cy="12" r="3"></circle>
+                            </svg>
+                            Ver
+                        </button>
+                    </td>
+                    <td class="centro">
+                        {% if pedido.estado_pedido == "Pendiente" and puede_confirmar %}
+                        <div class="acciones-pedido">
+                            <button type="button" class="btn-pedido btn-confirmar-llegada"
+                                    hx-get="{% url 'pedidos:confirmar_llegada' pedido.pk %}"
+                                    hx-target="#modal-contenedor" hx-swap="innerHTML"
+                                    data-sin-carga>Confirmar llegada</button>
+                            <button type="button" class="btn-pedido btn-rechazar-pedido"
+                                    hx-get="{% url 'pedidos:confirmar_rechazo' pedido.pk %}"
+                                    hx-target="#modal-contenedor" hx-swap="innerHTML"
+                                    data-sin-carga>Rechazar pedido</button>
+                        </div>
+                        {% else %}
+                        <span class="vacio">&mdash;</span>
+                        {% endif %}
+                    </td>
+                </tr>
+                {% empty %}
+                <tr>
+                    <td colspan="7">
+                        <div class="estado-vacio">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                                 stroke-width="1.5" aria-hidden="true">
+                                <path d="M21 10V8a2 2 0 00-1-1.73l-7-4a2 2 0 00-2 0l-7 4A2 2 0 003 8v8a2 2 0 001 1.73l7 4a2 2 0 002 0l7-4A2 2 0 0021 16z"></path>
+                            </svg>
+                            {% if filtros.q or filtros.estado or filtros.fecha %}
+                            <p>No se encontraron pedidos que coincidan con la búsqueda.</p>
+                            {% else %}
+                            <p>No hay pedidos registrados.</p>
+                            {% endif %}
+                        </div>
+                    </td>
+                </tr>
+                {% endfor %}
+                {% endwith %}
+            </tbody>
+        </table>
+    </div>
+
+    {% if pagina.paginator.num_pages > 1 %}
+    <div class="tabla-pie">
+        <div class="paginacion">
+            {% if pagina.has_previous %}
+                <a class="pagina" aria-label="Pagina anterior"
+                   href="?page={{ pagina.previous_page_number }}{% if querystring %}&amp;{{ querystring }}{% endif %}"
+                   hx-get="?page={{ pagina.previous_page_number }}{% if querystring %}&amp;{{ querystring }}{% endif %}"
+                   hx-target="#tabla-pedidos" hx-swap="outerHTML"
+                   hx-push-url="true" data-sin-carga>&lsaquo;</a>
+            {% else %}
+                <button type="button" class="pagina" disabled aria-label="Pagina anterior">&lsaquo;</button>
+            {% endif %}
+
+            {% for numero in rango_paginas %}
+                {% if numero == elipsis %}
+                    <button type="button" class="pagina" disabled>{{ numero }}</button>
+                {% else %}
+                    <a class="pagina{% if numero == pagina.number %} activa{% endif %}"
+                       {% if numero == pagina.number %}aria-current="page"{% endif %}
+                       href="?page={{ numero }}{% if querystring %}&amp;{{ querystring }}{% endif %}"
+                       hx-get="?page={{ numero }}{% if querystring %}&amp;{{ querystring }}{% endif %}"
+                       hx-target="#tabla-pedidos" hx-swap="outerHTML"
+                       hx-push-url="true" data-sin-carga>{{ numero }}</a>
+                {% endif %}
+            {% endfor %}
+
+            {% if pagina.has_next %}
+                <a class="pagina" aria-label="Pagina siguiente"
+                   href="?page={{ pagina.next_page_number }}{% if querystring %}&amp;{{ querystring }}{% endif %}"
+                   hx-get="?page={{ pagina.next_page_number }}{% if querystring %}&amp;{{ querystring }}{% endif %}"
+                   hx-target="#tabla-pedidos" hx-swap="outerHTML"
+                   hx-push-url="true" data-sin-carga>&rsaquo;</a>
+            {% else %}
+                <button type="button" class="pagina" disabled aria-label="Pagina siguiente">&rsaquo;</button>
+            {% endif %}
+        </div>
+    </div>
+    {% endif %}
+</div>

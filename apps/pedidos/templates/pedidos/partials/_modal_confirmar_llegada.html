@@ -1,0 +1,57 @@
+{% comment %}
+  CONFIRMAR LA LLEGADA DE UN PEDIDO - Gestion Gama
+  ----------------------------------------------------------------------------
+  Pregunta si confirma la llegada del pedido y muestra sus productos con las
+  cantidades que se les van a sumar al stock, en el orden del pedido.
+  "Confirmar" recibe el pedido; "Cancelar" y la X cierran sin cambiar nada.
+{% endcomment %}
+
+<div class="modal-fondo">
+    <div class="modal-caja modal-caja-pedido-ver" role="dialog" aria-modal="true"
+         aria-labelledby="titulo-llegada">
+        <div class="modal-contenido">
+
+            <div class="modal-encabezado">
+                <h2 class="modal-titulo" id="titulo-llegada">Confirmar llegada</h2>
+                <button type="button" class="modal-cerrar" onclick="cerrarModal()"
+                        aria-label="Cerrar la ventana">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                         stroke-width="2" aria-hidden="true">
+                        <line x1="18" y1="6" x2="6" y2="18"></line>
+                        <line x1="6" y1="6" x2="18" y2="18"></line>
+                    </svg>
+                </button>
+            </div>
+
+            <p class="pedido-pregunta">¿Confirma la llegada del pedido {{ pedido.cod_pedido }} de {{ pedido.proveedor.nombre_proveedor }}?</p>
+
+            <div class="tabla-envoltorio pedido-lista">
+                <table class="tabla">
+                    <thead>
+                        <tr>
+                            <th>Producto</th>
+                            <th class="num">Cantidad</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for item in items %}
+                        <tr>
+                            <td>{{ item.producto.nombre }} ({{ item.producto.cod_producto }})</td>
+                            <td class="num">{{ item.cantidad }}</td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+
+            <div class="modal-acciones">
+                <button type="button" class="btn btn-primario"
+                        hx-post="{% url 'pedidos:aplicar_llegada' pedido.pk %}"
+                        hx-target="#modal-contenedor" hx-swap="innerHTML"
+                        data-sin-carga>Confirmar</button>
+                <button type="button" class="btn btn-secundario" onclick="cerrarModal()">Cancelar</button>
+            </div>
+
+        </div>
+    </div>
+</div>

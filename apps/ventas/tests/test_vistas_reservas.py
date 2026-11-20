@@ -24,7 +24,6 @@ simula (D-43).
 import html
 import re
 from decimal import Decimal
-from unittest.mock import patch
 
 import pytest
 from django.test import Client
@@ -117,13 +116,6 @@ def filas(respuesta):
     cuerpo = re.search(r"<tbody[^>]*>(.*?)</tbody>", pagina(respuesta), re.S)
     assert cuerpo, "falta la tabla de reservas"
     return re.findall(r"<tr[^>]*>.*?</tr>", cuerpo.group(1), re.S)
-
-
-@pytest.fixture(autouse=True)
-def reposicion():
-    """La reposición automática (módulo de pedidos), simulada."""
-    with patch("apps.inventario.models.iniciar_reposicion_automatica"):
-        yield
 
 
 # ############################################################################

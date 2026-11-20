@@ -90,12 +90,6 @@ def botones(renglon):
 # ---------------------------------------------------------------------------- fixtures
 
 
-@pytest.fixture(autouse=True)
-def reposicion():
-    with patch("apps.inventario.models.iniciar_reposicion_automatica"):
-        yield
-
-
 @pytest.fixture
 def reservas(reservas_de_pantalla):
     return reservas_de_pantalla

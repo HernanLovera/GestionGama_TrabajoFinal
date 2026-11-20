@@ -96,6 +96,46 @@ class TestLimpiarElInventario:
         assert "proveedores" in salida.getvalue().lower()
         assert ProductoEmpaquetado.objects.exists()
 
+    def test_limpiar_el_inventario_borra_tambien_los_pedidos(
+        self, con_proveedores, django_capture_on_commit_callbacks
+    ):
+        """[CP-1958]"""
+        from decimal import Decimal
+
+        from django.utils import timezone
+
+        from apps.pedidos.models import ItemPedido, Pedido
+
+        # La consulta, respondida, terminó en un pedido a Pérez con su producto.
+        consulta = Consulta.objects.get()
+        Consulta.objects.filter(pk=consulta.pk).update(estado="Respondida")
+        respuesta = consulta.respuestas.get()
+        pedido = Pedido.objects.create(
+            cod_pedido="PED-00000001",
+            usuario=None,
+            es_automatico=True,
+            proveedor=respuesta.proveedor,
+            estado_pedido="Pendiente",
+            fecha_hora_creacion=timezone.now(),
+            consulta=consulta,
+        )
+        ItemPedido.objects.create(
+            pedido=pedido,
+            producto=respuesta.items.get().producto,
+            cantidad=20,
+            precio_total_compra=Decimal("20000.00"),
+        )
+        salida = StringIO()
+
+        with django_capture_on_commit_callbacks(execute=True):
+            call_command("poblar_inventario", "--limpiar", "--cantidad", UNA_PARTE, stdout=salida)
+
+        assert not Pedido.objects.exists() and not ItemPedido.objects.exists()
+        for modelo in TODO_LO_DE_PROVEEDORES:
+            assert not modelo.objects.exists(), modelo
+        assert "Eliminados 1 pedidos, 1 proveedores, " in salida.getvalue()
+        assert ProductoEmpaquetado.objects.exists()
+
     def test_si_la_limpieza_falla_no_se_pierde_nada(
         self, con_proveedores, django_capture_on_commit_callbacks
     ):

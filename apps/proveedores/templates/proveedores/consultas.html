@@ -17,6 +17,8 @@
 
 {% block extra_css %}
     <link rel="stylesheet" href="{% static 'css/proveedores.css' %}">
+    {# El pedido desde una consulta abre aca las ventanas de pedidos. #}
+    <link rel="stylesheet" href="{% static 'css/pedidos.css' %}">
 {% endblock %}
 
 {% block sidebar %}
@@ -56,8 +58,10 @@
 {% comment %}
   ---------- Busqueda y filtro ----------
 
-  Busca a medida que se escribe y al cambiar el estado, sin boton: HTMX pide
-  la tabla y la reemplaza, y lleva la busqueda a la direccion.
+  Busca a medida que se escribe y al elegir un estado, sin boton: HTMX pide
+  la tabla y la reemplaza, y lleva la busqueda a la direccion. El estado se
+  elige con botones, debajo de la busqueda, como en ventas y en pedidos;
+  "Limpiar filtros" vacia la busqueda y deja marcado "Todas".
 {% endcomment %}
 <form method="get"
       id="form-busqueda"
@@ -66,11 +70,11 @@
       hx-target="#tabla-consultas"
       hx-swap="outerHTML"
       hx-push-url="true"
-      hx-trigger="input changed delay:400ms from:#f-buscar, change from:#f-estado"
+      hx-trigger="change[target.id != 'f-buscar'], submit, input changed delay:400ms from:#f-buscar"
       data-sin-carga>
     <div class="panel">
         <div class="panel-cuerpo">
-            <div class="fila-busqueda">
+            <div class="fila-busqueda filtros-consultas">
                 <div class="campo-filtro campo-buscar">
                     <label for="f-buscar">Buscar</label>
                     <div class="buscar-envoltorio">
@@ -85,15 +89,19 @@
                     </div>
                 </div>
 
-                <div class="campo-filtro filtro-estado-consulta">
-                    <label for="f-estado">Estado</label>
-                    <select id="f-estado" name="estado">
-                        <option value="">Estado: todos</option>
-                        {% for valor, rotulo in estados %}
-                        <option value="{{ valor }}"{% if filtros.estado == valor %} selected{% endif %}>{{ rotulo }}</option>
-                        {% endfor %}
-                    </select>
-                </div>
+                <button type="button" class="btn-limpiar"
+                        onclick="limpiarFiltros()">Limpiar filtros</button>
+            </div>
+
+            <div class="filtro-tipo" role="radiogroup" aria-label="Estado de la consulta">
+                {% for valor, etiqueta in estados %}
+                <label class="opcion-tipo">
+                    <input type="radio" name="estado" value="{{ valor }}"
+                           {% if filtros.estado == valor %}checked{% endif %}>
+                    <span class="marca" aria-hidden="true"></span>
+                    <span class="texto">{{ etiqueta }}</span>
+                </label>
+                {% endfor %}
             </div>
         </div>
     </div>
@@ -111,5 +119,20 @@
 {% endfor %}
 
 {% include "proveedores/partials/_tabla_consultas.html" %}
+
+<script>
+    /**
+     * Vacia la busqueda, deja marcado "Todas" y vuelve a pedir la lista, sin
+     * recargar la pagina. Cambiar los valores por codigo no emite el evento
+     * "change" que el formulario escucha: se envia a mano.
+     */
+    function limpiarFiltros() {
+        const formulario = document.getElementById("form-busqueda");
+        if (!formulario) return;
+        formulario.querySelector('input[name="estado"][value=""]').checked = true;
+        formulario.querySelector("#f-buscar").value = "";
+        htmx.trigger(formulario, "submit");
+    }
+</script>
 
 {% endblock %}

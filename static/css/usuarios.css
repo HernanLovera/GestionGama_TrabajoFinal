@@ -11,8 +11,9 @@
     min-width: 115px;
 }
 
-.campo-estado {
-    min-width: 150px;
+/* La busqueda, arriba de los botones del estado. */
+.filtros-usuarios {
+    margin-bottom: 14px;
 }
 
 /* El DNI y el telefono se leen mejor con todos los digitos del mismo ancho. */

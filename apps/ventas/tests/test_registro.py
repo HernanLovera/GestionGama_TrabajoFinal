@@ -101,13 +101,6 @@ def armar_y_registrar(cajero, cargas, **argumentos):
     return Venta.registrar(cajero, items, **datos)
 
 
-@pytest.fixture(autouse=True)
-def reposicion():
-    """La reposición automática (módulo de pedidos), simulada."""
-    with patch("apps.inventario.models.iniciar_reposicion_automatica") as simulador:
-        yield simulador
-
-
 @pytest.fixture
 def tor001(datos_paquete):
     """TOR001: precio de compra 100,00, precio de venta 224,00, stock 40, umbral 10."""
@@ -561,21 +554,34 @@ class TestRegistrarLaVenta:
         assert descuento.estado_desc == "Inactivo"
 
     def test_bajo_el_umbral_inicia_la_reposicion(
-        self, base, tor001, reposicion, django_capture_on_commit_callbacks
+        self, base, tor001, anuncios, django_capture_on_commit_callbacks
     ):
         """[CP-622]"""
+        from apps.proveedores.models import CatalogoPrecios, Consulta, Proveedor
+
+        perez = Proveedor.crear("Distribuidora Pérez S.R.L.", "ventas@perez.com.ar", "", "")
+        CatalogoPrecios.objects.create(proveedor=perez).items.create(
+            cod_prod_prov="T-40",
+            nombre_producto="Tornillos 6x40",
+            cod_producto="TOR001",
+            precio_compra=Decimal("900.00"),
+        )
         with django_capture_on_commit_callbacks(execute=True):
             armar_y_registrar(base, [("TOR001", d("30"))])
 
         assert stock(tor001) == 10
-        assert reposicion.call_count == 0
+        assert "Reposición automática" not in [a["operacion"] for a in anuncios]
 
         with django_capture_on_commit_callbacks(execute=True):
             armar_y_registrar(base, [("TOR001", d("1"))])
 
         assert stock(tor001) == 9
-        assert reposicion.call_count == 1
-        assert reposicion.call_args.args[0].pk == tor001.pk
+        # La consulta automática real, a Pérez, por la cantidad de reposición.
+        consulta = Consulta.objects.get()
+        assert consulta.es_automatica is True
+        assert [
+            (r.proveedor, r.items.get().producto.cod_producto) for r in consulta.respuestas.all()
+        ] == [(perez, "TOR001")]
 
     @pytest.mark.parametrize(
         "cambio",

@@ -273,12 +273,12 @@ class ProductoEmpaquetadoForm(forms.Form):
     )
     cant_reposicion = forms.IntegerField(
         min_value=1,
-        max_value=2147483647,
+        max_value=100000,
         error_messages={
             "required": "Ingrese la cantidad de reposición.",
             "invalid": "La cantidad de reposición debe ser un número entero.",
             "min_value": "La cantidad de reposición debe ser mayor a cero.",
-            "max_value": "La cantidad de reposición no puede superar 2.147.483.647.",
+            "max_value": "La cantidad de reposición no puede superar 100.000.",
         },
     )
 
@@ -453,11 +453,11 @@ class ProductoEmpaquetadoAltaForm(forms.Form):
     cant_reposicion = forms.IntegerField(
         required=False,
         min_value=1,
-        max_value=2147483647,
+        max_value=100000,
         error_messages={
             "invalid": "La cantidad de reposición debe ser un número entero.",
             "min_value": "La cantidad de reposición debe ser mayor a cero.",
-            "max_value": "La cantidad de reposición no puede superar 2.147.483.647.",
+            "max_value": "La cantidad de reposición no puede superar 100.000.",
         },
     )
 

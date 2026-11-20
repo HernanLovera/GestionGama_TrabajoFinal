@@ -110,7 +110,14 @@ def consultas(request):
         "elipsis": paginador.ELLIPSIS,
         "total_resultados": paginador.count,
         "filtros": filtros,
-        "estados": Consulta.Estado.choices,
+        # Los botones del filtro de estado, con sus rótulos en plural.
+        "estados": [
+            ("", "Todas"),
+            (Consulta.Estado.PENDIENTE, "Pendientes"),
+            (Consulta.Estado.RESPONDIDA, "Respondidas"),
+            (Consulta.Estado.FINALIZADA, "Finalizadas"),
+            (Consulta.Estado.ERRONEA, "Erróneas"),
+        ],
         # Los enlaces de las páginas conservan lo validado, sin la página.
         "querystring": urlencode({campo: valor for campo, valor in filtros.items() if valor}),
     }
@@ -334,7 +341,8 @@ def respuestas_consulta(request, pk):
     mejor a la peor, los sin oferta, los que no respondieron y a los que no se
     les pudo enviar el correo). Antes cierra las vencidas, para no mostrar una
     vencida como pendiente. "Finalizar consulta" está solo en una respondida y
-    con el permiso de realizar consultas.
+    con el permiso de realizar consultas; "Realizar pedido", en cada oferta de
+    una respondida y con el permiso de realizar pedidos.
     """
     if not tiene_permiso(request.user, "proveedores.ver_proveedores"):
         return aviso(request, "No tiene acceso a los proveedores.")
@@ -352,6 +360,8 @@ def respuestas_consulta(request, pk):
             "analisis": consulta.analisis(),
             "puede_finalizar": consulta.estado == Consulta.Estado.RESPONDIDA
             and tiene_permiso(request.user, "proveedores.realizar_consulta"),
+            "puede_pedir": consulta.estado == Consulta.Estado.RESPONDIDA
+            and tiene_permiso(request.user, "pedidos.realizar_pedido"),
         },
     )
 

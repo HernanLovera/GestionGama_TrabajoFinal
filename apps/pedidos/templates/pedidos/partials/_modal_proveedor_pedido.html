@@ -1,0 +1,63 @@
+{% comment %}
+  CREAR PEDIDO: EL PROVEEDOR - Gestion Gama
+  ----------------------------------------------------------------------------
+  El desplegable ofrece solo los proveedores activos con al menos una fila del
+  catalogo que se puede pedir, por nombre. "Aceptar" controla lo elegido y
+  abre la ventana de los productos; si hay un error, vuelve esta ventana con
+  el error. "Cancelar" cierra sin registrar nada.
+{% endcomment %}
+
+<div class="modal-fondo">
+    <div class="modal-caja modal-caja-pedido" role="dialog" aria-modal="true"
+         aria-labelledby="titulo-crear-pedido">
+        <div class="modal-contenido">
+
+            <div class="modal-encabezado">
+                <h2 class="modal-titulo" id="titulo-crear-pedido">Crear pedido</h2>
+                <button type="button" class="modal-cerrar" onclick="cerrarModal()"
+                        aria-label="Cerrar">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                         stroke-width="2" aria-hidden="true">
+                        <line x1="18" y1="6" x2="6" y2="18"></line>
+                        <line x1="6" y1="6" x2="18" y2="18"></line>
+                    </svg>
+                </button>
+            </div>
+
+            <form hx-post="{% url 'pedidos:productos_pedido' %}"
+                  hx-target="#modal-contenedor"
+                  hx-swap="innerHTML"
+                  data-sin-carga>
+                {% csrf_token %}
+
+                {% if errores %}
+                <div class="modal-error" role="alert">
+                    {% for error in errores %}<p>{{ error }}</p>{% endfor %}
+                </div>
+                {% endif %}
+
+                {% if proveedores %}
+                <div class="modal-campo modal-campo-ancho">
+                    <label for="id_proveedor_pedido">Seleccione el proveedor</label>
+                    <select name="proveedor" id="id_proveedor_pedido">
+                        <option value="">Elegí un proveedor...</option>
+                        {% for proveedor in proveedores %}
+                        <option value="{{ proveedor.pk }}">{{ proveedor.nombre_proveedor }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+                {% else %}
+                <p class="pedido-vacio">No hay proveedores con productos para pedir.</p>
+                {% endif %}
+
+                <div class="modal-acciones">
+                    {% if proveedores %}
+                    <button type="submit" class="btn btn-primario">Aceptar</button>
+                    {% endif %}
+                    <button type="button" class="btn btn-secundario" onclick="cerrarModal()">Cancelar</button>
+                </div>
+            </form>
+
+        </div>
+    </div>
+</div>

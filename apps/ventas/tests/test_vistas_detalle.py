@@ -14,9 +14,7 @@ con estas pruebas. La reposición automática se simula (D-43).
 import html
 import re
 from decimal import Decimal
-from unittest.mock import patch
 
-import pytest
 from django.test import Client
 from django.urls import reverse
 
@@ -33,13 +31,6 @@ def texto(respuesta):
     assert respuesta.status_code == 200
     sin_etiquetas = re.sub(r"<[^>]+>", " ", respuesta.content.decode().lower())
     return re.sub(r"\s+", " ", html.unescape(sin_etiquetas))
-
-
-@pytest.fixture(autouse=True)
-def reposicion():
-    """La reposición automática (módulo de pedidos), simulada."""
-    with patch("apps.inventario.models.iniciar_reposicion_automatica"):
-        yield
 
 
 # ############################################################################

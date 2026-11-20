@@ -169,7 +169,14 @@ class TestLaVentana:
         modulos = {}
         for permiso in permisos:
             modulos.setdefault(permiso.nombre.split(".")[0], []).append(permiso.descripcion)
-        assert sorted(modulos) == ["clientes", "descuentos", "inventario", "proveedores", "ventas"]
+        assert sorted(modulos) == [
+            "clientes",
+            "descuentos",
+            "inventario",
+            "pedidos",
+            "proveedores",
+            "ventas",
+        ]
         posicion = 0
         for modulo in sorted(modulos):
             titulo = re.compile(rf">\s*{modulo.capitalize()}\s*<")
@@ -346,9 +353,9 @@ class TestLaCasillaDeCadaModulo:
         contenido = respuesta.content.decode()
 
         filas = re.findall(r'<tr\b[^>]*class="fila-modulo"[^>]*>(.*?)</tr>', contenido, re.S)
-        assert len(filas) == 5
+        assert len(filas) == 6
         for modulo, fila in zip(
-            ["Clientes", "Descuentos", "Inventario", "Proveedores", "Ventas"], filas
+            ["Clientes", "Descuentos", "Inventario", "Pedidos", "Proveedores", "Ventas"], filas
         ):
             etiqueta = re.search(
                 rf'<label\b[^>]*for="modulo-{modulo.lower()}"[^>]*>\s*{modulo}\s*</label>', fila
