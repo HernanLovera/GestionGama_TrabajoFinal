@@ -200,6 +200,12 @@ def enviar_correos_de_consulta(id_consulta):
         registro.exception("No se pudo conectar al servidor de correo (%s).", consulta.cod_consulta)
         conectado = False
 
+    # La automática no tiene mensaje: dice que Gama necesita reponer el producto.
+    presentacion = (
+        "Gama necesita reponer el siguiente producto:"
+        if consulta.es_automatica
+        else f"{consulta.mensaje}\n\nProductos consultados:"
+    )
     no_enviados = []
     for respuesta in respuestas:
         proveedor = respuesta.proveedor
@@ -207,8 +213,7 @@ def enviar_correos_de_consulta(id_consulta):
         respuesta.codigo_enlace = hashlib.sha256(codigo.encode()).hexdigest()
         respuesta.save(update_fields=["codigo_enlace"])
         cuerpo = (
-            f"Hola {proveedor.nombre_proveedor}:\n\n{consulta.mensaje}\n\n"
-            f"Productos consultados:\n{productos}\n\n"
+            f"Hola {proveedor.nombre_proveedor}:\n\n{presentacion}\n{productos}\n\n"
             "Podés responder la consulta desde este enlace, de uso único y válido hasta el "
             f"{vence:%d/%m/%Y} a las {vence:%H:%M}:\n"
             f"{direccion}/proveedores/responder/{codigo}/\n\n-Gama"

@@ -209,18 +209,7 @@ class TestLaPantalla:
         contenido = pagina(pedir(cliente))
 
         assert 'placeholder="buscar consulta"' in contenido
-        selector = re.search(r'<select\b[^>]*name="estado".*?</select>', contenido, re.S)
-        assert selector, "falta el filtro del estado"
-        opciones = re.findall(
-            r'<option value="([^"]*)"[^>]*>\s*(.*?)\s*</option>', selector.group(0)
-        )
-        assert [(valor, html.unescape(rotulo)) for valor, rotulo in opciones] == [
-            ("", "estado: todos"),
-            ("pendiente", "pendiente"),
-            ("respondida", "respondida"),
-            ("finalizada", "finalizada"),
-            ("errónea", "errónea"),
-        ]
+        # Los botones del estado se verifican en CP-1869 (D-1006).
         encabezado = re.search(r"<thead>.*?</thead>", contenido, re.S).group(0)
         columnas = re.findall(r"<th[^>]*>\s*(.*?)\s*</th>", encabezado, re.S)
         assert [visible(c) for c in columnas] == [
@@ -1011,3 +1000,43 @@ class TestElRecorridoDeLaConsulta:
             "distribuidora pérez s.r.l. sin responder",
             "lópez herramientas respondió el 19/11/2026 a las 09:00",
         )
+
+
+def botones_del_estado(contenido):
+    """Los botones de opción del estado: (valor, rótulo, marcado), en orden."""
+    return [
+        (valor, rotulo.strip(), "checked" in etiqueta)
+        for etiqueta, valor, rotulo in re.findall(
+            r'(<input\b[^>]*type="radio"[^>]*name="estado"[^>]*value="([^"]*)"[^>]*>).*?'
+            r'<span class="texto">(.*?)</span>',
+            contenido,
+            re.S,
+        )
+    ]
+
+
+# ############################################################################
+# 54. EL FILTRO DE ESTADO CON BOTONES — D-1006
+# ############################################################################
+
+
+class TestElFiltroDeEstadoConBotones:
+    def test_los_botones_del_filtro_de_estado(self, cliente, tres):
+        """[CP-1869]"""
+        contenido = pagina(pedir(cliente))
+
+        assert not re.search(r'<select\b[^>]*name="estado"', contenido)
+        assert botones_del_estado(contenido) == [
+            ("", "todas", True),
+            ("pendiente", "pendientes", False),
+            ("respondida", "respondidas", False),
+            ("finalizada", "finalizadas", False),
+            ("errónea", "erróneas", False),
+        ]
+        assert contenido.index('name="q"') < contenido.index('type="radio"')
+        assert re.search(r"<button\b[^>]*>\s*limpiar filtros\s*</button>", contenido)
+
+        filtrada = pedir(cliente, estado="Finalizada")
+        marcados = [valor for valor, _, marcado in botones_del_estado(pagina(filtrada)) if marcado]
+        assert marcados == ["finalizada"]
+        assert codigos(filtrada) == ["CON-00000002", "CON-00000001"]

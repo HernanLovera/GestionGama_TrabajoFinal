@@ -46,7 +46,6 @@ from .test_cancelacion_automatica import (  # noqa: F401 (fixtures)
     estados,
     guardar_reserva,
     pasarela,
-    reposicion,
     sin_avisos,
 )
 

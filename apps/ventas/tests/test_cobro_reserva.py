@@ -85,13 +85,6 @@ def en_otra_conexion(funcion):
 
 
 @pytest.fixture(autouse=True)
-def reposicion():
-    """La reposición automática (módulo de pedidos), simulada."""
-    with patch("apps.inventario.models.iniciar_reposicion_automatica"):
-        yield
-
-
-@pytest.fixture(autouse=True)
 def pasarela(settings):
     """La pasarela simulada, con el plazo del cobro de 5 minutos (D-521)."""
     settings.PASARELA_SIMULADA = True

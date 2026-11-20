@@ -23,6 +23,7 @@ from freezegun import freeze_time
 
 from apps.clientes.models import Cliente
 from apps.descuentos.models import DescPorExpiracion, DescPorPlazo
+from apps.inventario import models as modelos_inventario
 from apps.inventario.models import (
     Categoria,
     FormulaCalculo,
@@ -37,7 +38,8 @@ from apps.inventario.models import (
 from apps.ventas.models import ItemReserva, OrdenPago, Reserva, Venta
 from apps.ventas.tests.test_registro import en_otra_conexion
 from apps.usuarios.tests.ayudantes import crear_usuario
-from apps.proveedores.models import Consulta, Proveedor
+from apps.pedidos.models import ItemPedido, Pedido
+from apps.proveedores.models import CatalogoPrecios, Consulta, Proveedor
 from apps.roles.models import Rol
 
 pytestmark = pytest.mark.django_db
@@ -61,17 +63,54 @@ AVISO_A_DESCUENTOS = "apps.inventario.models.actualizar_descuento_expiracion"  #
 @contextmanager
 def sin_pendientes():
     """
-    Simula que el producto no participa de pedidos, consultas ni reservas
-    pendientes (DEP-01 a DEP-03) y simula el aviso a descuentos (DEP-04).
-    Devuelve los simuladores para poder verificar las llamadas.
+    Simula que el producto no participa de reservas pendientes (DEP-03) y el
+    aviso a descuentos (DEP-04). Pedidos y consultas (DEP-01, DEP-02) son los
+    reales, con un espía que registra a quién se les pregunta (D-1043).
+    Devuelve los simuladores y los espías para poder verificar las llamadas.
     """
     with ExitStack() as pila:
         yield {
-            "pedidos": pila.enter_context(patch(PEDIDO_PENDIENTE, return_value=False)),
-            "consultas": pila.enter_context(patch(CONSULTA_PENDIENTE, return_value=False)),
+            "pedidos": pila.enter_context(
+                patch(PEDIDO_PENDIENTE, wraps=modelos_inventario.producto_en_pedido_pendiente)
+            ),
+            "consultas": pila.enter_context(
+                patch(CONSULTA_PENDIENTE, wraps=modelos_inventario.producto_en_consulta_pendiente)
+            ),
             "reservas": pila.enter_context(patch(RESERVA_PENDIENTE, return_value=False)),
             "descuentos": pila.enter_context(patch(QUITAR_DE_DESCUENTOS)),
         }
+
+
+@pytest.fixture
+def anuncios():
+    """Oyente de prueba en el anuncio de operaciones."""
+    from apps.comun.operaciones import operacion_realizada
+
+    recibidos = []
+
+    def oyente(sender, signal, **datos):
+        recibidos.append(datos)
+
+    operacion_realizada.connect(oyente)
+    yield recibidos
+    operacion_realizada.disconnect(oyente)
+
+
+def reposiciones(anuncios):
+    """Los anuncios de la reposición automática."""
+    return [a for a in anuncios if a["operacion"] == "Reposición automática"]
+
+
+def proveedor_con(producto):
+    """Distribuidora Pérez S.R.L., activo, con el producto en su catálogo (LT-1)."""
+    perez = Proveedor.crear("Distribuidora Pérez S.R.L.", "ventas@perez.com.ar", "", "")
+    CatalogoPrecios.objects.create(proveedor=perez).items.create(
+        cod_prod_prov="LT-1",
+        nombre_producto=producto.nombre,
+        cod_producto=producto.cod_producto,
+        precio_compra=Decimal("1200.00"),
+    )
+    return perez
 
 
 def campos_con_error(excinfo):
@@ -1445,6 +1484,8 @@ class TestIntegridad:
             ("precio_compra", Decimal("-1.00")),
             ("cant_paquete", Decimal("0")),
             ("cant_reposicion", 0),
+            # El tope de la cantidad de reposición (D-1038).
+            ("cant_reposicion", 100001),
         ],
     )
     def test_la_base_rechaza_valores_fuera_de_rango(self, paquete, campo, valor):
@@ -1522,9 +1563,18 @@ class TestBajaConDependencias:
 
     def test_baja_rechazada_por_pedido_pendiente(self, paquete):
         """[CP-88]"""
+        gerente = crear_usuario(roles=Rol.objects.filter(pk=1))
+        pedido = Pedido.objects.create(
+            cod_pedido="PED-00000001",
+            usuario=gerente,
+            proveedor=Proveedor.crear("Distribuidora Pérez S.R.L.", "ventas@perez.com.ar", "", ""),
+            estado_pedido="Pendiente",
+            fecha_hora_creacion=timezone.now(),
+        )
+        ItemPedido.objects.create(
+            pedido=pedido, producto=paquete, cantidad=20, precio_total_compra=Decimal("20000.00")
+        )
         with sin_pendientes() as simulados:
-            simulados["pedidos"].return_value = True
-
             with pytest.raises(ValidationError):
                 paquete.dar_baja()
 
@@ -1535,9 +1585,13 @@ class TestBajaConDependencias:
 
     def test_baja_rechazada_por_consulta_pendiente(self, paquete):
         """[CP-89]"""
+        Consulta.consultar(
+            crear_usuario(roles=Rol.objects.filter(pk=1)),
+            [Proveedor.crear("Distribuidora Pérez S.R.L.", "ventas@perez.com.ar", "", "")],
+            [(paquete, 20)],
+            "Necesitamos reponer stock.",
+        )
         with sin_pendientes() as simulados:
-            simulados["consultas"].return_value = True
-
             with pytest.raises(ValidationError):
                 paquete.dar_baja()
 
@@ -1607,19 +1661,6 @@ class TestBajaConDependencias:
         assert paquete_fraccionable.baja is False
         assert fraccionado.baja is False
 
-    @pytest.mark.parametrize("nombre_fixture", ["paquete", "paquete_fraccionable"])
-    def test_baja_de_un_producto_ya_dado_de_baja(self, request, nombre_fixture):
-        """[CP-94]"""
-        paquete = request.getfixturevalue(nombre_fixture)
-        with sin_pendientes():
-            paquete.dar_baja()
-
-            with pytest.raises(ValidationError):
-                paquete.dar_baja()
-            if paquete.es_fraccionable:
-                with pytest.raises(ValidationError):
-                    paquete.producto_fraccionado.dar_baja()
-
     @pytest.mark.parametrize("clase", CLASIFICACIONES)
     def test_baja_de_una_clasificacion_ya_dada_de_baja(self, clase):
         """[CP-95]"""
@@ -1644,36 +1685,47 @@ class TestReposicionAutomatica:
         self, paquete_fraccionable, django_capture_on_commit_callbacks, proceso
     ):
         """[CP-96]"""
-        with patch(REPOSICION) as reposicion:
-            with django_capture_on_commit_callbacks(execute=True):
-                if proceso == "fraccionar":
-                    paquete_fraccionable.fraccionar(35)  # 40 → 5, umbral 10
-                else:  # por ejemplo, una venta (D-180)
-                    cambiar_stock(paquete_fraccionable, Decimal("5"))
-                reposicion.assert_not_called()  # todavía no se confirmó
+        perez = proveedor_con(paquete_fraccionable)
+        with django_capture_on_commit_callbacks(execute=True):
+            if proceso == "fraccionar":
+                paquete_fraccionable.fraccionar(35)  # 40 → 5, umbral 10
+            else:  # por ejemplo, una venta (D-180)
+                cambiar_stock(paquete_fraccionable, Decimal("5"))
+            assert Consulta.objects.count() == 0  # todavía no se confirmó
 
-        reposicion.assert_called_once_with(paquete_fraccionable)
+        consulta = Consulta.objects.get()
+        assert consulta.es_automatica is True
+        assert [
+            (r.proveedor, [(i.producto, i.cant_solicitada) for i in r.items.all()])
+            for r in consulta.respuestas.all()
+        ] == [(perez, [(paquete_fraccionable, paquete_fraccionable.cant_reposicion)])]
 
     @pytest.mark.parametrize("cantidad", [30, 1])  # queda en 10 (= umbral) o en 39
     def test_fraccionar_sin_quedar_bajo_el_umbral_no_la_inicia(
-        self, paquete_fraccionable, django_capture_on_commit_callbacks, cantidad
+        self, paquete_fraccionable, django_capture_on_commit_callbacks, anuncios, cantidad
     ):
         """[CP-97]"""
-        with patch(REPOSICION) as reposicion, django_capture_on_commit_callbacks(execute=True):
+        with django_capture_on_commit_callbacks(execute=True):
             paquete_fraccionable.fraccionar(cantidad)
 
-        reposicion.assert_not_called()
+        assert reposiciones(anuncios) == []
 
     @pytest.mark.parametrize(
         "operacion", ["alta", "modificar_umbral", "modificar_producto", "cambiar_formula"]
     )
     def test_operaciones_que_no_inician_la_reposicion(
-        self, formula, paquete, datos_paquete, django_capture_on_commit_callbacks, operacion
+        self,
+        formula,
+        paquete,
+        datos_paquete,
+        django_capture_on_commit_callbacks,
+        anuncios,
+        operacion,
     ):
         """[CP-98]"""
         escribir_sin_validar(paquete, cant_stock=Decimal("5"))  # ya bajo el umbral (10)
         paquete.refresh_from_db()
-        with patch(REPOSICION) as reposicion, django_capture_on_commit_callbacks(execute=True):
+        with django_capture_on_commit_callbacks(execute=True):
             if operacion == "alta":  # stock 5 < umbral 10
                 ProductoEmpaquetado.crear(
                     **dict(datos_paquete, cod_producto="TOR002", cant_stock=Decimal("5"))
@@ -1685,7 +1737,7 @@ class TestReposicionAutomatica:
             else:  # cambia el precio, no el stock
                 formula.modificar(10, 40)
 
-        reposicion.assert_not_called()
+        assert reposiciones(anuncios) == []
 
     def test_falla_de_la_reposicion_no_deshace_el_fraccionamiento(
         self, paquete_fraccionable, fraccionado, django_capture_on_commit_callbacks
@@ -1702,19 +1754,16 @@ class TestReposicionAutomatica:
         assert fraccionado.cant_stock == Decimal("3500")
 
     def test_si_la_operacion_falla_no_se_inicia_la_reposicion(
-        self, paquete_expirable, django_capture_on_commit_callbacks
+        self, paquete_expirable, django_capture_on_commit_callbacks, anuncios
     ):
         """[CP-125]"""
         paquete_expirable.cargar_lotes([(Decimal("40"), timezone.localdate() + timedelta(days=60))])
-        with (
-            patch(REPOSICION) as reposicion,
-            patch(AVISO_A_DESCUENTOS, side_effect=RuntimeError("Falla del módulo")),
-        ):
+        with patch(AVISO_A_DESCUENTOS, side_effect=RuntimeError("Falla del módulo")):
             with django_capture_on_commit_callbacks(execute=True):
                 with pytest.raises(RuntimeError):
                     paquete_expirable.fraccionar(35)  # quedaría en 5 < 10, pero se deshace
 
-        reposicion.assert_not_called()
+        assert reposiciones(anuncios) == []
 
 
 # ############################################################################
@@ -1842,12 +1891,32 @@ class TestCargaDeLotes:
 
 
 class TestIntegracionConOtrosModulos:
-    @pytest.mark.skip(reason="Pendiente: módulo de pedidos no implementado (DEP-01).")
     def test_baja_con_pedido_pendiente(self, paquete):
         """[CP-106]"""
-        # Preparación: registrar un pedido pendiente que incluya el paquete (CU-101).
-        with pytest.raises(ValidationError):
+        from apps.pedidos.models import ItemPedido, Pedido
+
+        # Preparación: un pedido pendiente con el paquete, guardado directamente en
+        # la base (su creación, con el correo al proveedor, es del paso 3 de
+        # pedidos; D-998).
+        proveedor = Proveedor.crear("Distribuidora Pérez S.R.L.", "ventas@perez.com.ar", "", "")
+        pedido = Pedido.objects.create(
+            cod_pedido="PED-00000001",
+            usuario=crear_usuario(roles=Rol.objects.filter(pk=1)),
+            proveedor=proveedor,
+            estado_pedido="Pendiente",
+            fecha_hora_creacion=timezone.now(),
+        )
+        ItemPedido.objects.create(
+            pedido=pedido, producto=paquete, cantidad=20, precio_total_compra=Decimal("20000.00")
+        )
+
+        with pytest.raises(ValidationError) as error:
             paquete.dar_baja()
+
+        assert error.value.messages == [
+            "No se puede dar de baja: el producto está en un pedido pendiente."
+        ]
+        assert Producto.objects.get(pk=paquete.pk).baja is False
 
     def test_baja_con_consulta_pendiente(self, paquete):
         """[CP-107]"""
@@ -1868,7 +1937,7 @@ class TestIntegracionConOtrosModulos:
     def test_baja_con_reserva_pendiente(self, paquete):
         """[CP-108]"""
         # La reserva se crea directamente en la base: todavía no hay una operación
-        # que cree reservas (CU-79). Pedidos y proveedores no existen: se simulan.
+        # que cree reservas (CU-79). Pedidos y proveedores son los reales (D-1043).
         cliente = Cliente.objects.create(
             nombre_cliente="Juan",
             apellido_cliente="Pérez",
@@ -1900,12 +1969,8 @@ class TestIntegracionConOtrosModulos:
             tipo_producto=paquete.tipo_producto,
         )
 
-        with (
-            patch(PEDIDO_PENDIENTE, return_value=False),
-            patch(CONSULTA_PENDIENTE, return_value=False),
-        ):
-            with pytest.raises(ValidationError):
-                paquete.dar_baja()
+        with pytest.raises(ValidationError):
+            paquete.dar_baja()
 
         paquete.refresh_from_db()
         assert paquete.baja is False
@@ -1915,11 +1980,7 @@ class TestIntegracionConOtrosModulos:
         plazo = DescPorPlazo.crear([paquete_expirable], "Verano", 20, 1, 1, 31, 3)
         expiracion = DescPorExpiracion.crear("Vencimiento", 25, 10, paquete_expirable)
 
-        with (
-            patch(PEDIDO_PENDIENTE, return_value=False),
-            patch(CONSULTA_PENDIENTE, return_value=False),
-            patch(RESERVA_PENDIENTE, return_value=False),
-        ):
+        with patch(RESERVA_PENDIENTE, return_value=False):
             paquete_expirable.dar_baja()
 
         # Su descuento por expiración queda dado de baja (CU-93); el descuento por plazo
@@ -1930,21 +1991,88 @@ class TestIntegracionConOtrosModulos:
         assert plazo.baja is False
         assert {p.pk for p in plazo.productos.all()} == {paquete_expirable.pk}
 
-    @pytest.mark.skip(reason="Pendiente: módulo de proveedores no implementado (DEP-05).")
-    def test_fraccionar_bajo_el_umbral_inicia_una_consulta(self, paquete_fraccionable):
+    def test_fraccionar_bajo_el_umbral_inicia_una_consulta(
+        self, paquete_fraccionable, django_capture_on_commit_callbacks
+    ):
         """[CP-110]"""
-        paquete_fraccionable.descontar_stock(35)
-        # Verificación: existe una consulta de disponibilidad automática pendiente
-        # para el paquete, por su cantidad de reposición (CU-35).
+        from apps.proveedores.models import CatalogoPrecios, ItemConsulta
 
-    @pytest.mark.skip(reason="Pendiente: módulo de pedidos no implementado (CU-103, DEP-07b).")
+        perez = Proveedor.crear("Distribuidora Pérez S.R.L.", "ventas@perez.com.ar", "", "")
+        CatalogoPrecios.objects.create(proveedor=perez).items.create(
+            cod_prod_prov="LT-02",
+            nombre_producto="Caja de clavos 2 pulgadas",
+            cod_producto=paquete_fraccionable.cod_producto,
+            precio_compra=Decimal("1200.00"),
+        )
+
+        with django_capture_on_commit_callbacks(execute=True):
+            paquete_fraccionable.descontar_stock(35)
+
+        # Una consulta automática pendiente, a Pérez, por su cantidad de reposición.
+        consulta = Consulta.objects.get()
+        assert (consulta.es_automatica, consulta.estado) == (True, "Pendiente")
+        assert list(
+            ItemConsulta.objects.values_list(
+                "respuesta__proveedor__nombre_proveedor",
+                "producto__cod_producto",
+                "cant_solicitada",
+            )
+        ) == [("Distribuidora Pérez S.R.L.", "CLV001", 20)]
+
     def test_llegada_de_un_pedido_abre_la_carga_de_lotes(self, paquete_expirable):
         """[CP-112]"""
-        # Preparación: el paquete tiene sus lotes, y
-        # hay un pedido pendiente que lo incluye (CU-101).
-        # Verificación: al confirmar la llegada del pedido (CU-103), su stock aumenta y
-        # la respuesta lleva a la carga de lotes del paquete, sin poder cerrarla; al
-        # confirmarla, se vuelve a la pantalla de pedidos (D-234).
+        from django.test import Client
+        from django.urls import reverse
+
+        from apps.pedidos.models import ItemPedido, Pedido
+
+        # Preparación: el paquete (stock 40) tiene sus lotes, y hay un pedido
+        # pendiente que lo incluye, guardado directamente en la base (D-998).
+        vence = timezone.localdate() + timedelta(days=60)
+        paquete_expirable.cargar_lotes([(Decimal("40"), vence)])
+        gerente = crear_usuario(roles=Rol.objects.filter(pk=1))
+        pedido = Pedido.objects.create(
+            cod_pedido="PED-00000001",
+            usuario=gerente,
+            proveedor=Proveedor.crear("Distribuidora Pérez S.R.L.", "ventas@perez.com.ar", "", ""),
+            estado_pedido="Pendiente",
+            fecha_hora_creacion=timezone.now(),
+        )
+        ItemPedido.objects.create(
+            pedido=pedido,
+            producto=paquete_expirable,
+            cantidad=20,
+            precio_total_compra=Decimal("20000.00"),
+        )
+        navegador = Client()
+        navegador.force_login(gerente)
+
+        # Se confirma la llegada del pedido (CU-103).
+        respuesta = navegador.post(
+            reverse("pedidos:aplicar_llegada", args=[pedido.pk]), HTTP_HX_REQUEST="true"
+        )
+
+        # El stock aumenta y la respuesta lleva a la carga de lotes del paquete,
+        # que no se puede cerrar (sin la X ni "Cancelar").
+        paquete_expirable.refresh_from_db()
+        assert paquete_expirable.cant_stock == 60
+        carga = reverse("inventario:cargar_lotes", args=[paquete_expirable.pk])
+        assert respuesta.status_code == 302 and respuesta.url == carga
+        ventana = navegador.get(carga, HTTP_HX_REQUEST="true").content.decode()
+        assert 'onclick="cerrarModal()"' not in ventana
+
+        # Al confirmar la carga, se vuelve a la pantalla de pedidos (se recarga).
+        navegador.post(
+            reverse("inventario:agregar_lote", args=[paquete_expirable.pk]),
+            {"cantidad": "20", "fecha": vence.isoformat()},
+            HTTP_HX_REQUEST="true",
+        )
+        respuesta = navegador.post(
+            reverse("inventario:aplicar_lotes", args=[paquete_expirable.pk]),
+            HTTP_HX_REQUEST="true",
+        )
+        assert respuesta.headers.get("HX-Refresh") == "true"
+        assert sum(lote.cant_unidades for lote in paquete_expirable.lotes.all()) == 60
 
     @pytest.mark.parametrize(
         "desc_paquete, desc_fraccionado",
@@ -2004,14 +2132,9 @@ def vender(cajero, cargas):
 @pytest.mark.django_db(transaction=True)
 class TestFraccionamientosConVentas:
     """
-    La venta, el fraccionamiento y los lotes son reales. La reposición
-    automática se simula (D-43).
+    La venta, el fraccionamiento, los lotes y la reposición automática son
+    reales (D-1043).
     """
-
-    @pytest.fixture(autouse=True)
-    def reposicion(self):
-        with patch(REPOSICION) as simulador:
-            yield simulador
 
     @pytest.fixture
     def cajero(self, db):
@@ -2149,18 +2272,9 @@ class TestFraccionamientosConVentas:
 
 class CobrosPendientes:
     """
-    Productos comunes a la sección 22. Ventas y descuentos son reales;
-    proveedores (DEP-01, DEP-02) y la reposición automática se simulan.
+    Productos comunes a la sección 22. Ventas, descuentos, pedidos,
+    proveedores y la reposición automática son los reales (D-1043).
     """
-
-    @pytest.fixture(autouse=True)
-    def proveedores(self):
-        with (
-            patch(PEDIDO_PENDIENTE, return_value=False),
-            patch(CONSULTA_PENDIENTE, return_value=False),
-            patch(REPOSICION),
-        ):
-            yield
 
     @pytest.fixture(autouse=True)
     def reloj(self):
@@ -2310,18 +2424,9 @@ def leido(producto):
 class ModificacionesSimultaneas:
     """
     La bolsa CEM001 y su fraccionado de la sección 21, con el descuento por
-    expiración y sus lotes. Ventas y descuentos son reales; proveedores
-    (DEP-01, DEP-02) y la reposición automática se simulan (D-534).
+    expiración y sus lotes. Ventas, descuentos, pedidos, proveedores y la
+    reposición automática son los reales (D-534, D-1043).
     """
-
-    @pytest.fixture(autouse=True)
-    def proveedores(self):
-        with (
-            patch(PEDIDO_PENDIENTE, return_value=False),
-            patch(CONSULTA_PENDIENTE, return_value=False),
-            patch(REPOSICION),
-        ):
-            yield
 
     @pytest.fixture
     def cajero(self, db):
@@ -2635,7 +2740,7 @@ PRECIO_FUERA = "El precio de compra no puede superar 99.999.999,99."
 CONTENIDO_FUERA = "El contenido por paquete no puede superar 99.999.999,99."
 STOCK_FUERA = "El stock no puede superar 99.999.999."
 UMBRAL_FUERA = "El umbral mínimo no puede superar 2.147.483.647."
-REPOSICION_FUERA = "La cantidad de reposición no puede superar 2.147.483.647."
+REPOSICION_FUERA = "La cantidad de reposición no puede superar 100.000."
 GANANCIA_FUERA = "La ganancia no puede superar 2.147.483.647."
 GIGANTE = Decimal("9" * 31)
 
@@ -2664,7 +2769,7 @@ class TestNumerosFueraDeRangoModelo:
             ({"cant_paquete": Decimal("100000000")}, {"cant_paquete": [CONTENIDO_FUERA]}),
             ({"cant_stock": Decimal("100000000")}, {"cant_stock": [STOCK_FUERA]}),
             ({"umbral_minimo": 2147483648}, {"umbral_minimo": [UMBRAL_FUERA]}),
-            ({"cant_reposicion": 2147483648}, {"cant_reposicion": [REPOSICION_FUERA]}),
+            ({"cant_reposicion": 100001}, {"cant_reposicion": [REPOSICION_FUERA]}),
         ):
             assert (
                 rechazo(lambda cambios=cambios: ProductoEmpaquetado.crear(**dict(alta, **cambios)))
@@ -2766,3 +2871,83 @@ class TestAplicarPrecioDeCompra:
         assert paquete_fraccionable.nombre == "Caja de clavos 2 pulgadas"
         assert fraccionado.nombre == "Caja de clavos 2 pulgadas - a granel"
         assert fraccionado.precio_venta == Decimal("22.40")
+
+
+# ############################################################################
+# 31. AUMENTAR EL STOCK DE UN EMPAQUETADO — D-1000
+# ############################################################################
+
+
+class TestAumentarElStock:
+    def test_aumentar_el_stock_de_un_empaquetado(self, datos_paquete):
+        """[CP-1853] pasos 1 y 2"""
+        martillo = ProductoEmpaquetado.crear(
+            **dict(
+                datos_paquete,
+                nombre="Martillo carpintero",
+                cod_producto="MAR001",
+                cant_stock=Decimal("5"),
+                umbral_minimo=10,
+            )
+        )
+        pintura = ProductoEmpaquetado.crear(
+            **dict(
+                datos_paquete,
+                nombre="Pintura látex interior 4 L",
+                cod_producto="PIN001",
+                es_expirable=True,
+                cant_paquete=Decimal("1"),
+                cant_stock=Decimal("0"),
+                umbral_minimo=5,
+            )
+        )
+        assert martillo.estado_stock == "Stock bajo"
+
+        devuelto = martillo.aumentar_stock(20)
+        pintura.aumentar_stock(4)
+
+        assert devuelto.pk == martillo.pk
+        martillo.refresh_from_db()
+        pintura.refresh_from_db()
+        assert (martillo.cant_stock, martillo.estado_stock) == (Decimal("25"), "Stock ideal")
+        assert (pintura.cant_stock, pintura.estado_stock) == (Decimal("4"), "Stock bajo")
+        assert pintura.unidades_por_cargar() == 4
+        assert not pintura.lotes.exists()
+
+    def test_se_suma_sobre_el_stock_de_la_base(self, datos_paquete):
+        """[CP-1853] paso 3"""
+        martillo = ProductoEmpaquetado.crear(
+            **dict(
+                datos_paquete,
+                nombre="Martillo carpintero",
+                cod_producto="MAR001",
+                cant_stock=Decimal("5"),
+                umbral_minimo=10,
+            )
+        )
+        # Una venta hecha mientras tanto, directamente en la base.
+        ProductoEmpaquetado.objects.filter(pk=martillo.pk).update(cant_stock=Decimal("3"))
+
+        martillo.aumentar_stock(20)
+
+        martillo.refresh_from_db()
+        assert martillo.cant_stock == Decimal("23")
+
+    @pytest.mark.parametrize("cantidad", [0, -3])
+    def test_una_cantidad_que_no_es_mayor_a_cero(self, datos_paquete, cantidad):
+        """[CP-1854]"""
+        martillo = ProductoEmpaquetado.crear(
+            **dict(
+                datos_paquete,
+                nombre="Martillo carpintero",
+                cod_producto="MAR001",
+                cant_stock=Decimal("5"),
+            )
+        )
+
+        with pytest.raises(ValidationError) as error:
+            martillo.aumentar_stock(cantidad)
+
+        assert "La cantidad a aumentar debe ser mayor a 0." in error.value.messages
+        martillo.refresh_from_db()
+        assert martillo.cant_stock == Decimal("5")

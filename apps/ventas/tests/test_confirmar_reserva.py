@@ -91,13 +91,6 @@ def con_un_cambio_despues_del_control(cambio):
     return patch.object(Reserva, "controlar_confirmacion", controlar_y_cambiar)
 
 
-@pytest.fixture(autouse=True)
-def reposicion():
-    """La reposición automática (módulo de pedidos), simulada."""
-    with patch("apps.inventario.models.iniciar_reposicion_automatica"):
-        yield
-
-
 # ############################################################################
 # 22. CONFIRMAR LA RESERVA — CU-80, D-504 a D-508, D-512
 # ############################################################################

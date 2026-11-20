@@ -8,7 +8,10 @@
   linea solo si tiene nombres. Sin ofertas, solo se avisa.
 
   "Finalizar consulta" esta solo en una respondida y con el permiso de
-  realizar consultas; pide su confirmacion.
+  realizar consultas; pide su confirmacion. En una respondida y con el
+  permiso de realizar pedidos, cada oferta tiene "Realizar pedido", que abre
+  la ventana del pedido desde la consulta con la respuesta de ese proveedor.
+  Si de la consulta salio un pedido, se muestra su codigo.
 {% endcomment %}
 
 <div class="modal-fondo">
@@ -32,6 +35,9 @@
                 Creada el {{ consulta.fecha_hora_creacion|date:"d/m/Y" }} a las {{ consulta.fecha_hora_creacion|date:"H:i" }}
                 · Respondieron {{ analisis.respondieron }} de {{ analisis.consultados }} proveedores
             </p>
+            {% if consulta.pedido %}
+            <p class="catalogo-datos">Pedido realizado: {{ consulta.pedido.cod_pedido }}</p>
+            {% endif %}
 
             {% if analisis.ofertas %}
             <div class="tabla-envoltorio catalogo-lista">
@@ -41,6 +47,7 @@
                             <th>Proveedor</th>
                             <th class="centro">Productos disponibles</th>
                             <th class="num">Precio total</th>
+                            {% if puede_pedir %}<th class="centro" aria-label="Realizar pedido"></th>{% endif %}
                         </tr>
                     </thead>
                     <tbody>
@@ -53,9 +60,19 @@
                             </td>
                             <td class="centro">{{ oferta.disponibles }} de {{ oferta.cantidad_productos }}</td>
                             <td class="num">$ {{ oferta.total|floatformat:"2g" }}</td>
+                            {% if puede_pedir %}
+                            <td class="centro">
+                                {# Tocarlo no despliega el detalle de la fila. #}
+                                <button type="button" class="btn-pedido btn-realizar-pedido"
+                                        hx-get="{% url 'pedidos:pedido_desde_consulta' oferta.respuesta.pk %}"
+                                        hx-target="#modal-contenedor" hx-swap="innerHTML"
+                                        onclick="event.stopPropagation()"
+                                        data-sin-carga>Realizar pedido</button>
+                            </td>
+                            {% endif %}
                         </tr>
                         <tr class="fila-detalle-oferta">
-                            <td colspan="3">
+                            <td colspan="{% if puede_pedir %}4{% else %}3{% endif %}">
                                 <ul class="detalle-oferta">
                                     {% for item in oferta.productos %}
                                     <li>

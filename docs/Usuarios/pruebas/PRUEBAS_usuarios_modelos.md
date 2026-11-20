@@ -646,7 +646,7 @@ Los casos y las decisiones continúan la numeración global (CP-1083 y D-559 en 
 <tr><th align="left">Referencias</th><td colspan="2">RF-20; RF-21; D-539, D-574</td></tr>
 <tr><th align="left">Precondición</th><td colspan="2">Ninguna.</td></tr>
 <tr><th align="left">Datos de prueba</th><td colspan="2">Base de prueba con los permisos y los roles iniciales (Gerente, con todos los permisos, y Empleado, con todos menos el de modificar la fórmula). Existen el usuario gerente (activo, con el rol de gerente) y un usuario activo con el rol Empleado.</td></tr>
-<tr><th rowspan="3" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>Consultar cada uno de los 37 permisos para el gerente.</td></tr><tr><td>2</td><td>Consultarlos para el empleado.</td></tr>
+<tr><th rowspan="3" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>Consultar cada uno de los 40 permisos para el gerente.</td></tr><tr><td>2</td><td>Consultarlos para el empleado.</td></tr>
 <tr><th align="left">Resultado esperado</th><td colspan="2">Paso 1: todos sí. Paso 2: todos sí, menos `inventario.modificar_formula` y los de alta, modificación y baja de proveedores (D-817) y el de realizar consultas de disponibilidad (D-888, en <a href="../../Proveedores/pruebas/PRUEBAS_proveedores_pantallas.md">PRUEBAS_proveedores_pantallas.md</a>).</td></tr>
 <tr><th align="left">Estado de la prueba</th><td colspan="2">Aprobada</td></tr>
 </table>

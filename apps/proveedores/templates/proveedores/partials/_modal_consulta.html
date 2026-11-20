@@ -29,6 +29,9 @@
                 {% if consulta.es_automatica %}(automática){% else %}por {{ consulta.usuario.nombre_usuario }} {{ consulta.usuario.apellido_usuario }}{% endif %}
             </p>
             <p class="catalogo-datos">Estado: {{ consulta.estado }}</p>
+            {% if consulta.pedido %}
+            <p class="catalogo-datos">Pedido realizado: {{ consulta.pedido.cod_pedido }}</p>
+            {% endif %}
             <p class="catalogo-datos">Vencimiento: {{ consulta.fecha_hora_expiracion|date:"d/m/Y H:i" }}</p>
             {% if not consulta.es_automatica %}
             <p class="catalogo-datos">Mensaje: {{ consulta.mensaje }}</p>

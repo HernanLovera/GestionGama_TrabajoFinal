@@ -3,8 +3,10 @@
   ----------------------------------------------------------------------------
   Las consultas de disponibilidad pendientes del proveedor (las pendientes y
   las respondidas, por codigo), con la fecha de creacion, el estado y lo que
-  respondio el proveedor; "Ver" abre la ventana de esa consulta. Debajo, los
-  codigos de sus pedidos pendientes. Sin unas o sin otros, se avisa.
+  respondio el proveedor; "Ver" abre la ventana de esa consulta. Debajo, sus
+  pedidos pendientes (por codigo), con la fecha y hora de creacion y el
+  estado; "Ver" abre la ventana del pedido, que controla su propio permiso.
+  Sin unas o sin otros, se avisa.
 {% endcomment %}
 
 <div class="modal-fondo">
@@ -82,9 +84,40 @@
 
             <h3 class="columna-titulo">Pedidos pendientes</h3>
             {% if pedidos %}
-            <ul class="respuestas-lista">
-                {% for codigo in pedidos %}<li class="mono">{{ codigo }}</li>{% endfor %}
-            </ul>
+            <div class="tabla-envoltorio catalogo-lista">
+                <table class="tabla">
+                    <thead>
+                        <tr>
+                            <th>Código</th>
+                            <th>Fecha y hora de creación</th>
+                            <th>Estado</th>
+                            <th class="centro"></th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for pedido in pedidos %}
+                        <tr>
+                            <td class="mono">{{ pedido.cod_pedido }}</td>
+                            <td>{{ pedido.fecha_hora_creacion|date:"d/m/Y H:i" }}</td>
+                            <td><span class="tag tag-pedido-pendiente">Pendiente</span></td>
+                            <td class="centro">
+                                <button type="button" class="btn-lista-productos"
+                                        hx-get="{% url 'pedidos:ver_pedido' pedido.pk %}"
+                                        hx-target="#modal-contenedor" hx-swap="innerHTML"
+                                        hx-push-url="false">
+                                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                                         stroke-width="1.6" aria-hidden="true">
+                                        <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path>
+                                        <circle cx="12" cy="12" r="3"></circle>
+                                    </svg>
+                                    Ver
+                                </button>
+                            </td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
             {% else %}
             <p class="catalogo-datos">No hay pedidos pendientes.</p>
             {% endif %}

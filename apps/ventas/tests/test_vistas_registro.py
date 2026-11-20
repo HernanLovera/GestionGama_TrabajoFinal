@@ -123,13 +123,6 @@ def en_el_campo(respuesta, formulario, campo, error):
 
 
 @pytest.fixture(autouse=True)
-def reposicion():
-    """La reposición automática (módulo de pedidos), simulada."""
-    with patch("apps.inventario.models.iniciar_reposicion_automatica"):
-        yield
-
-
-@pytest.fixture(autouse=True)
 def reloj():
     """La fecha y la hora de referencia: martes 27/10/2026, 10:30 (hora local)."""
     with freeze_time(AHORA) as congelado:

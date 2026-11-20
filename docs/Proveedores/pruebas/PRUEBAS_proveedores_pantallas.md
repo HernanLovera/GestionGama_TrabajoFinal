@@ -122,9 +122,10 @@ Los casos y las decisiones continúan la numeración global (CP-1439 y D-798 en 
 | D-982 | **La ventana del análisis** (CU-34 paso 2 y secuencia alternativa 1; respuestas del autor 478, 479, 491 y 494, 19/11/2026). Con el permiso de ver proveedores. &quot;Respuestas de la consulta CON-00000001&quot;; &quot;Creada el 18/11/2026 a las 10:30 · Respondieron 4 de 5 proveedores&quot;; la tabla de las ofertas (D-978), con Proveedor, Productos disponibles (&quot;2 de 2&quot;) y Precio total, la primera marcada &quot;Mejor oferta&quot;, y su detalle desplegable (&quot;Martillo carpintero (MAR001): 20 × $ 1.400,00 = $ 28.000,00&quot;; &quot;Caja de clavos 2 pulgadas (CLV001): no disponible&quot;); &quot;Sin oferta: …&quot;, &quot;No respondieron: …&quot; y &quot;No se les pudo enviar el correo: …&quot; (respuesta 495), cada una si hay; sin ofertas, &quot;No hay ofertas para esta consulta.&quot;. Los botones: &quot;Finalizar consulta&quot; (solo Respondida y con el permiso de realizar consultas) y &quot;Cerrar&quot;. Una finalizada se ve igual, sin &quot;Finalizar consulta&quot;. Al abrirse, cierra las vencidas (D-977). |
 | D-983 | **Finalizar desde la pantalla** (CU-34 pasos 3 y 4; respuestas del autor 483 y 484, 19/11/2026). Con el permiso `proveedores.realizar_consulta` (del Gerente; sin él, &quot;No tiene acceso para realizar consultas de disponibilidad.&quot;). &quot;Finalizar consulta&quot; pide la confirmación &quot;¿Está seguro de que quiere finalizar la consulta CON-00000001? No se va a realizar ningún pedido.&quot;; &quot;Aceptar&quot; finaliza (D-979) y recarga la pantalla con &quot;Consulta &quot;CON-00000001&quot; finalizada con éxito.&quot;. Una falla inesperada no cambia nada: &quot;No se pudo finalizar la consulta.&quot; y el anuncio como falla (respuesta 496). |
 | D-984 | **Los pedidos que no corresponden, los nombres y las pruebas** (respuestas del autor 480, 489 y 492, 19/11/2026). Una consulta que no existe: &quot;La consulta no existe.&quot;; el análisis de una pendiente o errónea: &quot;La consulta todavía no tiene respuestas para analizar.&quot;; finalizar una que no está Respondida: &quot;La consulta ya no se puede finalizar: no está respondida.&quot;. Vistas y direcciones: `respuestas_consulta` (`consultas/&lt;pk&gt;/respuestas/`), `finalizar_consulta` (`consultas/&lt;pk&gt;/finalizar/`) y `aplicar_finalizar_consulta` (`consultas/&lt;pk&gt;/finalizar/aplicar/`); plantilla `partials/_modal_respuestas_consulta.html`. &quot;Realizar pedido&quot; (CU-101) no está: va con el módulo de pedidos. Pruebas en `test_vistas_consultas.py` (secciones 47 a 50), con el recorrido completo de CU-34 (CP-1812, también en `Casos_recorrido_por_CU.md`). |
-| D-985 | **Los pendientes del proveedor** (CU-37; respuestas del autor 497, 498, 499, 502, 504, 505 y 507, 19/11/2026; cambia D-801 y D-803). En la pantalla de proveedores, la columna Pedido pendiente pasa a llamarse &quot;Pedidos/Consultas pendientes&quot; y su botón, &quot;Ver pendientes&quot;, que abre la ventana &quot;Pendientes de Distribuidora Pérez S.R.L.&quot;. Con el permiso de ver proveedores (Gerente y Empleado), también para un proveedor dado de baja (que no tiene pendientes). Dos partes: &quot;Consultas de disponibilidad pendientes&quot;, las consultas Pendiente o Respondida en las que participa el proveedor (D-975), ordenadas por código, con las columnas Código, Fecha (la de creación, &quot;18/11/2026 10:30&quot;), Estado (la etiqueta de la pestaña), Su respuesta (&quot;Respondió el 19/11/2026 a las 09:00&quot;, &quot;Sin responder&quot; o &quot;No se le pudo enviar el correo&quot;) y un botón &quot;Ver&quot; que abre la ventana de esa consulta (D-986); sin ninguna, &quot;No hay consultas de disponibilidad pendientes.&quot; (secuencia alternativa 2). &quot;Pedidos pendientes&quot;: los códigos que devuelve el punto de contacto con pedidos; sin ninguno, &quot;No hay pedidos pendientes.&quot; (secuencia alternativa 3). La X y &quot;Cerrar&quot;. Al abrirse, cierra las consultas vencidas (como la pestaña y el análisis, D-977). Es una consulta: no se anuncia. |
+| D-985 | **Los pendientes del proveedor** (CU-37; respuestas del autor 497, 498, 499, 502, 504, 505 y 507, 19/11/2026; cambia D-801 y D-803). En la pantalla de proveedores, la columna Pedido pendiente pasa a llamarse &quot;Pedidos/Consultas pendientes&quot; y su botón, &quot;Ver pendientes&quot;, que abre la ventana &quot;Pendientes de Distribuidora Pérez S.R.L.&quot;. Con el permiso de ver proveedores (Gerente y Empleado), también para un proveedor dado de baja (que no tiene pendientes). Dos partes: &quot;Consultas de disponibilidad pendientes&quot;, las consultas Pendiente o Respondida en las que participa el proveedor (D-975), ordenadas por código, con las columnas Código, Fecha (la de creación, &quot;18/11/2026 10:30&quot;), Estado (la etiqueta de la pestaña), Su respuesta (&quot;Respondió el 19/11/2026 a las 09:00&quot;, &quot;Sin responder&quot; o &quot;No se le pudo enviar el correo&quot;) y un botón &quot;Ver&quot; que abre la ventana de esa consulta (D-986); sin ninguna, &quot;No hay consultas de disponibilidad pendientes.&quot; (secuencia alternativa 2). &quot;Pedidos pendientes&quot;: los códigos que devuelve el punto de contacto con pedidos; sin ninguno, &quot;No hay pedidos pendientes.&quot; (secuencia alternativa 3). Los pedidos, cambiados por D-1027 (documento de pantallas de pedidos): una tabla con el código, la fecha y hora de creación, el estado y &quot;Ver&quot;. La X y &quot;Cerrar&quot;. Al abrirse, cierra las consultas vencidas (como la pestaña y el análisis, D-977). Es una consulta: no se anuncia. |
 | D-986 | **La ventana de la consulta** (CU-41; respuestas del autor 500, 501, 504, 505 y 506, 19/11/2026; cambia D-885). En la pestaña de las consultas, la columna Proveedores pasa a llamarse &quot;Datos de consulta&quot; y su botón, &quot;Ver consulta&quot;, que abre la ventana &quot;Consulta CON-00000001&quot;. Con el permiso de ver proveedores. Los datos: &quot;Creada el 18/11/2026 a las 10:30 por Gabriela Gómez&quot; (una automática: &quot;Creada el 18/11/2026 a las 10:30 (automática)&quot;), &quot;Estado: Pendiente&quot;, &quot;Vencimiento: 20/11/2026 10:30&quot; y, solo en las manuales, &quot;Mensaje: …&quot;. &quot;Productos consultados&quot;, con Producto (&quot;Martillo carpintero (MAR001)&quot;) y Cantidad, ordenados por el nombre del producto. &quot;Proveedores consultados&quot;, con Proveedor y Respuesta (los tres textos de D-985), ordenados por nombre. Solo la X y &quot;Cerrar&quot;: ningún otro botón (tampoco el del análisis ni el de finalizar). Al abrirse, cierra las consultas vencidas (D-977). Es una consulta: no se anuncia. |
 | D-987 | **Lo que no corresponde, los nombres y las pruebas** (respuesta del autor 503, 19/11/2026). Sin el permiso de ver proveedores, &quot;No tiene acceso a los proveedores.&quot;; sin sesión, se pide iniciarla; un proveedor que no existe, &quot;El proveedor no existe.&quot;; una consulta que no existe, &quot;La consulta no existe.&quot; (los avisos que ya usa el módulo). Vistas y direcciones: `pendientes_proveedor` (`&lt;pk&gt;/pendientes/`) y `ver_consulta` (`consultas/&lt;pk&gt;/`); plantillas `partials/_modal_pendientes_proveedor.html` y `partials/_modal_consulta.html`. Sin métodos nuevos en el modelo: se usan `consultas_pendientes` y el punto de contacto de pedidos. Pruebas: los pendientes, en `test_vistas_proveedores.py` (secciones 51 y 53); la consulta, en `test_vistas_consultas.py` (secciones 52 y 53); un recorrido completo de cada CU (CP-1823 y CP-1824, también en `Casos_recorrido_por_CU.md`). Se adaptan CP-1445, CP-1446, CP-1581 y CP-1582 (los rótulos nuevos y lo que abren los botones). |
+| D-1006 | **El filtro de estado de la pestaña de las consultas, con botones** (pedido del autor, respuestas 560 y 562, 19/11/2026; cambia D-886 y D-981). En lugar del desplegable, botones de opción como en ventas y en pedidos, debajo de la búsqueda: &quot;Todas&quot; (marcado de entrada), &quot;Pendientes&quot;, &quot;Respondidas&quot;, &quot;Finalizadas&quot; y &quot;Erróneas&quot;. Al lado de la búsqueda, el botón &quot;Limpiar filtros&quot;: vacía la búsqueda, deja marcado &quot;Todas&quot; y vuelve a pedir la lista. En la dirección el estado viaja igual que antes (`estado=Respondida`). Cambian CP-1581 paso 2 y CP-1586 paso 4; los botones, en CP-1869. |
 
 ---
 
@@ -440,7 +441,7 @@ Los casos y las decisiones continúan la numeración global (CP-1439 y D-798 en 
 <tr><th align="left">Descripción</th><td colspan="2">Verifica que un pedido sin el permiso no haga nada.</td></tr>
 <tr><th align="left">Tipo de prueba</th><td colspan="2">Integración (ventana), caja negra</td></tr>
 <tr><th align="left">Referencias</th><td colspan="2">RF-20; D-817</td></tr>
-<tr><th align="left">Precondición</th><td colspan="2">Una sesión de un empleado. El proveedor activo &quot;Distribuidora Pérez S.R.L.&quot;. El punto de contacto con pedidos, simulado, no devuelve pedidos.</td></tr>
+<tr><th align="left">Precondición</th><td colspan="2">Una sesión de un empleado. El proveedor activo &quot;Distribuidora Pérez S.R.L.&quot;. No hay pedidos.</td></tr>
 <tr><th rowspan="2" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>Pedir cada una de las diez direcciones de las operaciones, con datos válidos (en la baja, con la contraseña correcta).</td></tr>
 <tr><th align="left">Resultado esperado</th><td colspan="2">Cada una informa que no tiene acceso, sin recargar. No se registra, modifica ni da de baja nada, y no se anuncia nada.</td></tr>
 <tr><th align="left">Resultado obtenido</th><td colspan="2">Igual al esperado (fase verde 4 de proveedores, 14/11/2026).</td></tr>
@@ -611,7 +612,7 @@ Los casos y las decisiones continúan la numeración global (CP-1439 y D-798 en 
 <tr><th align="left">Descripción</th><td colspan="2">Verifica que no se opere sobre un proveedor que no existe o está dado de baja.</td></tr>
 <tr><th align="left">Tipo de prueba</th><td colspan="2">Integración (ventana), caja negra</td></tr>
 <tr><th align="left">Referencias</th><td colspan="2">CU-29, CU-30 precondición; D-819</td></tr>
-<tr><th align="left">Precondición</th><td colspan="2">Una sesión iniciada por el gerente (rol Gerente, con los permisos de alta, modificación y baja de proveedores). El proveedor &quot;Ferretera Gómez&quot; (pedidos@gomez.com), dado de baja. El punto de contacto con pedidos, simulado, no devuelve pedidos.</td></tr>
+<tr><th align="left">Precondición</th><td colspan="2">Una sesión iniciada por el gerente (rol Gerente, con los permisos de alta, modificación y baja de proveedores). El proveedor &quot;Ferretera Gómez&quot; (pedidos@gomez.com), dado de baja. No hay pedidos.</td></tr>
 <tr><th rowspan="3" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>Con el id 999999, pedir cada paso de la modificación y de la baja.</td></tr><tr><td>2</td><td>Con Gómez, lo mismo.</td></tr>
 <tr><th align="left">Resultado esperado</th><td colspan="2">Paso 1: cada uno informa El proveedor no existe. Paso 2: El proveedor ya está dado de baja. Ninguno recarga, nada cambia y no se anuncia nada.</td></tr>
 <tr><th align="left">Resultado obtenido</th><td colspan="2">Igual al esperado (fase verde 4 de proveedores, 14/11/2026).</td></tr>
@@ -719,7 +720,7 @@ Los casos y las decisiones continúan la numeración global (CP-1439 y D-798 en 
 <tr><th align="left">Descripción</th><td colspan="2">Verifica la ventana de la baja.</td></tr>
 <tr><th align="left">Tipo de prueba</th><td colspan="2">Integración (ventana), caja negra</td></tr>
 <tr><th align="left">Referencias</th><td colspan="2">CU-30 paso 3; CO-35; D-813, D-814</td></tr>
-<tr><th align="left">Precondición</th><td colspan="2">Una sesión iniciada por el gerente (rol Gerente, con los permisos de alta, modificación y baja de proveedores). El proveedor activo &quot;Distribuidora Pérez S.R.L.&quot; (ventas@perez.com.ar, Av. San Martín 1234, Salta, 3874123456). El punto de contacto con pedidos, simulado, no devuelve pedidos.</td></tr>
+<tr><th align="left">Precondición</th><td colspan="2">Una sesión iniciada por el gerente (rol Gerente, con los permisos de alta, modificación y baja de proveedores). El proveedor activo &quot;Distribuidora Pérez S.R.L.&quot; (ventas@perez.com.ar, Av. San Martín 1234, Salta, 3874123456). No hay pedidos.</td></tr>
 <tr><th rowspan="2" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>Pedir la baja de Pérez.</td></tr>
 <tr><th align="left">Resultado esperado</th><td colspan="2">¿Está seguro de que quiere dar de baja al proveedor Distribuidora Pérez S.R.L. (ventas@perez.com.ar)?, el aviso de la postcondición, &quot;Confirmar contraseña&quot; (un campo de contraseña llamado password), el formulario que envía a la aceptación y un Cancelar que solo cierra la ventana. Nada cambia.</td></tr>
 <tr><th align="left">Resultado obtenido</th><td colspan="2">Igual al esperado (fase verde 4 de proveedores, 14/11/2026).</td></tr>
@@ -733,25 +734,10 @@ Los casos y las decisiones continúan la numeración global (CP-1439 y D-798 en 
 <tr><th align="left">Título</th><td colspan="2">Con pendientes se avisa sin pedir la confirmación</td></tr>
 <tr><th align="left">Descripción</th><td colspan="2">Verifica que la baja de un proveedor con pendientes se informe antes de la confirmación.</td></tr>
 <tr><th align="left">Tipo de prueba</th><td colspan="2">Integración (ventana), caja negra</td></tr>
-<tr><th align="left">Referencias</th><td colspan="2">CU-30 paso 2 y secuencia alternativa 2; D-812</td></tr>
-<tr><th align="left">Precondición</th><td colspan="2">Una sesión iniciada por el gerente (rol Gerente, con los permisos de alta, modificación y baja de proveedores). El proveedor activo &quot;Distribuidora Pérez S.R.L.&quot; (ventas@perez.com.ar, Av. San Martín 1234, Salta, 3874123456). La consulta CON-00000004 pendiente, a Pérez. El punto de contacto con pedidos devuelve PED-00000007.</td></tr>
+<tr><th align="left">Referencias</th><td colspan="2">CU-30 paso 2 y secuencia alternativa 2; D-812, D-1028, D-1029</td></tr>
+<tr><th align="left">Precondición</th><td colspan="2">Una sesión iniciada por el gerente (rol Gerente, con los permisos de alta, modificación y baja de proveedores). El proveedor activo &quot;Distribuidora Pérez S.R.L.&quot; (ventas@perez.com.ar, Av. San Martín 1234, Salta, 3874123456). La consulta CON-00000004 pendiente, a Pérez. En el inventario, MAR001 &quot;Martillo carpintero&quot;. El pedido PED-00000007 del gerente a Pérez, Pendiente, con 20 MAR001.</td></tr>
 <tr><th rowspan="2" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>Pedir la baja de Pérez.</td></tr>
 <tr><th align="left">Resultado esperado</th><td colspan="2">El aviso: El proveedor tiene pedidos o consultas de disponibilidad pendientes: PED-00000007, CON-00000004., sin la pregunta ni el campo de la contraseña. Nada cambia.</td></tr>
-<tr><th align="left">Resultado obtenido</th><td colspan="2">Igual al esperado (fase verde 4 de proveedores, 14/11/2026).</td></tr>
-<tr><th align="left">Estado de la prueba</th><td colspan="2">Aprobada</td></tr>
-</table>
-
-#### CP-1479 — La contraseña incorrecta o vacía
-
-<table style="width:100%">
-<tr><th colspan="3" align="left">Identificador del caso de prueba (CP-1479)</th></tr>
-<tr><th align="left">Título</th><td colspan="2">La contraseña incorrecta o vacía</td></tr>
-<tr><th align="left">Descripción</th><td colspan="2">Verifica que sin la contraseña correcta no se dé de baja.</td></tr>
-<tr><th align="left">Tipo de prueba</th><td colspan="2">Integración (ventana), caja negra</td></tr>
-<tr><th align="left">Referencias</th><td colspan="2">CU-30 excepción 4; D-813</td></tr>
-<tr><th align="left">Precondición</th><td colspan="2">Una sesión iniciada por el gerente (rol Gerente, con los permisos de alta, modificación y baja de proveedores). El proveedor activo &quot;Distribuidora Pérez S.R.L.&quot; (ventas@perez.com.ar, Av. San Martín 1234, Salta, 3874123456). El punto de contacto con pedidos, simulado, no devuelve pedidos.</td></tr>
-<tr><th rowspan="4" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>Aceptar con la contraseña Otra#2026.</td></tr><tr><td>2</td><td>Sin la contraseña.</td></tr><tr><td>3</td><td>Con la contraseña vacía.</td></tr>
-<tr><th align="left">Resultado esperado</th><td colspan="2">Paso 1: La contraseña es incorrecta. Pasos 2 y 3: La contraseña es obligatoria. Cada vez vuelve la confirmación, sin recargar; Pérez sigue activo y no se anuncia nada.</td></tr>
 <tr><th align="left">Resultado obtenido</th><td colspan="2">Igual al esperado (fase verde 4 de proveedores, 14/11/2026).</td></tr>
 <tr><th align="left">Estado de la prueba</th><td colspan="2">Aprobada</td></tr>
 </table>
@@ -764,7 +750,7 @@ Los casos y las decisiones continúan la numeración global (CP-1439 y D-798 en 
 <tr><th align="left">Descripción</th><td colspan="2">Verifica que Aceptar con la contraseña correcta dé de baja, anuncie y muestre el mensaje.</td></tr>
 <tr><th align="left">Tipo de prueba</th><td colspan="2">Integración (ventana), caja negra</td></tr>
 <tr><th align="left">Referencias</th><td colspan="2">CU-30 pasos 4 a 6; CO-36; D-813, D-815, D-816, D-818, D-821</td></tr>
-<tr><th align="left">Precondición</th><td colspan="2">Una sesión iniciada por el gerente (rol Gerente, con los permisos de alta, modificación y baja de proveedores). El proveedor activo &quot;Distribuidora Pérez S.R.L.&quot; (ventas@perez.com.ar, Av. San Martín 1234, Salta, 3874123456). La consulta CON-00000002 finalizada, a Pérez. El punto de contacto con pedidos, simulado, no devuelve pedidos.</td></tr>
+<tr><th align="left">Precondición</th><td colspan="2">Una sesión iniciada por el gerente (rol Gerente, con los permisos de alta, modificación y baja de proveedores). El proveedor activo &quot;Distribuidora Pérez S.R.L.&quot; (ventas@perez.com.ar, Av. San Martín 1234, Salta, 3874123456). La consulta CON-00000002 finalizada, a Pérez. No hay pedidos.</td></tr>
 <tr><th rowspan="3" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>Aceptar con la contraseña del gerente.</td></tr><tr><td>2</td><td>Mirar la pantalla recargada.</td></tr>
 <tr><th align="left">Resultado esperado</th><td colspan="2">Paso 1: se pide recargar; Pérez queda dado de baja con sus datos; no se envía ningún correo; se anuncia &quot;Baja de proveedor&quot; con &quot;Distribuidora Pérez S.R.L.&quot;. Paso 2: Proveedor &quot;Distribuidora Pérez S.R.L.&quot; dado de baja con éxito.; la fila de Pérez dice Inactivo y no tiene los botones de modificar ni de dar de baja.</td></tr>
 <tr><th align="left">Resultado obtenido</th><td colspan="2">Igual al esperado (fase verde 4 de proveedores, 14/11/2026).</td></tr>
@@ -779,24 +765,9 @@ Los casos y las decisiones continúan la numeración global (CP-1439 y D-798 en 
 <tr><th align="left">Descripción</th><td colspan="2">Verifica que Aceptar vuelva a controlar los pendientes.</td></tr>
 <tr><th align="left">Tipo de prueba</th><td colspan="2">Integración (ventana), caja negra</td></tr>
 <tr><th align="left">Referencias</th><td colspan="2">CU-30 paso 2; CO-36; D-813</td></tr>
-<tr><th align="left">Precondición</th><td colspan="2">Una sesión iniciada por el gerente (rol Gerente, con los permisos de alta, modificación y baja de proveedores). El proveedor activo &quot;Distribuidora Pérez S.R.L.&quot; (ventas@perez.com.ar, Av. San Martín 1234, Salta, 3874123456). El punto de contacto con pedidos, simulado, no devuelve pedidos.</td></tr>
+<tr><th align="left">Precondición</th><td colspan="2">Una sesión iniciada por el gerente (rol Gerente, con los permisos de alta, modificación y baja de proveedores). El proveedor activo &quot;Distribuidora Pérez S.R.L.&quot; (ventas@perez.com.ar, Av. San Martín 1234, Salta, 3874123456). No hay pedidos.</td></tr>
 <tr><th rowspan="4" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>Pedir la baja (sin pendientes).</td></tr><tr><td>2</td><td>Mientras tanto, se registra la consulta pendiente CON-00000005 a Pérez.</td></tr><tr><td>3</td><td>Aceptar con la contraseña correcta.</td></tr>
 <tr><th align="left">Resultado esperado</th><td colspan="2">No se recarga: El proveedor tiene pedidos o consultas de disponibilidad pendientes: CON-00000005. Pérez sigue activo; no se anuncia nada.</td></tr>
-<tr><th align="left">Resultado obtenido</th><td colspan="2">Igual al esperado (fase verde 4 de proveedores, 14/11/2026).</td></tr>
-<tr><th align="left">Estado de la prueba</th><td colspan="2">Aprobada</td></tr>
-</table>
-
-#### CP-1482 — Falla inesperada al dar de baja
-
-<table style="width:100%">
-<tr><th colspan="3" align="left">Identificador del caso de prueba (CP-1482)</th></tr>
-<tr><th align="left">Título</th><td colspan="2">Falla inesperada al dar de baja</td></tr>
-<tr><th align="left">Descripción</th><td colspan="2">Verifica la falla inesperada de la baja.</td></tr>
-<tr><th align="left">Tipo de prueba</th><td colspan="2">Integración (ventana), caja negra</td></tr>
-<tr><th align="left">Referencias</th><td colspan="2">D-815, D-816, D-822</td></tr>
-<tr><th align="left">Precondición</th><td colspan="2">Una sesión iniciada por el gerente (rol Gerente, con los permisos de alta, modificación y baja de proveedores). El proveedor activo &quot;Distribuidora Pérez S.R.L.&quot; (ventas@perez.com.ar, Av. San Martín 1234, Salta, 3874123456). El punto de contacto con pedidos, simulado, no devuelve pedidos. El guardado en la base falla.</td></tr>
-<tr><th rowspan="2" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>Aceptar con la contraseña correcta.</td></tr>
-<tr><th align="left">Resultado esperado</th><td colspan="2">Se recarga sin dar de baja, se anuncia la falla y la pantalla muestra No se pudo dar de baja el proveedor.</td></tr>
 <tr><th align="left">Resultado obtenido</th><td colspan="2">Igual al esperado (fase verde 4 de proveedores, 14/11/2026).</td></tr>
 <tr><th align="left">Estado de la prueba</th><td colspan="2">Aprobada</td></tr>
 </table>
@@ -1642,7 +1613,7 @@ Los casos y las decisiones continúan la numeración global (CP-1439 y D-798 en 
 <tr><th align="left">Referencias</th><td colspan="2">Imagen del autor; D-798, D-885, D-886, D-888, D-986</td></tr>
 <tr><th align="left">Precondición</th><td colspan="2">Una sesión del empleado (ve los proveedores; no realiza consultas). Las consultas de la imagen del autor: CON-00000001 (06/11/2026 09:12, finalizada), CON-00000002 (11/11/2026 10:05, finalizada) y CON-00000003 (13/11/2026 16:20, pendiente); y una automática, CON-00000004 (14/11/2026 08:00, errónea). Una sesión del gerente.</td></tr>
 <tr><th rowspan="4" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>Entrar a la pestaña y mirar las pestañas.</td></tr><tr><td>2</td><td>Mirar la barra y las columnas.</td></tr><tr><td>3</td><td>Con el gerente, buscar el botón de la consulta nueva.</td></tr>
-<tr><th align="left">Resultado esperado</th><td colspan="2">Paso 1: la pestaña &quot;Consultas de disponibilidad&quot;, seleccionada; &quot;Proveedores&quot; y &quot;Gráfico precios&quot;, no. Paso 2: la caja &quot;Buscar consulta&quot;; el filtro con &quot;Estado: todos&quot;, Pendiente, Respondida, Finalizada y Errónea (D-981); las columnas Código, Fecha y hora, Datos de consulta, Estado y Respuesta (D-986). Paso 3: no está (solo en la pestaña de proveedores).</td></tr>
+<tr><th align="left">Resultado esperado</th><td colspan="2">Paso 1: la pestaña &quot;Consultas de disponibilidad&quot;, seleccionada; &quot;Proveedores&quot; y &quot;Gráfico precios&quot;, no. Paso 2: la caja &quot;Buscar consulta&quot;; los botones del estado (D-981; con botones desde D-1006, verificados en CP-1869); las columnas Código, Fecha y hora, Datos de consulta, Estado y Respuesta (D-986). Paso 3: no está (solo en la pestaña de proveedores).</td></tr>
 <tr><th align="left">Resultado obtenido</th><td colspan="2">Igual al esperado (fase verde 13 y mutación 12 de proveedores, 15/11/2026).</td></tr>
 <tr><th align="left">Estado de la prueba</th><td colspan="2">Aprobada</td></tr>
 </table>
@@ -1719,7 +1690,7 @@ Los casos y las decisiones continúan la numeración global (CP-1439 y D-798 en 
 <tr><th align="left">Tipo de prueba</th><td colspan="2">Integración (vista, formulario, plantilla y modelo), caja negra</td></tr>
 <tr><th align="left">Referencias</th><td colspan="2">D-886</td></tr>
 <tr><th align="left">Precondición</th><td colspan="2">Una sesión del empleado (ve los proveedores; no realiza consultas). Las consultas de la imagen del autor: CON-00000001 (06/11/2026 09:12, finalizada), CON-00000002 (11/11/2026 10:05, finalizada) y CON-00000003 (13/11/2026 16:20, pendiente); y una automática, CON-00000004 (14/11/2026 08:00, errónea). En el paso 6, 16 consultas finalizadas.</td></tr>
-<tr><th rowspan="7" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>Filtrar Pendiente.</td></tr><tr><td>2</td><td>Finalizada.</td></tr><tr><td>3</td><td>Errónea.</td></tr><tr><td>4</td><td>Estado: todos.</td></tr><tr><td>5</td><td>Buscar &quot;00000002&quot; con Finalizada y con Pendiente.</td></tr><tr><td>6</td><td>Buscar &quot;  con  &quot; con Finalizada y mirar los enlaces a la página 2.</td></tr>
+<tr><th rowspan="7" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>Filtrar Pendiente.</td></tr><tr><td>2</td><td>Finalizada.</td></tr><tr><td>3</td><td>Errónea.</td></tr><tr><td>4</td><td>Todas (D-1006).</td></tr><tr><td>5</td><td>Buscar &quot;00000002&quot; con Finalizada y con Pendiente.</td></tr><tr><td>6</td><td>Buscar &quot;  con  &quot; con Finalizada y mirar los enlaces a la página 2.</td></tr>
 <tr><th align="left">Resultado esperado</th><td colspan="2">Paso 1: CON-00000003. Paso 2: CON-00000002 y CON-00000001. Paso 3: CON-00000004. Paso 4: las cuatro. Paso 5: CON-00000002 / ninguna. Paso 6: los enlaces llevan q=con y estado=Finalizada.</td></tr>
 <tr><th align="left">Resultado obtenido</th><td colspan="2">Igual al esperado (fase verde 13 y mutación 12 de proveedores, 15/11/2026).</td></tr>
 <tr><th align="left">Estado de la prueba</th><td colspan="2">Aprobada</td></tr>
@@ -3267,9 +3238,9 @@ Los casos y las decisiones continúan la numeración global (CP-1439 y D-798 en 
 <tr><th align="left">Título</th><td colspan="2">Los pendientes del proveedor</td></tr>
 <tr><th align="left">Descripción</th><td colspan="2">Verifica la ventana de los pendientes, con las consultas en los tres casos de respuesta.</td></tr>
 <tr><th align="left">Tipo de prueba</th><td colspan="2">Integración (vistas, formularios, plantillas y modelos), caja negra</td></tr>
-<tr><th align="left">Referencias</th><td colspan="2">CU-37 pasos 1 a 4, secuencia alternativa 3; D-975, D-985</td></tr>
+<tr><th align="left">Referencias</th><td colspan="2">CU-37 pasos 1 a 4, secuencia alternativa 3; D-975, D-985, D-1029</td></tr>
 <tr><th align="left">Precondición</th><td colspan="2">Las sesiones del gerente (Gabriela Gómez, gerente@gama.com) y del empleado. Fecha y hora de referencia: 19/11/2026 09:00. Hay un oyente de prueba en el anuncio de operaciones; los correos quedan en memoria y las tareas se ejecutan en el momento.</td></tr>
-<tr><th align="left">Datos de prueba</th><td colspan="2">En el inventario, MAR001 &quot;Martillo carpintero&quot; y CLV001 &quot;Caja de clavos 2 pulgadas&quot;. Los proveedores activos &quot;Distribuidora Pérez S.R.L.&quot; y &quot;López Herramientas&quot;. También &quot;Ferretera Gómez&quot;, dado de baja. CON-00000001, manual del gerente, creada el 18/11/2026 a las 10:30, a Pérez y López, con los correos enviados: Pérez respondió el 19/11/2026 a las 08:00; está Pendiente. CON-00000002, manual, creada el 16/11/2026 a las 09:00, a Pérez y López: solo López respondió, con oferta; está Respondida. CON-00000003, automática, creada el 19/11/2026 a las 07:00, a Pérez (no se le pudo enviar el correo) y a López; está Pendiente. CON-00000004, a Pérez, Finalizada. CON-00000005, solo a López, Pendiente. El punto de contacto con pedidos no devuelve pedidos.</td></tr>
+<tr><th align="left">Datos de prueba</th><td colspan="2">En el inventario, MAR001 &quot;Martillo carpintero&quot; y CLV001 &quot;Caja de clavos 2 pulgadas&quot;. Los proveedores activos &quot;Distribuidora Pérez S.R.L.&quot; y &quot;López Herramientas&quot;. También &quot;Ferretera Gómez&quot;, dado de baja. CON-00000001, manual del gerente, creada el 18/11/2026 a las 10:30, a Pérez y López, con los correos enviados: Pérez respondió el 19/11/2026 a las 08:00; está Pendiente. CON-00000002, manual, creada el 16/11/2026 a las 09:00, a Pérez y López: solo López respondió, con oferta; está Respondida. CON-00000003, automática, creada el 19/11/2026 a las 07:00, a Pérez (no se le pudo enviar el correo) y a López; está Pendiente. CON-00000004, a Pérez, Finalizada. CON-00000005, solo a López, Pendiente. No hay pedidos.</td></tr>
 <tr><th rowspan="2" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>El empleado toca &quot;Ver pendientes&quot; de Pérez.</td></tr>
 <tr><th align="left">Resultado esperado</th><td colspan="2">&quot;Pendientes de Distribuidora Pérez S.R.L.&quot;. En &quot;Consultas de disponibilidad pendientes&quot;, las columnas Código, Fecha, Estado y Su respuesta, y las filas, en este orden: CON-00000001, 18/11/2026 10:30, Pendiente, &quot;Respondió el 19/11/2026 a las 08:00&quot;; CON-00000002, 16/11/2026 09:00, Respondida, &quot;Sin responder&quot;; CON-00000003, 19/11/2026 07:00, Pendiente, &quot;No se le pudo enviar el correo&quot;; cada una con un botón &quot;Ver&quot; que abre la ventana de esa consulta. No están CON-00000004 ni CON-00000005. En &quot;Pedidos pendientes&quot;, &quot;No hay pedidos pendientes.&quot;. La X y &quot;Cerrar&quot;. No se anuncia nada.</td></tr>
 <tr><th align="left">Estado de la prueba</th><td colspan="2">Aprobada</td></tr>
@@ -3280,13 +3251,13 @@ Los casos y las decisiones continúan la numeración global (CP-1439 y D-798 en 
 <table style="width:100%">
 <tr><th colspan="3" align="left">Identificador del caso de prueba (CP-1815)</th></tr>
 <tr><th align="left">Título</th><td colspan="2">Con pedidos pendientes</td></tr>
-<tr><th align="left">Descripción</th><td colspan="2">Verifica que se muestren los pedidos que devuelve el punto de contacto con pedidos.</td></tr>
+<tr><th align="left">Descripción</th><td colspan="2">Verifica la tabla de los pedidos pendientes del proveedor, con pedidos reales, y que su botón &quot;Ver&quot; abra la ventana del pedido.</td></tr>
 <tr><th align="left">Tipo de prueba</th><td colspan="2">Integración (vistas, formularios, plantillas y modelos), caja negra</td></tr>
-<tr><th align="left">Referencias</th><td colspan="2">CU-37 pasos 3 y 4, secuencia alternativa 2; D-985</td></tr>
+<tr><th align="left">Referencias</th><td colspan="2">CU-37 pasos 3 y 4, secuencia alternativa 2; CU-105; D-985, D-1027 a D-1029</td></tr>
 <tr><th align="left">Precondición</th><td colspan="2">Las sesiones del gerente (Gabriela Gómez, gerente@gama.com) y del empleado. Fecha y hora de referencia: 19/11/2026 09:00. Hay un oyente de prueba en el anuncio de operaciones; los correos quedan en memoria y las tareas se ejecutan en el momento.</td></tr>
-<tr><th align="left">Datos de prueba</th><td colspan="2">En el inventario, MAR001 &quot;Martillo carpintero&quot; y CLV001 &quot;Caja de clavos 2 pulgadas&quot;. Los proveedores activos &quot;Distribuidora Pérez S.R.L.&quot; y &quot;López Herramientas&quot;. No hay consultas. El punto de contacto con pedidos devuelve, para Pérez, PED-00000007 y PED-00000009.</td></tr>
-<tr><th rowspan="2" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>El empleado toca &quot;Ver pendientes&quot; de Pérez.</td></tr>
-<tr><th align="left">Resultado esperado</th><td colspan="2">En &quot;Pedidos pendientes&quot;, PED-00000007 y PED-00000009, en ese orden, sin &quot;No hay pedidos pendientes.&quot;. En &quot;Consultas de disponibilidad pendientes&quot;, &quot;No hay consultas de disponibilidad pendientes.&quot;.</td></tr>
+<tr><th align="left">Datos de prueba</th><td colspan="2">En el inventario, MAR001 &quot;Martillo carpintero&quot; y CLV001 &quot;Caja de clavos 2 pulgadas&quot;. Los proveedores activos &quot;Distribuidora Pérez S.R.L.&quot; y &quot;López Herramientas&quot;. No hay consultas. La gerente Gabriela Gómez (gerente@gama.com). Pedidos de la gerente a Pérez: PED-00000003, Pendiente, creado el 19/11/2026 a las 08:15, con 5 CLV001; PED-00000001, Pendiente, creado el 18/11/2026 a las 10:30, con 20 MAR001; PED-00000002, Recibido. A López, PED-00000004, Pendiente.</td></tr>
+<tr><th rowspan="3" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>El empleado toca &quot;Ver pendientes&quot; de Pérez.</td></tr><tr><td>2</td><td>Toca &quot;Ver&quot; de PED-00000001.</td></tr>
+<tr><th align="left">Resultado esperado</th><td colspan="2">Paso 1: en &quot;Pedidos pendientes&quot;, las columnas Código, Fecha y hora de creación y Estado, y las filas, en este orden: PED-00000001, 18/11/2026 10:30, Pendiente; PED-00000003, 19/11/2026 08:15, Pendiente; cada una con un botón &quot;Ver&quot; que abre la ventana de ese pedido. No están PED-00000002 ni PED-00000004, ni &quot;No hay pedidos pendientes.&quot;, ni los botones &quot;Confirmar llegada&quot; y &quot;Rechazar pedido&quot;. En &quot;Consultas de disponibilidad pendientes&quot;, &quot;No hay consultas de disponibilidad pendientes.&quot;. Paso 2: la ventana &quot;Pedido PED-00000001&quot;, con 20 MAR001.</td></tr>
 <tr><th align="left">Estado de la prueba</th><td colspan="2">Aprobada</td></tr>
 </table>
 
@@ -3297,9 +3268,9 @@ Los casos y las decisiones continúan la numeración global (CP-1439 y D-798 en 
 <tr><th align="left">Título</th><td colspan="2">Sin nada pendiente</td></tr>
 <tr><th align="left">Descripción</th><td colspan="2">Verifica las dos secuencias alternativas juntas, también con un proveedor dado de baja.</td></tr>
 <tr><th align="left">Tipo de prueba</th><td colspan="2">Integración (vistas, formularios, plantillas y modelos), caja negra</td></tr>
-<tr><th align="left">Referencias</th><td colspan="2">CU-37 secuencias alternativas 2 y 3; D-985</td></tr>
+<tr><th align="left">Referencias</th><td colspan="2">CU-37 secuencias alternativas 2 y 3; D-985, D-1029</td></tr>
 <tr><th align="left">Precondición</th><td colspan="2">Las sesiones del gerente (Gabriela Gómez, gerente@gama.com) y del empleado. Fecha y hora de referencia: 19/11/2026 09:00. Hay un oyente de prueba en el anuncio de operaciones; los correos quedan en memoria y las tareas se ejecutan en el momento.</td></tr>
-<tr><th align="left">Datos de prueba</th><td colspan="2">En el inventario, MAR001 &quot;Martillo carpintero&quot; y CLV001 &quot;Caja de clavos 2 pulgadas&quot;. Los proveedores activos &quot;Distribuidora Pérez S.R.L.&quot; y &quot;López Herramientas&quot;. También &quot;Ferretera Gómez&quot;, dado de baja. CON-00000001, solo a López, Pendiente. El punto de contacto con pedidos no devuelve pedidos.</td></tr>
+<tr><th align="left">Datos de prueba</th><td colspan="2">En el inventario, MAR001 &quot;Martillo carpintero&quot; y CLV001 &quot;Caja de clavos 2 pulgadas&quot;. Los proveedores activos &quot;Distribuidora Pérez S.R.L.&quot; y &quot;López Herramientas&quot;. También &quot;Ferretera Gómez&quot;, dado de baja. CON-00000001, solo a López, Pendiente. No hay pedidos.</td></tr>
 <tr><th rowspan="3" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>El empleado toca &quot;Ver pendientes&quot; de Pérez.</td></tr><tr><td>2</td><td>Toca &quot;Ver pendientes&quot; de Ferretera Gómez.</td></tr>
 <tr><th align="left">Resultado esperado</th><td colspan="2">En los dos pasos: &quot;No hay consultas de disponibilidad pendientes.&quot; y &quot;No hay pedidos pendientes.&quot;; en el paso 2, el título &quot;Pendientes de Ferretera Gómez&quot;.</td></tr>
 <tr><th align="left">Estado de la prueba</th><td colspan="2">Aprobada</td></tr>
@@ -3332,6 +3303,21 @@ Los casos y las decisiones continúan la numeración global (CP-1439 y D-798 en 
 <tr><th align="left">Datos de prueba</th><td colspan="2">En el inventario, MAR001 &quot;Martillo carpintero&quot; y CLV001 &quot;Caja de clavos 2 pulgadas&quot;. Los proveedores activos &quot;Distribuidora Pérez S.R.L.&quot; y &quot;López Herramientas&quot;.</td></tr>
 <tr><th rowspan="4" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>El cajero pide los pendientes de Pérez.</td></tr><tr><td>2</td><td>Sin sesión, los pide.</td></tr><tr><td>3</td><td>El empleado pide los de un proveedor que no existe.</td></tr>
 <tr><th align="left">Resultado esperado</th><td colspan="2">Paso 1: &quot;No tiene acceso a los proveedores.&quot;. Paso 2: se pide iniciar sesión. Paso 3: &quot;El proveedor no existe.&quot;.</td></tr>
+<tr><th align="left">Estado de la prueba</th><td colspan="2">Aprobada</td></tr>
+</table>
+
+#### CP-1922 — Ver un pedido sin el permiso de ver pedidos
+
+<table style="width:100%">
+<tr><th colspan="3" align="left">Identificador del caso de prueba (CP-1922)</th></tr>
+<tr><th align="left">Título</th><td colspan="2">Ver un pedido sin el permiso de ver pedidos</td></tr>
+<tr><th align="left">Descripción</th><td colspan="2">Verifica que &quot;Ver&quot; de un pedido se muestre siempre y que el servidor controle el permiso de la ventana del pedido.</td></tr>
+<tr><th align="left">Tipo de prueba</th><td colspan="2">Integración (vistas, formularios, plantillas y modelos), caja negra</td></tr>
+<tr><th align="left">Referencias</th><td colspan="2">CU-37 paso 4; D-1017, D-1027, D-1029</td></tr>
+<tr><th align="left">Precondición</th><td colspan="2">Una sesión de un cajero (los permisos del empleado menos el de ver pedidos: tiene el de ver proveedores). Fecha y hora de referencia: 19/11/2026 09:00.</td></tr>
+<tr><th align="left">Datos de prueba</th><td colspan="2">En el inventario, MAR001 &quot;Martillo carpintero&quot; y CLV001 &quot;Caja de clavos 2 pulgadas&quot;. Los proveedores activos &quot;Distribuidora Pérez S.R.L.&quot; y &quot;López Herramientas&quot;. La gerente Gabriela Gómez (gerente@gama.com). PED-00000001 de la gerente a Pérez, Pendiente, creado el 18/11/2026 a las 10:30, con 20 MAR001.</td></tr>
+<tr><th rowspan="3" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>El cajero toca &quot;Ver pendientes&quot; de Pérez.</td></tr><tr><td>2</td><td>Toca &quot;Ver&quot; de PED-00000001.</td></tr>
+<tr><th align="left">Resultado esperado</th><td colspan="2">Paso 1: la fila de PED-00000001, con su botón &quot;Ver&quot;. Paso 2: la ventana de aviso &quot;No tiene acceso a los pedidos.&quot;, sin los datos del pedido.</td></tr>
 <tr><th align="left">Estado de la prueba</th><td colspan="2">Aprobada</td></tr>
 </table>
 
@@ -3404,13 +3390,13 @@ Los casos y las decisiones continúan la numeración global (CP-1439 y D-798 en 
 <table style="width:100%">
 <tr><th colspan="3" align="left">Identificador del caso de prueba (CP-1823)</th></tr>
 <tr><th align="left">Título</th><td colspan="2">Recorrido completo de los pendientes de un proveedor</td></tr>
-<tr><th align="left">Descripción</th><td colspan="2">Verifica CU-37 de principio a fin: el gerente hace una consulta, un proveedor responde y el empleado ve los pendientes del proveedor y, desde ahí, la consulta.</td></tr>
+<tr><th align="left">Descripción</th><td colspan="2">Verifica CU-37 de principio a fin: el gerente hace una consulta, un proveedor responde y el empleado ve los pendientes del proveedor y, desde ahí, la consulta y el pedido.</td></tr>
 <tr><th align="left">Tipo de prueba</th><td colspan="2">Integración (recorrido completo del caso de uso: vistas, formularios, plantillas, modelos, tareas y correos), caja negra</td></tr>
-<tr><th align="left">Referencias</th><td colspan="2">CU-37; RF-09, RF-10; D-985 a D-987</td></tr>
+<tr><th align="left">Referencias</th><td colspan="2">CU-37; RF-09, RF-10; D-985 a D-987, D-1027 a D-1029</td></tr>
 <tr><th align="left">Precondición</th><td colspan="2">Las sesiones del gerente (Gabriela Gómez, gerente@gama.com) y del empleado. Fecha y hora de referencia: 19/11/2026 09:00. Hay un oyente de prueba en el anuncio de operaciones; los correos quedan en memoria y las tareas se ejecutan en el momento.</td></tr>
-<tr><th align="left">Datos de prueba</th><td colspan="2">En el inventario, MAR001 &quot;Martillo carpintero&quot; y CLV001 &quot;Caja de clavos 2 pulgadas&quot;. Los proveedores activos &quot;Distribuidora Pérez S.R.L.&quot; y &quot;López Herramientas&quot;. No hay consultas ni pedidos.</td></tr>
-<tr><th rowspan="5" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>El gerente hace la consulta por sus ventanas (20 MAR001 a Pérez y a López).</td></tr><tr><td>2</td><td>Pérez responde por el enlace de su correo.</td></tr><tr><td>3</td><td>El empleado abre la pantalla de proveedores y toca &quot;Ver pendientes&quot; de Pérez.</td></tr><tr><td>4</td><td>Toca &quot;Ver&quot; de la consulta.</td></tr>
-<tr><th align="left">Resultado esperado</th><td colspan="2">Paso 3: CON-00000001, Pendiente, &quot;Respondió el 19/11/2026 a las 09:00&quot;; &quot;No hay pedidos pendientes.&quot;. Paso 4: la ventana &quot;Consulta CON-00000001&quot;, con Pérez respondido y López sin responder.</td></tr>
+<tr><th align="left">Datos de prueba</th><td colspan="2">En el inventario, MAR001 &quot;Martillo carpintero&quot; y CLV001 &quot;Caja de clavos 2 pulgadas&quot;. Los proveedores activos &quot;Distribuidora Pérez S.R.L.&quot; y &quot;López Herramientas&quot;. No hay consultas. La gerente tiene PED-00000001 a Pérez, Pendiente, creado el 18/11/2026 a las 11:00, con 20 MAR001.</td></tr>
+<tr><th rowspan="6" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>El gerente hace la consulta por sus ventanas (20 MAR001 a Pérez y a López).</td></tr><tr><td>2</td><td>Pérez responde por el enlace de su correo.</td></tr><tr><td>3</td><td>El empleado abre la pantalla de proveedores y toca &quot;Ver pendientes&quot; de Pérez.</td></tr><tr><td>4</td><td>Toca &quot;Ver&quot; de la consulta.</td></tr><tr><td>5</td><td>Vuelve a tocar &quot;Ver pendientes&quot; de Pérez y toca &quot;Ver&quot; de PED-00000001.</td></tr>
+<tr><th align="left">Resultado esperado</th><td colspan="2">Paso 3: CON-00000001, Pendiente, &quot;Respondió el 19/11/2026 a las 09:00&quot;; en &quot;Pedidos pendientes&quot;, PED-00000001, 18/11/2026 11:00, Pendiente. Paso 4: la ventana &quot;Consulta CON-00000001&quot;, con Pérez respondido y López sin responder. Paso 5: la ventana &quot;Pedido PED-00000001&quot;, con 20 MAR001.</td></tr>
 <tr><th align="left">Estado de la prueba</th><td colspan="2">Aprobada</td></tr>
 </table>
 
@@ -3430,6 +3416,23 @@ Los casos y las decisiones continúan la numeración global (CP-1439 y D-798 en 
 </table>
 
 
+### 54. El filtro de estado con botones (D-1006)
+
+#### CP-1869 — Los botones del filtro de estado
+
+<table style="width:100%">
+<tr><th colspan="3" align="left">Identificador del caso de prueba (CP-1869)</th></tr>
+<tr><th align="left">Título</th><td colspan="2">Los botones del filtro de estado</td></tr>
+<tr><th align="left">Descripción</th><td colspan="2">Verifica que el estado se elija con botones de opción, debajo de la búsqueda, y que esté &quot;Limpiar filtros&quot;.</td></tr>
+<tr><th align="left">Tipo de prueba</th><td colspan="2">Integración (vista, formulario y plantilla), caja negra</td></tr>
+<tr><th align="left">Referencias</th><td colspan="2">D-1006; respuesta 560</td></tr>
+<tr><th align="left">Precondición</th><td colspan="2">Una sesión del empleado (ve los proveedores; no realiza consultas).</td></tr>
+<tr><th align="left">Datos de prueba</th><td colspan="2">Las consultas de la imagen del autor: CON-00000001 (06/11/2026 09:12, finalizada), CON-00000002 (11/11/2026 10:05, finalizada), CON-00000003 (13/11/2026 16:20, pendiente) y la automática CON-00000004 (14/11/2026 08:00, errónea).</td></tr>
+<tr><th rowspan="3" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>Entrar a la pestaña.</td></tr><tr><td>2</td><td>Entrar con el estado Finalizada en la dirección.</td></tr>
+<tr><th align="left">Resultado esperado</th><td colspan="2">Paso 1: no hay un desplegable del estado; debajo de la caja &quot;Buscar consulta&quot;, los botones de opción &quot;Todas&quot; (marcado), &quot;Pendientes&quot;, &quot;Respondidas&quot;, &quot;Finalizadas&quot; y &quot;Erróneas&quot;, en ese orden; y el botón &quot;Limpiar filtros&quot;. Paso 2: &quot;Finalizadas&quot; está marcado y se ven CON-00000002 y CON-00000001.</td></tr>
+<tr><th align="left">Estado de la prueba</th><td colspan="2">Aprobada</td></tr>
+</table>
+
 ---
 
 ## 4. Trazabilidad
@@ -3442,8 +3445,8 @@ Los casos y las decisiones continúan la numeración global (CP-1439 y D-798 en 
 | Imagen de la pantalla aportada por el autor | CP-1442 a CP-1446, CP-1448 |
 | CU-28 (alta de proveedor), CO-32 y su DSD | CP-1457, CP-1458, CP-1460 a CP-1468, CP-1483 |
 | CU-29 (modificación de proveedor), CO-33, CO-34 y sus DSD | CP-1457, CP-1458, CP-1469 a CP-1476, CP-1483 |
-| CU-30 (baja de proveedor), CO-35, CO-36 y sus DSD | CP-1457, CP-1458, CP-1470, CP-1477 a CP-1482 |
-| RNF-10 (notificaciones) | CP-1465, CP-1468, CP-1473, CP-1476, CP-1480, CP-1482 |
+| CU-30 (baja de proveedor), CO-35, CO-36 y sus DSD | CP-1457, CP-1458, CP-1470, CP-1477, CP-1478, CP-1480, CP-1481 |
+| RNF-10 (notificaciones) | CP-1465, CP-1468, CP-1473, CP-1476, CP-1480 |
 | CU-27, CU-28 (paso 2, excepción 4a), CU-29 con el catálogo; RF-08, RF-09 | CP-1504 a CP-1517 |
 | La dirección de la pantalla (D-858) | CP-1535 |
 | CU-36 (consultar catálogo), CO-42 y su DSD, RF-10, RNF-12 | CP-1537 a CP-1547, CP-1720 |
@@ -3459,8 +3462,9 @@ Los casos y las decisiones continúan la numeración global (CP-1439 y D-798 en 
 | Elegir las columnas del catálogo y las observaciones en la confirmación: CU-27 (excepción 2), CU-28, CU-29 (excepción 4a), RF-08, imagen del autor (D-964 a D-967) | CP-1754 a CP-1768; en el documento del modelo, CP-1751 a CP-1753 |
 | La edición manual del catálogo (D-971 a D-974): CU-36, RF-08, RF-20 | CP-1782 a CP-1793; en el documento del modelo, CP-1769 a CP-1781 |
 | CU-34 (comparación de respuestas), RF-07: la pestaña, el análisis y finalizar (D-981 a D-984) | CP-1805 a CP-1813; en el documento del modelo, CP-1794 a CP-1804 |
-| CU-37 (consultar pedidos y consultas pendientes de proveedor), CO-43, RF-09, RF-10 (D-985, D-987) | CP-1446, CP-1814 a CP-1818, CP-1823 |
+| CU-37 (consultar pedidos y consultas pendientes de proveedor), CO-43, RF-09, RF-10 (D-985, D-987, D-1027 a D-1029) | CP-1446, CP-1814 a CP-1818, CP-1922, CP-1823 |
 | CU-41 (consultar consulta de disponibilidad), CO-47, RF-09, RF-10 (D-986, D-987) | CP-1582, CP-1819 a CP-1822, CP-1824 |
+| El filtro de estado con botones (pedido del autor, D-1006) | CP-1869, CP-1581, CP-1586 |
 
 ---
 

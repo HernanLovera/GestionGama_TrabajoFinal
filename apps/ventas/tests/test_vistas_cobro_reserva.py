@@ -130,13 +130,6 @@ def anunciados(anuncios):
 
 
 @pytest.fixture(autouse=True)
-def reposicion():
-    """La reposición automática (módulo de pedidos), simulada."""
-    with patch("apps.inventario.models.iniciar_reposicion_automatica"):
-        yield
-
-
-@pytest.fixture(autouse=True)
 def reloj():
     """
     La fecha y la hora, fijas antes de iniciar la sesión: la sesión dura 2

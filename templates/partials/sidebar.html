@@ -102,7 +102,8 @@
         </a>
         {% endif %}
 
-        <a href="#" class="sidebar-item" data-etiqueta="Pedidos">
+        {% if user|tiene_permiso:"pedidos.ver_pedidos" %}
+        <a href="{% url 'pedidos:pedidos' %}" class="sidebar-item {% if request.resolver_match.app_name == 'pedidos' %}activo{% endif %}" data-etiqueta="Pedidos" data-sin-carga>
             <span class="icono-caja">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
                      stroke-width="1.5" aria-hidden="true">
@@ -113,6 +114,7 @@
             </span>
             <span class="etiqueta">Pedidos</span>
         </a>
+        {% endif %}
 
         {% if user|tiene_permiso:"proveedores.ver_proveedores" %}
         <a href="{% url 'proveedores:proveedores' %}" class="sidebar-item {% if request.resolver_match.app_name == 'proveedores' %}activo{% endif %}" data-etiqueta="Proveedores" data-sin-carga>

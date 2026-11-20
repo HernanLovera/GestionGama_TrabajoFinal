@@ -683,9 +683,9 @@ class TestNumerosFueraDeRangoModificacion:
             ),
             (
                 "cant_reposicion",
-                "2147483647",
-                "2147483648",
-                "La cantidad de reposición no puede superar 2.147.483.647.",
+                "100000",
+                "100001",
+                "La cantidad de reposición no puede superar 100.000.",
             ),
         ],
         ids=["precio", "reposicion"],

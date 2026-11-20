@@ -1,0 +1,281 @@
+/* ===========================================================================
+   PEDIDOS - Gestion Gama
+
+   Lo propio de la pantalla de pedidos. La barra superior, el panel de
+   busqueda, los botones del filtro y la tabla son los de todas las pantallas
+   (pantallas.css).
+   =========================================================================== */
+
+/* ---------------------------------------------------------------------------
+   BUSQUEDA Y FILTROS
+
+   Arriba, la busqueda, la fecha y "Limpiar filtros", con "Crear pedido" a la
+   derecha; debajo, los botones del estado.
+   --------------------------------------------------------------------------- */
+.filtros-pedidos {
+    margin-bottom: 14px;
+}
+
+.acciones-pedidos {
+    display: flex;
+    gap: 10px;
+    margin-left: auto;
+    align-self: flex-end;
+}
+
+/* ---------------------------------------------------------------------------
+   ESTADOS DEL PEDIDO
+
+   El pendiente va con el color de acento, como la reserva pendiente; el
+   recibido, con el de la venta exitosa; el rechazado, con el de eliminar.
+   --------------------------------------------------------------------------- */
+.tag-pedido-pendiente {
+    color: var(--acento);
+    border-color: var(--acento);
+    background: rgba(0, 0, 0, 0.15);
+}
+
+.tag-pedido-recibido {
+    color: var(--estado-exitosa);
+    border-color: var(--estado-exitosa);
+    background: rgba(0, 0, 0, 0.15);
+}
+
+.tag-pedido-rechazado {
+    color: var(--accion-eliminar);
+    border-color: var(--accion-eliminar);
+    background: rgba(0, 0, 0, 0.15);
+}
+
+/* ---------------------------------------------------------------------------
+   ACCIONES DE UN PEDIDO PENDIENTE
+
+   Dos botones apilados, del mismo ancho: confirmar la llegada (verde) y
+   rechazar el pedido (rojo).
+   --------------------------------------------------------------------------- */
+.acciones-pedido {
+    display: inline-flex;
+    flex-direction: column;
+    gap: 6px;
+    min-width: 170px;
+}
+
+.btn-pedido {
+    background: transparent;
+    border: 1px solid;
+    font-family: inherit;
+    font-size: 0.62rem;
+    letter-spacing: 1px;
+    text-transform: uppercase;
+    padding: 6px 12px;
+    cursor: pointer;
+    transition: all 0.2s ease;
+}
+
+.btn-confirmar-llegada {
+    color: var(--estado-exitosa);
+    border-color: var(--estado-exitosa);
+}
+
+.btn-rechazar-pedido {
+    color: var(--accion-eliminar);
+    border-color: var(--accion-eliminar);
+}
+
+/* "Realizar pedido" de cada oferta del análisis de una consulta. */
+.btn-realizar-pedido {
+    color: var(--acento);
+    border-color: var(--acento);
+}
+
+.btn-pedido:hover {
+    background: rgba(255, 255, 255, 0.05);
+}
+
+/* ---------------------------------------------------------------------------
+   CREAR UN PEDIDO
+
+   Las ventanas para elegir el proveedor, agregar los productos, confirmar y
+   cancelar. La tabla de los productos tiene su propio desplazamiento, para
+   que los botones queden siempre a la vista.
+   --------------------------------------------------------------------------- */
+.modal-caja-pedido {
+    max-width: 520px;
+}
+
+.modal-caja-pedido-productos {
+    max-width: 900px;
+}
+
+.pedido-subtitulo,
+.pedido-pregunta {
+    margin: 0 0 14px;
+    font-size: 0.75rem;
+    color: var(--texto-secundario);
+}
+
+.pedido-pregunta {
+    color: var(--input-texto);
+}
+
+.pedido-vacio {
+    padding: 12px 0;
+    font-size: 0.72rem;
+    font-style: italic;
+    color: var(--texto-secundario);
+}
+
+.buscador-pedido {
+    position: relative;
+    margin-bottom: 12px;
+}
+
+.tabla-productos-pedido {
+    max-height: 280px;
+    overflow-y: auto;
+    border: 1px solid var(--input-border);
+}
+
+.tabla-productos-pedido .mono {
+    font-family: "IBM Plex Mono", monospace;
+}
+
+.tabla-productos-pedido .fila-vacia td {
+    padding: 16px;
+    text-align: center;
+    font-size: 0.68rem;
+    font-style: italic;
+    color: var(--texto-secundario);
+}
+
+.contador-productos-pedido {
+    margin: 8px 0 0;
+    font-size: 0.68rem;
+    color: var(--texto-secundario);
+}
+
+/* La cantidad de cada producto: el mismo estilo que los campos de las
+   ventanas (está en la tabla, fuera de un .modal-campo, y no lo hereda). */
+.campo-cantidad-pedido {
+    width: 90px;
+    padding: 6px 8px;
+    background: var(--input-bg);
+    border: 1px solid var(--input-border);
+    color: var(--input-texto);
+    font-size: 0.78rem;
+    font-family: inherit;
+    text-align: center;
+    transition: border-color 0.2s ease;
+    box-sizing: border-box;
+    -moz-appearance: textfield;
+    appearance: textfield;
+}
+
+.campo-cantidad-pedido:hover {
+    border-color: var(--input-border-hover);
+}
+
+.campo-cantidad-pedido:focus {
+    outline: none;
+    border-color: var(--acento);
+}
+
+.campo-cantidad-pedido::-webkit-outer-spin-button,
+.campo-cantidad-pedido::-webkit-inner-spin-button {
+    -webkit-appearance: none;
+    margin: 0;
+}
+
+.tabla-productos-pedido .fila-error {
+    margin: 4px 0 0;
+    font-size: 0.65rem;
+    color: var(--error-texto);
+}
+
+/* La confirmación: cada producto con su precio y, debajo, el total. */
+.pedido-detalle ul {
+    margin: 0 0 12px;
+    padding-left: 18px;
+    font-size: 0.72rem;
+    color: var(--input-texto);
+}
+
+.pedido-total {
+    margin: 0 0 12px;
+    font-size: 0.78rem;
+    font-weight: 600;
+    color: var(--input-texto);
+}
+
+/* ---------------------------------------------------------------------------
+   LA VENTANA DE UN PEDIDO
+
+   Los datos del pedido, la tabla de sus productos y el total, como la ventana
+   de una consulta de disponibilidad.
+   --------------------------------------------------------------------------- */
+.modal-caja-pedido-ver {
+    max-width: 640px;
+}
+
+.pedido-datos {
+    margin: 0 0 6px;
+    font-size: 0.75rem;
+    color: var(--input-texto);
+}
+
+.pedido-titulo-tabla {
+    margin: 14px 0 6px;
+    font-size: 0.68rem;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--texto-secundario);
+}
+
+.pedido-lista {
+    max-height: 280px;
+    overflow-y: auto;
+    margin-bottom: 10px;
+}
+
+/* ---------------------------------------------------------------------------
+   RECHAZAR UN PEDIDO
+
+   La aclaración, con su contador, como el mensaje de la consulta.
+   --------------------------------------------------------------------------- */
+.campo-aclaracion-rechazo {
+    margin-top: 12px;
+    flex-direction: column;
+    align-items: stretch;
+}
+
+.campo-aclaracion-rechazo textarea {
+    width: 100%;
+    min-height: 70px;
+    padding: 8px 11px;
+    background: var(--input-bg);
+    border: 1px solid var(--input-border);
+    color: var(--input-texto);
+    font-size: 0.78rem;
+    font-family: inherit;
+    line-height: 1.5;
+    resize: vertical;
+    box-sizing: border-box;
+}
+
+.campo-aclaracion-rechazo textarea:focus {
+    outline: none;
+    border-color: var(--acento);
+}
+
+.contador-aclaracion {
+    align-self: flex-end;
+    font-size: 0.62rem;
+    color: var(--texto-secundario);
+}
+
+.modal-campo .fila-error {
+    margin: 4px 0 0;
+    font-size: 0.65rem;
+    color: var(--error-texto);
+}

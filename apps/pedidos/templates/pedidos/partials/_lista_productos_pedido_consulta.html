@@ -1,0 +1,79 @@
+{% comment %}
+  TABLA DE PRODUCTOS DEL PEDIDO DESDE UNA CONSULTA - Gestion Gama
+  ----------------------------------------------------------------------------
+  Primero, los productos que el proveedor ofrecio en la consulta: el precio
+  que respondio y la cantidad consultada, como texto, sin el boton para
+  quitarlos (no viajan: salen de la respuesta). Despues, las filas agregadas
+  del catalogo, como en crear un pedido: cada una lleva oculta su fila y su
+  cantidad, que es lo que se envia. El error de una cantidad va en su fila;
+  los demas, arriba. Debajo, cuantos productos hay en total.
+
+  Es tambien la respuesta al elegir una sugerencia: reemplaza a la tabla.
+{% endcomment %}
+
+<div id="lista-productos-pedido">
+    {% if errores %}
+    <div class="modal-error" role="alert">
+        {% for error in errores %}<p>{{ error }}</p>{% endfor %}
+    </div>
+    {% endif %}
+
+    <div class="tabla-productos-pedido">
+        <table class="tabla">
+            <thead>
+                <tr>
+                    <th>Nombre</th>
+                    <th>Código prod.</th>
+                    <th>Marca</th>
+                    <th>Modelo</th>
+                    <th>Tamaño</th>
+                    <th>Precio C.</th>
+                    <th class="centro">Cantidad a pedir</th>
+                    <th aria-label="Quitar"></th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for item in de_la_consulta %}
+                <tr>
+                    <td>{{ item.producto.nombre }}</td>
+                    <td class="mono">{{ item.producto.cod_producto }}</td>
+                    <td>{{ item.producto.marca.nombre }}</td>
+                    <td>{{ item.producto.modelo.nombre }}</td>
+                    <td>{{ item.producto.tamano.nombre }}</td>
+                    <td>$ {{ item.precio_unit|floatformat:"2g" }}</td>
+                    <td class="centro">{{ item.cant_solicitada }}</td>
+                    <td></td>
+                </tr>
+                {% endfor %}
+                {% for fila in filas %}
+                <tr>
+                    <td><input type="hidden" name="filas" value="{{ fila.fila.pk }}">{{ fila.producto.nombre }}</td>
+                    <td class="mono">{{ fila.producto.cod_producto }}</td>
+                    <td>{{ fila.producto.marca.nombre }}</td>
+                    <td>{{ fila.producto.modelo.nombre }}</td>
+                    <td>{{ fila.producto.tamano.nombre }}</td>
+                    <td>$ {{ fila.fila.precio_compra|floatformat:"2g" }}</td>
+                    <td class="centro">
+                        <input type="number" name="cantidades" value="{{ fila.cantidad }}"
+                               min="1" max="100000" step="1" class="campo-cantidad-pedido"
+                               aria-label="Cantidad de {{ fila.producto.nombre }}">
+                        {% if fila.error %}<p class="fila-error">{{ fila.error }}</p>{% endif %}
+                    </td>
+                    <td class="centro">
+                        <button type="button" class="btn-quitar" onclick="quitarProductoPedido(this)"
+                                aria-label="Quitar {{ fila.producto.nombre }} de la lista">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                                 stroke-width="1.7" aria-hidden="true">
+                                <path d="M3 6h18M8 6V4a1 1 0 011-1h6a1 1 0 011 1v2m3 0v14a2 2 0 01-2 2H7a2 2 0 01-2-2V6"></path>
+                            </svg>
+                        </button>
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% with agregadas=filas|length %}{% with cuantos=de_la_consulta|length|add:agregadas %}
+    <p class="contador-productos-pedido" id="contador-productos-pedido">{{ cuantos }} producto{{ cuantos|pluralize }} seleccionado{{ cuantos|pluralize }}</p>
+    {% endwith %}{% endwith %}
+</div>

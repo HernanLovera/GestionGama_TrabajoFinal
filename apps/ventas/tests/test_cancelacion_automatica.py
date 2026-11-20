@@ -177,13 +177,6 @@ class EnvioQueFallaPara(EmailBackend):
 # ---------------------------------------------------------------------------- fixtures
 
 
-@pytest.fixture(autouse=True)
-def reposicion():
-    """La reposición automática (módulo de pedidos), simulada."""
-    with patch("apps.inventario.models.iniciar_reposicion_automatica"):
-        yield
-
-
 @pytest.fixture
 def anuncios():
     recibidos = []

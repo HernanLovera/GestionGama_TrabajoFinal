@@ -1,0 +1,70 @@
+{% comment %}
+  TABLA DE PRODUCTOS DEL PEDIDO - Gestion Gama
+  ----------------------------------------------------------------------------
+  Los productos que el usuario fue agregando, con los datos del producto del
+  inventario, el precio del catalogo del proveedor y la cantidad a pedir. Cada
+  fila lleva oculta su fila del catalogo y su cantidad: es lo que se envia, en
+  el orden de la tabla. El error de una cantidad va en su fila; los demas,
+  arriba. Debajo, cuantos productos hay.
+
+  Es tambien la respuesta al elegir una sugerencia: el sistema devuelve la
+  tabla actualizada (o la misma, con el motivo por el que no se agrego) y
+  reemplaza a la anterior.
+{% endcomment %}
+
+<div id="lista-productos-pedido">
+    {% if errores %}
+    <div class="modal-error" role="alert">
+        {% for error in errores %}<p>{{ error }}</p>{% endfor %}
+    </div>
+    {% endif %}
+
+    <div class="tabla-productos-pedido">
+        <table class="tabla">
+            <thead>
+                <tr>
+                    <th>Nombre</th>
+                    <th>Código prod.</th>
+                    <th>Marca</th>
+                    <th>Modelo</th>
+                    <th>Tamaño</th>
+                    <th>Precio C.</th>
+                    <th class="centro">Cantidad a pedir</th>
+                    <th aria-label="Quitar"></th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for fila in filas %}
+                <tr>
+                    <td><input type="hidden" name="filas" value="{{ fila.fila.pk }}">{{ fila.producto.nombre }}</td>
+                    <td class="mono">{{ fila.producto.cod_producto }}</td>
+                    <td>{{ fila.producto.marca.nombre }}</td>
+                    <td>{{ fila.producto.modelo.nombre }}</td>
+                    <td>{{ fila.producto.tamano.nombre }}</td>
+                    <td>$ {{ fila.fila.precio_compra|floatformat:"2g" }}</td>
+                    <td class="centro">
+                        <input type="number" name="cantidades" value="{{ fila.cantidad }}"
+                               min="1" max="100000" step="1" class="campo-cantidad-pedido"
+                               aria-label="Cantidad de {{ fila.producto.nombre }}">
+                        {% if fila.error %}<p class="fila-error">{{ fila.error }}</p>{% endif %}
+                    </td>
+                    <td class="centro">
+                        <button type="button" class="btn-quitar" onclick="quitarProductoPedido(this)"
+                                aria-label="Quitar {{ fila.producto.nombre }} de la lista">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                                 stroke-width="1.7" aria-hidden="true">
+                                <path d="M3 6h18M8 6V4a1 1 0 011-1h6a1 1 0 011 1v2m3 0v14a2 2 0 01-2 2H7a2 2 0 01-2-2V6"></path>
+                            </svg>
+                        </button>
+                    </td>
+                </tr>
+                {% empty %}
+                <tr class="fila-vacia">
+                    <td colspan="8">Todavía no se agregó ningún producto.</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    <p class="contador-productos-pedido" id="contador-productos-pedido">{{ filas|length }} producto{{ filas|length|pluralize }} seleccionado{{ filas|length|pluralize }}</p>
+</div>

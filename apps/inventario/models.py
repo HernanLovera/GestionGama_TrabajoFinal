@@ -1062,8 +1062,13 @@ class ProductoEmpaquetado(Producto):
     cant_reposicion = models.PositiveIntegerField(
         "Cantidad de reposición",
         default=50,
-        validators=[MinValueValidator(1)],
-        error_messages={"max_value": "La cantidad de reposición no puede superar 2.147.483.647."},
+        # Lo que acepta una consulta de disponibilidad por producto: la
+        # automática consulta siempre la cantidad de reposición.
+        validators=[
+            MinValueValidator(1),
+            MaxValueValidator(100000, "La cantidad de reposición no puede superar 100.000."),
+        ],
+        error_messages={"max_value": "La cantidad de reposición no puede superar 100.000."},
         help_text=(
             "Cantidad que se solicita al proveedor cuando el " "stock baja del umbral minimo ideal."
         ),
@@ -1088,6 +1093,11 @@ class ProductoEmpaquetado(Producto):
                 condition=Q(cant_reposicion__gte=1),
                 name="empaquetado_cant_reposicion_positiva",
                 violation_error_message="La cantidad de reposición debe ser mayor a 0.",
+            ),
+            models.CheckConstraint(
+                condition=Q(cant_reposicion__lte=100000),
+                name="empaquetado_cant_reposicion_maxima",
+                violation_error_message="La cantidad de reposición no puede superar 100.000.",
             ),
         ]
 
@@ -1338,6 +1348,33 @@ class ProductoEmpaquetado(Producto):
         if not self.es_fraccionable:
             raise ValidationError("El producto no es fraccionable.")
         return cantidad * self.cant_paquete
+
+    def aumentar_stock(self, cantidad):
+        """
+        Suma paquetes al stock, por ejemplo los de un pedido de mercancía que
+        llegó, y devuelve el producto. save() recalcula el estado del stock; en
+        un producto que vence no crea lotes: las unidades nuevas quedan por
+        cargar, y la carga la pide la pantalla que provocó el aumento.
+
+        Se hace con el producto bloqueado y releído, para sumar sobre el stock
+        de la base aunque una venta lo haya cambiado mientras tanto. No controla
+        la baja: la usa la llegada de un pedido, y mientras un pedido está
+        pendiente sus productos no se pueden dar de baja. Si algo falla, no
+        queda nada modificado y el objeto vuelve a coincidir con la base.
+        """
+        if cantidad is None or cantidad <= 0:
+            raise ValidationError({"cant_stock": "La cantidad a aumentar debe ser mayor a 0."})
+
+        try:
+            with transaction.atomic():
+                list(Producto.objects.select_for_update().filter(pk=self.pk))
+                self.refresh_from_db()
+                self.cant_stock += cantidad
+                self.save()
+        except Exception:  # validación o falla al guardar
+            self.refresh_from_db()
+            raise
+        return self
 
     def descontar_stock(self, cantidad):
         """

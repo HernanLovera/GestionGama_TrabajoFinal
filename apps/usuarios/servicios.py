@@ -53,12 +53,15 @@ def cerrar_sesiones(usuario):
 def primera_pantalla(usuario):
     """
     El nombre de la dirección de la primera pantalla que el usuario puede ver,
-    en el orden del menú lateral (inventario, ventas, clientes y descuentos).
-    Si no puede ver ninguna, el de la pantalla sin pantallas.
+    en el orden del menú lateral (inventario, ventas, pedidos, proveedores,
+    clientes y descuentos). Si no puede ver ninguna, el de la pantalla sin
+    pantallas.
     """
     pantallas = (
         ("inventario.ver_inventario", "inventario:inventario"),
         ("ventas.ver_ventas", "ventas:ventas"),
+        ("pedidos.ver_pedidos", "pedidos:pedidos"),
+        ("proveedores.ver_proveedores", "proveedores:proveedores"),
         ("clientes.ver_clientes", "clientes:clientes"),
         ("descuentos.ver_descuentos", "descuentos:descuentos"),
     )

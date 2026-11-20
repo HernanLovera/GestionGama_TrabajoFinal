@@ -19,7 +19,6 @@ media/ (D-840). Las operaciones las hace el gerente (D-822).
 import html
 import logging
 import re
-from contextlib import contextmanager
 from decimal import Decimal
 from smtplib import SMTPException
 from unittest.mock import patch
@@ -49,7 +48,6 @@ URL_EDITAR = "proveedores:editar_proveedor"
 URL_CONFIRMAR_EDICION = "proveedores:confirmar_editar_proveedor"
 URL_APLICAR_EDICION = "proveedores:aplicar_editar_proveedor"
 
-PEDIDOS_PENDIENTES = "apps.proveedores.models.pedidos_pendientes_del_proveedor"
 
 DATOS = {
     "nombre_proveedor": "Distribuidora Pérez S.R.L.",
@@ -116,12 +114,6 @@ def temporales(media):
 def codigos(proveedor):
     catalogo = CatalogoPrecios.objects.filter(proveedor=proveedor).first()
     return sorted(catalogo.items.values_list("cod_prod_prov", flat=True)) if catalogo else None
-
-
-@contextmanager
-def sin_pedidos():
-    with patch(PEDIDOS_PENDIENTES, return_value=[]):
-        yield
 
 
 # ---------------------------------------------------------------------------- fixtures

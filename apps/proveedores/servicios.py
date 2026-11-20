@@ -1,12 +1,9 @@
 """
 Servicios que el módulo de proveedores ofrece a otros módulos.
 
-Por ahora solo declara los puntos de contacto acordados: el módulo de
-proveedores todavía no está implementado (CU-27 a CU-41), así que cada función
-lanza NotImplementedError. Ver docs/pruebas/Dependencias_externas_inventario.md.
-
-La excepción es producto_en_consulta_pendiente, que ya responde con las
-consultas de disponibilidad registradas.
+Son los puntos de contacto acordados con inventario (ver
+docs/Inventario/pruebas/Dependencias_externas_inventario.md): si un producto
+está en una consulta de disponibilidad pendiente y la reposición automática.
 """
 
 
@@ -53,4 +50,6 @@ def iniciar_reposicion_automatica(producto):
     Recibe: el producto empaquetado.
     Devuelve: nada.
     """
-    raise NotImplementedError("Módulo de proveedores no implementado (DEP-05).")
+    from .models import Consulta
+
+    Consulta.consulta_automatica(producto)

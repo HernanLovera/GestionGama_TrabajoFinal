@@ -182,6 +182,7 @@ Resuelven contradicciones o vacíos de la documentación. Tienen prioridad sobre
 | D-911 | **Fraccionar un producto que otro usuario dio de baja mientras tanto** (encontrado por la caja blanca; respuesta 220 del autor, 16/11/2026; como la modificación, D-530 y D-531). Hoy el fraccionamiento controla la baja con el producto que leyó antes y, si otro usuario lo dio de baja en el medio, fracciona igual y deja al paquete activo de nuevo. Debe rechazarse: el modelo vuelve a leer la baja con el producto bloqueado y, si está dado de baja, informa &quot;No se puede fraccionar: el producto está dado de baja.&quot;, sin cambiar nada; la ventana muestra ese error, sin fraccionar, sin recargar y sin anunciar. Es una corrección del código, con su ciclo (fase roja, aprobación, fase verde, mutación). |
 | D-940 | **Descontar los lotes salteando lo reservado** (reserva pasiva, paso 2, D-928 en el documento del modelo de ventas; respuestas 312 y 315). `descontar_lotes` descuenta, desde el lote que vence primero, solo las unidades que cada lote tiene sin reservar: deja las unidades reservadas por las reservas pendientes con descuento por expiración, que guardan su lote (`unidades_reservadas_por_lote`, D-930 en ventas). Por ejemplo, con 4 lotes de 5 y una reserva de 5 unidades del primero y 1 del segundo, una venta de 4 las toma del segundo y, si necesita más, sigue con el tercero y el cuarto. Una reserva por plazo no ocupa lotes: sus unidades salen de los lotes desde el que vence primero, como siempre; mientras el stock alcance, no importa de qué lote (respuesta 315). Lo usan la venta, la orden de Mercado Pago y, en el paso 3, el fraccionamiento. Si no alcanzan las unidades sin reservar (unidades sin cargar), sigue como antes, sin error. Por eso una venta (o una orden de Mercado Pago) ya no termina un lote reservado ni cancela su reserva; la cancelación por un lote eliminado sigue valiendo para las demás operaciones (cargar los lotes, quitar los vencidos, modificar el descuento). Al confirmar una reserva por plazo, sus unidades también salen del lote no reservado que vence primero (respuesta 319 d). Cambian, por esto, CP-950, CP-953, CP-983 y CP-1008 (en el documento del modelo de ventas). |
 | D-941 | **Fraccionar solo lo no reservado** (reserva pasiva, paso 3, D-928 en el documento del modelo de ventas; respuestas 294 a y 327). `fraccionar` cancela antes las reservas vencidas (`cancelar_reservas_vencidas`, como la venta, D-937 en ventas) y, al descontar los paquetes, controla que la cantidad no supere los disponibles: el stock del paquete menos sus unidades reservadas (`unidades_reservadas`, D-929 en ventas). Si los supera, el error es el de siempre (&quot;La cantidad a fraccionar supera el stock disponible.&quot;), y no cambia nada. Los lotes del paquete ya saltean lo reservado (D-940). Las pruebas, en `apps/ventas/tests/test_reserva_pasiva.py`, porque necesitan reservas (como D-938 en ventas). |
+| D-1000 | **Aumentar el stock de un empaquetado** (paso 1 de pedidos; respuesta del autor 535, 19/11/2026). `ProductoEmpaquetado.aumentar_stock(cantidad)`: con el producto bloqueado y releído, suma la cantidad (un entero mayor a 0: &quot;La cantidad a aumentar debe ser mayor a 0.&quot;, como el del fraccionado) y guarda, lo que recalcula el estado del stock; suma sobre el stock de la base, aunque haya cambiado después de leer el producto (CP-1853 paso 3, respuesta 544). No controla la baja: la usa recibir un pedido, y mientras el pedido está pendiente sus productos no se pueden dar de baja (respuesta del autor 541). En los que vencen no crea lotes: las unidades nuevas quedan por cargar, y la carga la pide la pantalla (como el alta y el fraccionamiento, con `solicitar_carga_de_lotes`). Si algo falla, no cambia nada. La usa recibir un pedido (D-995 en el documento del modelo de pedidos). |
 
 ---
 
@@ -581,7 +582,7 @@ Cada caso pertenece a una sección temática (ver 6.2). Los casos agregados desp
 <tr><th align="left">Descripción</th><td colspan="2">Verifica que un producto dado de baja deje de impedir la baja de su clasificación.</td></tr>
 <tr><th align="left">Tipo de prueba</th><td colspan="2">Unitaria, caja negra</td></tr>
 <tr><th align="left">Referencias</th><td colspan="2">CU-08/10/12/14 paso 4; D-14, D-40</td></tr>
-<tr><th align="left">Precondición</th><td colspan="2">Simuladores: pedidos, consultas y reservas responden &quot;no tiene nada pendiente&quot;; aviso a descuentos simulado.</td></tr>
+<tr><th align="left">Precondición</th><td colspan="2">Simuladores: reservas responde &quot;no tiene nada pendiente&quot;; aviso a descuentos simulado. Pedidos y consultas, los reales, sin pendientes.</td></tr>
 <tr><th align="left">Datos de prueba</th><td colspan="2">Fórmula vigente con IVA 21 % y ganancia 103 % (factor 2,24). Existen una categoría, una marca, un modelo y un tamaño activos. Existe el empaquetado TOR001 (no fraccionable, precio de compra 1000,00, stock 40, umbral 10, reposición 20).</td></tr>
 <tr><th rowspan="5" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>Consultar los productos asignados a la clasificación.</td></tr><tr><td>2</td><td>Dar de baja TOR001.</td></tr><tr><td>3</td><td>Consultar otra vez.</td></tr><tr><td>4</td><td>Dar de baja la clasificación.</td></tr>
 <tr><th align="left">Resultado esperado</th><td colspan="2">Primero TOR001 aparece; después ya no. La clasificación queda dada de baja (para los cuatro tipos).</td></tr>
@@ -1421,7 +1422,7 @@ Cada caso pertenece a una sección temática (ver 6.2). Los casos agregados desp
 <tr><th align="left">Descripción</th><td colspan="2">Verifica la baja lógica del paquete y de su fraccionado, conservando los registros.</td></tr>
 <tr><th align="left">Tipo de prueba</th><td colspan="2">Unitaria, caja negra</td></tr>
 <tr><th align="left">Referencias</th><td colspan="2">CU-03 pasos 3-5; CU-06 paso 2; CO-06; D-30, D-40</td></tr>
-<tr><th align="left">Precondición</th><td colspan="2">Simuladores: pedidos, consultas y reservas responden &quot;no tiene nada pendiente&quot;; aviso a descuentos simulado.</td></tr>
+<tr><th align="left">Precondición</th><td colspan="2">Simuladores: reservas responde &quot;no tiene nada pendiente&quot;; aviso a descuentos simulado. Pedidos y consultas, los reales, sin pendientes.</td></tr>
 <tr><th align="left">Datos de prueba</th><td colspan="2">Fórmula vigente con IVA 21 % y ganancia 103 % (factor 2,24). Existen una categoría, una marca, un modelo y un tamaño activos. Existe el empaquetado fraccionable CLV001 (100 unidades por paquete, precio de compra 1000,00, stock 40, umbral 10) con su fraccionado CLV001F.</td></tr>
 <tr><th rowspan="2" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>Dar de baja CLV001.</td></tr>
 <tr><th align="left">Resultado esperado</th><td colspan="2">CLV001 y CLV001F quedan con baja = verdadero y ambos registros se conservan.</td></tr>
@@ -1436,7 +1437,7 @@ Cada caso pertenece a una sección temática (ver 6.2). Los casos agregados desp
 <tr><th align="left">Descripción</th><td colspan="2">Verifica la baja lógica de un paquete no fraccionable.</td></tr>
 <tr><th align="left">Tipo de prueba</th><td colspan="2">Unitaria, caja negra</td></tr>
 <tr><th align="left">Referencias</th><td colspan="2">CU-03 paso 5; CO-06; D-40</td></tr>
-<tr><th align="left">Precondición</th><td colspan="2">Simuladores: pedidos, consultas y reservas responden &quot;no tiene nada pendiente&quot;; aviso a descuentos simulado.</td></tr>
+<tr><th align="left">Precondición</th><td colspan="2">Simuladores: reservas responde &quot;no tiene nada pendiente&quot;; aviso a descuentos simulado. Pedidos y consultas, los reales, sin pendientes.</td></tr>
 <tr><th align="left">Datos de prueba</th><td colspan="2">Fórmula vigente con IVA 21 % y ganancia 103 % (factor 2,24). Existen una categoría, una marca, un modelo y un tamaño activos. Existe el empaquetado TOR001 (no fraccionable, precio de compra 1000,00, stock 40, umbral 10, reposición 20).</td></tr>
 <tr><th rowspan="2" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>Dar de baja TOR001.</td></tr>
 <tr><th align="left">Resultado esperado</th><td colspan="2">TOR001 queda con baja = verdadero.</td></tr>
@@ -1451,7 +1452,7 @@ Cada caso pertenece a una sección temática (ver 6.2). Los casos agregados desp
 <tr><th align="left">Descripción</th><td colspan="2">Verifica que no se pueda dar de baja el fraccionado mientras su paquete sigue activo.</td></tr>
 <tr><th align="left">Tipo de prueba</th><td colspan="2">Unitaria, caja negra</td></tr>
 <tr><th align="left">Referencias</th><td colspan="2">CU-06; D-50</td></tr>
-<tr><th align="left">Precondición</th><td colspan="2">Simuladores: pedidos, consultas y reservas responden &quot;no tiene nada pendiente&quot;; aviso a descuentos simulado.</td></tr>
+<tr><th align="left">Precondición</th><td colspan="2">Simuladores: reservas responde &quot;no tiene nada pendiente&quot;; aviso a descuentos simulado. Pedidos y consultas, los reales, sin pendientes.</td></tr>
 <tr><th align="left">Datos de prueba</th><td colspan="2">Fórmula vigente con IVA 21 % y ganancia 103 % (factor 2,24). Existen una categoría, una marca, un modelo y un tamaño activos. Existe el empaquetado fraccionable CLV001 (100 unidades por paquete, precio de compra 1000,00, stock 40, umbral 10) con su fraccionado CLV001F.</td></tr>
 <tr><th rowspan="2" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>Dar de baja CLV001F.</td></tr>
 <tr><th align="left">Resultado esperado</th><td colspan="2">Se rechaza con un error. CLV001F y CLV001 siguen activos.</td></tr>
@@ -1480,10 +1481,10 @@ Cada caso pertenece a una sección temática (ver 6.2). Los casos agregados desp
 <tr><th align="left">Título</th><td colspan="2">La base rechaza valores fuera de rango</td></tr>
 <tr><th align="left">Descripción</th><td colspan="2">Verifica las restricciones de la base de datos sobre stock, precio, contenido y reposición.</td></tr>
 <tr><th align="left">Tipo de prueba</th><td colspan="2">Integración (base de datos)</td></tr>
-<tr><th align="left">Referencias</th><td colspan="2">D-23</td></tr>
+<tr><th align="left">Referencias</th><td colspan="2">D-23, D-1038</td></tr>
 <tr><th align="left">Precondición</th><td colspan="2">Ninguna.</td></tr>
 <tr><th align="left">Datos de prueba</th><td colspan="2">Fórmula vigente con IVA 21 % y ganancia 103 % (factor 2,24). Existen una categoría, una marca, un modelo y un tamaño activos. Existe el empaquetado TOR001 (no fraccionable, precio de compra 1000,00, stock 40, umbral 10, reposición 20).</td></tr>
-<tr><th rowspan="5" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>Escribir directamente en la base: stock −1.</td></tr><tr><td>2</td><td>Precio de compra −1,00.</td></tr><tr><td>3</td><td>Contenido 0.</td></tr><tr><td>4</td><td>Reposición 0.</td></tr>
+<tr><th rowspan="6" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>Escribir directamente en la base: stock −1.</td></tr><tr><td>2</td><td>Precio de compra −1,00.</td></tr><tr><td>3</td><td>Contenido 0.</td></tr><tr><td>4</td><td>Reposición 0.</td></tr><tr><td>5</td><td>Reposición 100.001.</td></tr>
 <tr><th align="left">Resultado esperado</th><td colspan="2">La base de datos rechaza cada escritura.</td></tr>
 <tr><th align="left">Estado de la prueba</th><td colspan="2">Aprobada</td></tr>
 </table>
@@ -1526,10 +1527,10 @@ Cada caso pertenece a una sección temática (ver 6.2). Los casos agregados desp
 <tr><th align="left">Descripción</th><td colspan="2">Verifica que no se dé de baja un producto que participa de un pedido de mercancía pendiente.</td></tr>
 <tr><th align="left">Tipo de prueba</th><td colspan="2">Unitaria, caja negra</td></tr>
 <tr><th align="left">Referencias</th><td colspan="2">CU-03 paso 4 y excepción 4; DSD CO-05; CO-06; DEP-01; D-40, D-51</td></tr>
-<tr><th align="left">Precondición</th><td colspan="2">Simulador de pedidos: &quot;tiene un pedido pendiente&quot;.</td></tr>
-<tr><th align="left">Datos de prueba</th><td colspan="2">Fórmula vigente con IVA 21 % y ganancia 103 % (factor 2,24). Existen una categoría, una marca, un modelo y un tamaño activos. Existe el empaquetado TOR001 (no fraccionable, precio de compra 1000,00, stock 40, umbral 10, reposición 20).</td></tr>
+<tr><th align="left">Precondición</th><td colspan="2">Simuladores: reservas responde &quot;no tiene nada pendiente&quot;; aviso a descuentos simulado. Pedidos y consultas, los reales, con un espía que registra por qué producto se les pregunta.</td></tr>
+<tr><th align="left">Datos de prueba</th><td colspan="2">Fórmula vigente con IVA 21 % y ganancia 103 % (factor 2,24). Existen una categoría, una marca, un modelo y un tamaño activos. Existe el empaquetado TOR001 (no fraccionable, precio de compra 1000,00, stock 40, umbral 10, reposición 20). PED-00000001, Pendiente, de un gerente a Distribuidora Pérez S.R.L., con 20 TOR001.</td></tr>
 <tr><th rowspan="2" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>Dar de baja TOR001.</td></tr>
-<tr><th align="left">Resultado esperado</th><td colspan="2">Se rechaza. Se consultó a pedidos por TOR001; no se avisó a descuentos; TOR001 sigue activo.</td></tr>
+<tr><th align="left">Resultado esperado</th><td colspan="2">Se rechaza por el pedido pendiente; no se avisó a descuentos; TOR001 sigue activo.</td></tr>
 <tr><th align="left">Estado de la prueba</th><td colspan="2">Aprobada</td></tr>
 </table>
 
@@ -1541,10 +1542,10 @@ Cada caso pertenece a una sección temática (ver 6.2). Los casos agregados desp
 <tr><th align="left">Descripción</th><td colspan="2">Verifica que no se dé de baja un producto que participa de una consulta de disponibilidad pendiente.</td></tr>
 <tr><th align="left">Tipo de prueba</th><td colspan="2">Unitaria, caja negra</td></tr>
 <tr><th align="left">Referencias</th><td colspan="2">CU-03 paso 4 y excepción 4; DSD CO-05; CO-06; DEP-02; D-40, D-51</td></tr>
-<tr><th align="left">Precondición</th><td colspan="2">Simulador de proveedores: &quot;tiene una consulta pendiente&quot;.</td></tr>
-<tr><th align="left">Datos de prueba</th><td colspan="2">Fórmula vigente con IVA 21 % y ganancia 103 % (factor 2,24). Existen una categoría, una marca, un modelo y un tamaño activos. Existe el empaquetado TOR001 (no fraccionable, precio de compra 1000,00, stock 40, umbral 10, reposición 20).</td></tr>
+<tr><th align="left">Precondición</th><td colspan="2">Simuladores: reservas responde &quot;no tiene nada pendiente&quot;; aviso a descuentos simulado. Pedidos y consultas, los reales, con un espía que registra por qué producto se les pregunta.</td></tr>
+<tr><th align="left">Datos de prueba</th><td colspan="2">Fórmula vigente con IVA 21 % y ganancia 103 % (factor 2,24). Existen una categoría, una marca, un modelo y un tamaño activos. Existe el empaquetado TOR001 (no fraccionable, precio de compra 1000,00, stock 40, umbral 10, reposición 20). CON-00000001, Pendiente, a Distribuidora Pérez S.R.L., con 20 TOR001.</td></tr>
 <tr><th rowspan="2" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>Dar de baja TOR001.</td></tr>
-<tr><th align="left">Resultado esperado</th><td colspan="2">Se rechaza. Se consultó a proveedores por TOR001; no se avisó a descuentos; TOR001 sigue activo.</td></tr>
+<tr><th align="left">Resultado esperado</th><td colspan="2">Se rechaza por la consulta pendiente; no se avisó a descuentos; TOR001 sigue activo.</td></tr>
 <tr><th align="left">Estado de la prueba</th><td colspan="2">Aprobada</td></tr>
 </table>
 
@@ -1586,7 +1587,7 @@ Cada caso pertenece a una sección temática (ver 6.2). Los casos agregados desp
 <tr><th align="left">Descripción</th><td colspan="2">Verifica a quién se consulta y a quién se avisa cuando la baja se realiza.</td></tr>
 <tr><th align="left">Tipo de prueba</th><td colspan="2">Unitaria, caja negra</td></tr>
 <tr><th align="left">Referencias</th><td colspan="2">CU-03 pasos 4-5 y postcondición; CU-06 paso 3; CU-93; DEP-01 a DEP-04; D-51</td></tr>
-<tr><th align="left">Precondición</th><td colspan="2">Simuladores: pedidos, consultas y reservas responden &quot;no tiene nada pendiente&quot;; aviso a descuentos simulado.</td></tr>
+<tr><th align="left">Precondición</th><td colspan="2">Simuladores: reservas responde &quot;no tiene nada pendiente&quot;; aviso a descuentos simulado. Pedidos y consultas, los reales, sin pendientes, con un espía que registra por qué producto se les pregunta.</td></tr>
 <tr><th align="left">Datos de prueba</th><td colspan="2">Fórmula vigente con IVA 21 % y ganancia 103 % (factor 2,24). Existen una categoría, una marca, un modelo y un tamaño activos. Existe el empaquetado fraccionable CLV001 (100 unidades por paquete, precio de compra 1000,00, stock 40, umbral 10) con su fraccionado CLV001F.</td></tr>
 <tr><th rowspan="2" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>Dar de baja CLV001.</td></tr>
 <tr><th align="left">Resultado esperado</th><td colspan="2">A pedidos y a consultas se les pregunta solo por CLV001. A reservas, por CLV001 y CLV001F. Se avisa a descuentos por CLV001 y por CLV001F.</td></tr>
@@ -1605,21 +1606,6 @@ Cada caso pertenece a una sección temática (ver 6.2). Los casos agregados desp
 <tr><th align="left">Datos de prueba</th><td colspan="2">Fórmula vigente con IVA 21 % y ganancia 103 % (factor 2,24). Existen una categoría, una marca, un modelo y un tamaño activos. Existe el empaquetado fraccionable CLV001 (100 unidades por paquete, precio de compra 1000,00, stock 40, umbral 10) con su fraccionado CLV001F.</td></tr>
 <tr><th rowspan="5" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>Con un error simulado en pedidos, dar de baja CLV001.</td></tr><tr><td>2</td><td>Lo mismo, con error en consultas.</td></tr><tr><td>3</td><td>Lo mismo, con error en reservas.</td></tr><tr><td>4</td><td>Lo mismo, con error en el aviso a descuentos.</td></tr>
 <tr><th align="left">Resultado esperado</th><td colspan="2">En cada caso se informa el error y CLV001 y CLV001F siguen activos.</td></tr>
-<tr><th align="left">Estado de la prueba</th><td colspan="2">Aprobada</td></tr>
-</table>
-
-#### CP-94 — Baja de un producto ya dado de baja
-
-<table style="width:100%">
-<tr><th colspan="3" align="left">Identificador del caso de prueba (CP-94)</th></tr>
-<tr><th align="left">Título</th><td colspan="2">Baja de un producto ya dado de baja</td></tr>
-<tr><th align="left">Descripción</th><td colspan="2">Verifica que no se pueda volver a dar de baja un producto: ni el empaquetado (con o sin fraccionado) ni su fraccionado.</td></tr>
-<tr><th align="left">Tipo de prueba</th><td colspan="2">Unitaria, caja negra</td></tr>
-<tr><th align="left">Referencias</th><td colspan="2">D-49, D-30</td></tr>
-<tr><th align="left">Precondición</th><td colspan="2">Simuladores: pedidos, consultas y reservas responden &quot;no tiene nada pendiente&quot;; aviso a descuentos simulado.</td></tr>
-<tr><th align="left">Datos de prueba</th><td colspan="2">Fórmula vigente con IVA 21 % y ganancia 103 % (factor 2,24). Existen una categoría, una marca, un modelo y un tamaño activos. Caso 1: existe el empaquetado TOR001 (no fraccionable). Caso 2: existe el empaquetado fraccionable CLV001 con su fraccionado CLV001F.</td></tr>
-<tr><th rowspan="4" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>Dar de baja el empaquetado (en el caso 2 se da de baja también CLV001F).</td></tr><tr><td>2</td><td>Volver a dar de baja el empaquetado.</td></tr><tr><td>3</td><td>En el caso 2, dar de baja CLV001F.</td></tr>
-<tr><th align="left">Resultado esperado</th><td colspan="2">Las bajas de los pasos 2 y 3 se rechazan con un error. Cada caso aísla la regla que prueba: en el caso 1 ningún fraccionado puede producir el rechazo del paso 2.</td></tr>
 <tr><th align="left">Estado de la prueba</th><td colspan="2">Aprobada</td></tr>
 </table>
 
@@ -1646,10 +1632,10 @@ Cada caso pertenece a una sección temática (ver 6.2). Los casos agregados desp
 <tr><th align="left">Descripción</th><td colspan="2">Verifica que se inicie la reposición automática cuando el stock disminuye y queda bajo el umbral, por fraccionar o por otro proceso, y que el aviso salga recién al confirmarse la operación.</td></tr>
 <tr><th align="left">Tipo de prueba</th><td colspan="2">Unitaria, caja negra</td></tr>
 <tr><th align="left">Referencias</th><td colspan="2">RF-03; CU-25; CU-35; DEP-05; D-41, D-70, D-180</td></tr>
-<tr><th align="left">Precondición</th><td colspan="2">Simulador de proveedores para iniciar la reposición.</td></tr>
-<tr><th align="left">Datos de prueba</th><td colspan="2">Existen una categoría, una marca, un modelo y un tamaño activos. Existe CLV001 (fraccionable, stock 40, umbral 10) con su fraccionado CLV001F.</td></tr>
+<tr><th align="left">Precondición</th><td colspan="2">Las tareas se ejecutan en el momento.</td></tr>
+<tr><th align="left">Datos de prueba</th><td colspan="2">Existen una categoría, una marca, un modelo y un tamaño activos. Existe CLV001 (fraccionable, stock 40, umbral 10) con su fraccionado CLV001F. Distribuidora Pérez S.R.L., activo, con LT-02 &quot;Caja de clavos 2 pulgadas&quot; (CLV001, 1200,00) en su catálogo.</td></tr>
 <tr><th rowspan="4" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>Fraccionar 35 paquetes de CLV001 (stock 40 → 5).</td></tr><tr><td>2</td><td>Lo mismo, con otro proceso del sistema (por ejemplo, una venta) que deja el stock en 5.</td></tr><tr><td>3</td><td>En cada caso, antes de confirmar la operación, verificar que todavía no se avisó; después, confirmarla.</td></tr>
-<tr><th align="left">Resultado esperado</th><td colspan="2">El aviso no sale antes de confirmar. Al confirmar, se inicia la reposición una vez, con CLV001.</td></tr>
+<tr><th align="left">Resultado esperado</th><td colspan="2">Antes de confirmar no hay consulta. Al confirmar, se registra una consulta automática, a Pérez, con CLV001 por su cantidad de reposición.</td></tr>
 <tr><th align="left">Estado de la prueba</th><td colspan="2">Aprobada</td></tr>
 </table>
 
@@ -1661,10 +1647,10 @@ Cada caso pertenece a una sección temática (ver 6.2). Los casos agregados desp
 <tr><th align="left">Descripción</th><td colspan="2">Verifica que no se inicie la reposición si el stock queda en el umbral o por encima.</td></tr>
 <tr><th align="left">Tipo de prueba</th><td colspan="2">Unitaria, caja negra (valores límite)</td></tr>
 <tr><th align="left">Referencias</th><td colspan="2">RF-03; D-11, D-70; DEP-05</td></tr>
-<tr><th align="left">Precondición</th><td colspan="2">Simulador de proveedores.</td></tr>
+<tr><th align="left">Precondición</th><td colspan="2">Hay un oyente de prueba en el anuncio de operaciones.</td></tr>
 <tr><th align="left">Datos de prueba</th><td colspan="2">Existen una categoría, una marca, un modelo y un tamaño activos. Existe CLV001 (fraccionable, stock 40, umbral 10) con su fraccionado CLV001F.</td></tr>
 <tr><th rowspan="3" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>Fraccionar 30 paquetes (stock 40 → 10, igual al umbral).</td></tr><tr><td>2</td><td>Fraccionar 1 paquete (stock 40 → 39).</td></tr>
-<tr><th align="left">Resultado esperado</th><td colspan="2">En ningún caso se inicia la reposición.</td></tr>
+<tr><th align="left">Resultado esperado</th><td colspan="2">En ningún caso no se anuncia &quot;Reposición automática&quot;.</td></tr>
 <tr><th align="left">Estado de la prueba</th><td colspan="2">Aprobada</td></tr>
 </table>
 
@@ -1676,10 +1662,10 @@ Cada caso pertenece a una sección temática (ver 6.2). Los casos agregados desp
 <tr><th align="left">Descripción</th><td colspan="2">Verifica que el alta, la modificación del umbral, la modificación del producto y el cambio de fórmula no inicien la reposición, aunque el producto esté bajo el umbral.</td></tr>
 <tr><th align="left">Tipo de prueba</th><td colspan="2">Unitaria, caja negra</td></tr>
 <tr><th align="left">Referencias</th><td colspan="2">RF-03; CU-01; CU-02; CU-24; CU-26 paso 6; D-41, D-70, D-179; DEP-05</td></tr>
-<tr><th align="left">Precondición</th><td colspan="2">Simulador de proveedores.</td></tr>
+<tr><th align="left">Precondición</th><td colspan="2">Hay un oyente de prueba en el anuncio de operaciones.</td></tr>
 <tr><th align="left">Datos de prueba</th><td colspan="2">Fórmula vigente con IVA 21 % y ganancia 103 % (factor 2,24). Existen una categoría, una marca, un modelo y un tamaño activos. Existe TOR001 (stock 5, umbral 10).</td></tr>
 <tr><th rowspan="5" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>Dar de alta TOR002 con stock 5 (umbral 10).</td></tr><tr><td>2</td><td>Modificar el umbral de TOR001 a 50.</td></tr><tr><td>3</td><td>Modificar el nombre de TOR001.</td></tr><tr><td>4</td><td>Modificar la fórmula a IVA 10 % y ganancia 40 %.</td></tr>
-<tr><th align="left">Resultado esperado</th><td colspan="2">En ningún caso se inicia la reposición.</td></tr>
+<tr><th align="left">Resultado esperado</th><td colspan="2">En ningún caso no se anuncia &quot;Reposición automática&quot;.</td></tr>
 <tr><th align="left">Estado de la prueba</th><td colspan="2">Aprobada</td></tr>
 </table>
 
@@ -1748,14 +1734,14 @@ Cada caso pertenece a una sección temática (ver 6.2). Los casos agregados desp
 <table style="width:100%">
 <tr><th colspan="3" align="left">Identificador del caso de prueba (CP-106)</th></tr>
 <tr><th align="left">Título</th><td colspan="2">Integración: baja con un pedido pendiente real</td></tr>
-<tr><th align="left">Descripción</th><td colspan="2">Prueba completa, sin simuladores, de la baja de un producto que está en un pedido pendiente. Omitida hasta implementar el módulo de pedidos.</td></tr>
+<tr><th align="left">Descripción</th><td colspan="2">Prueba completa, sin simuladores, de la baja de un producto que está en un pedido pendiente.</td></tr>
 <tr><th align="left">Tipo de prueba</th><td colspan="2">Integración (base de datos)</td></tr>
-<tr><th align="left">Referencias</th><td colspan="2">CU-03 paso 4; DEP-01; D-52</td></tr>
+<tr><th align="left">Referencias</th><td colspan="2">CU-03 paso 4; DEP-01; D-52; D-998 (en el documento del modelo de pedidos, respuesta del autor 539)</td></tr>
 <tr><th align="left">Precondición</th><td colspan="2">Ninguna.</td></tr>
-<tr><th align="left">Datos de prueba</th><td colspan="2">Fórmula vigente con IVA 21 % y ganancia 103 % (factor 2,24). Existen una categoría, una marca, un modelo y un tamaño activos. Existe el empaquetado TOR001 (no fraccionable, precio de compra 1000,00, stock 40, umbral 10, reposición 20). Existe un pedido pendiente que incluye TOR001 (módulo de pedidos).</td></tr>
+<tr><th align="left">Datos de prueba</th><td colspan="2">Fórmula vigente con IVA 21 % y ganancia 103 % (factor 2,24). Existen una categoría, una marca, un modelo y un tamaño activos. Existe el empaquetado TOR001 (no fraccionable, precio de compra 1000,00, stock 40, umbral 10, reposición 20). Existe el pedido PED-00000001, Pendiente, a Distribuidora Pérez S.R.L., con 20 TOR001, guardado directamente en la base.</td></tr>
 <tr><th rowspan="2" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>Dar de baja TOR001.</td></tr>
-<tr><th align="left">Resultado esperado</th><td colspan="2">Se rechaza y TOR001 sigue activo.</td></tr>
-<tr><th align="left">Estado de la prueba</th><td colspan="2">Pendiente</td></tr>
+<tr><th align="left">Resultado esperado</th><td colspan="2">Se rechaza con &quot;No se puede dar de baja: el producto está en un pedido pendiente.&quot; y TOR001 sigue activo.</td></tr>
+<tr><th align="left">Estado de la prueba</th><td colspan="2">Aprobada</td></tr>
 </table>
 
 #### CP-107 — Integración: baja con una consulta pendiente real
@@ -1778,7 +1764,7 @@ Cada caso pertenece a una sección temática (ver 6.2). Los casos agregados desp
 <table style="width:100%">
 <tr><th colspan="3" align="left">Identificador del caso de prueba (CP-108)</th></tr>
 <tr><th align="left">Título</th><td colspan="2">Integración: baja con una reserva pendiente real</td></tr>
-<tr><th align="left">Descripción</th><td colspan="2">Prueba con el módulo de ventas real (DEP-03, D-349). Pedidos y proveedores todavía no existen y se simulan sin pedidos ni consultas pendientes (como CP-109). Estuvo omitida hasta implementar el punto de contacto (paso 5 de ventas).</td></tr>
+<tr><th align="left">Descripción</th><td colspan="2">Prueba con el módulo de ventas real (DEP-03, D-349). Pedidos y proveedores son los reales, sin pedidos ni consultas pendientes. Estuvo omitida hasta implementar el punto de contacto (paso 5 de ventas).</td></tr>
 <tr><th align="left">Tipo de prueba</th><td colspan="2">Integración (base de datos)</td></tr>
 <tr><th align="left">Referencias</th><td colspan="2">CU-03 paso 4; DEP-03; D-52, D-349</td></tr>
 <tr><th align="left">Precondición</th><td colspan="2">Ninguna.</td></tr>
@@ -1793,7 +1779,7 @@ Cada caso pertenece a una sección temática (ver 6.2). Los casos agregados desp
 <table style="width:100%">
 <tr><th colspan="3" align="left">Identificador del caso de prueba (CP-109)</th></tr>
 <tr><th align="left">Título</th><td colspan="2">Integración: la baja da de baja el descuento por expiración del producto</td></tr>
-<tr><th align="left">Descripción</th><td colspan="2">Prueba completa con el módulo de descuentos real (pedidos, proveedores y reservas, todavía no implementados, se simulan sin pendientes).</td></tr>
+<tr><th align="left">Descripción</th><td colspan="2">Prueba completa con el módulo de descuentos real (pedidos y proveedores, los reales, sin pendientes; reservas, simulada sin pendientes).</td></tr>
 <tr><th align="left">Tipo de prueba</th><td colspan="2">Integración (base de datos)</td></tr>
 <tr><th align="left">Referencias</th><td colspan="2">CU-06 paso 3; CU-93; DEP-04; D-52, D-169</td></tr>
 <tr><th align="left">Precondición</th><td colspan="2">Ninguna.</td></tr>
@@ -1808,14 +1794,14 @@ Cada caso pertenece a una sección temática (ver 6.2). Los casos agregados desp
 <table style="width:100%">
 <tr><th colspan="3" align="left">Identificador del caso de prueba (CP-110)</th></tr>
 <tr><th align="left">Título</th><td colspan="2">Integración: fraccionar bajo el umbral crea una consulta automática</td></tr>
-<tr><th align="left">Descripción</th><td colspan="2">Prueba completa, sin simuladores. Omitida hasta implementar el módulo de proveedores.</td></tr>
+<tr><th align="left">Descripción</th><td colspan="2">Prueba completa, sin simuladores: fraccionar deja el paquete bajo el umbral y proveedores registra la consulta automática (D-1036).</td></tr>
 <tr><th align="left">Tipo de prueba</th><td colspan="2">Integración (base de datos)</td></tr>
-<tr><th align="left">Referencias</th><td colspan="2">RF-03; CU-35; DEP-05; D-52</td></tr>
+<tr><th align="left">Referencias</th><td colspan="2">RF-03; CU-35; DEP-05; D-52, D-1036</td></tr>
 <tr><th align="left">Precondición</th><td colspan="2">Ninguna.</td></tr>
-<tr><th align="left">Datos de prueba</th><td colspan="2">Fórmula vigente con IVA 21 % y ganancia 103 % (factor 2,24). Existen una categoría, una marca, un modelo y un tamaño activos. Existe el empaquetado fraccionable CLV001 (100 unidades por paquete, precio de compra 1000,00, stock 40, umbral 10) con su fraccionado CLV001F.</td></tr>
+<tr><th align="left">Datos de prueba</th><td colspan="2">Fórmula vigente con IVA 21 % y ganancia 103 % (factor 2,24). Existen una categoría, una marca, un modelo y un tamaño activos. Existe el empaquetado fraccionable CLV001 (100 unidades por paquete, precio de compra 1000,00, stock 40, umbral 10) con su fraccionado CLV001F; su cantidad de reposición es 20. Distribuidora Pérez S.R.L., activo, con LT-02 &quot;Caja de clavos 2 pulgadas&quot; (CLV001, 1200,00) en su catálogo. Las tareas se ejecutan en el momento.</td></tr>
 <tr><th rowspan="2" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>Descontar 35 paquetes de CLV001.</td></tr>
-<tr><th align="left">Resultado esperado</th><td colspan="2">Existe una consulta de disponibilidad automática pendiente para CLV001 por su cantidad de reposición.</td></tr>
-<tr><th align="left">Estado de la prueba</th><td colspan="2">Pendiente</td></tr>
+<tr><th align="left">Resultado esperado</th><td colspan="2">Existe una consulta de disponibilidad automática pendiente, a Pérez, con 20 CLV001 (su cantidad de reposición).</td></tr>
+<tr><th align="left">Estado de la prueba</th><td colspan="2">Aprobada</td></tr>
 </table>
 
 #### CP-112 — Integración: la llegada de un pedido abre la carga de lotes
@@ -1830,7 +1816,7 @@ Cada caso pertenece a una sección temática (ver 6.2). Los casos agregados desp
 <tr><th align="left">Datos de prueba</th><td colspan="2">Existe TOR001 expirable, con sus lotes, y un pedido pendiente que lo incluye.</td></tr>
 <tr><th rowspan="2" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>Confirmar la llegada del pedido.</td></tr>
 <tr><th align="left">Resultado esperado</th><td colspan="2">El stock de TOR001 aumenta y la respuesta lleva a la carga de sus lotes, sin poder cerrarla; al confirmarla, se vuelve a la pantalla de pedidos.</td></tr>
-<tr><th align="left">Estado de la prueba</th><td colspan="2">Pendiente</td></tr>
+<tr><th align="left">Estado de la prueba</th><td colspan="2">Aprobada</td></tr>
 </table>
 
 #### CP-113 — Código de fraccionado en un paquete no fraccionable
@@ -1991,10 +1977,10 @@ Cada caso pertenece a una sección temática (ver 6.2). Los casos agregados desp
 <tr><th align="left">Descripción</th><td colspan="2">Verifica que, si la operación que dejaría el stock bajo el umbral falla y se deshace, no se avise a proveedores.</td></tr>
 <tr><th align="left">Tipo de prueba</th><td colspan="2">Integración (base de datos)</td></tr>
 <tr><th align="left">Referencias</th><td colspan="2">RF-03; D-48, D-70, D-717; DEP-05; DEP-11</td></tr>
-<tr><th align="left">Precondición</th><td colspan="2">Simulador de proveedores. El punto de contacto con descuentos (DEP-11) falla.</td></tr>
+<tr><th align="left">Precondición</th><td colspan="2">Hay un oyente de prueba en el anuncio de operaciones. El punto de contacto con descuentos (DEP-11) falla.</td></tr>
 <tr><th align="left">Datos de prueba</th><td colspan="2">Existen una categoría, una marca, un modelo y un tamaño activos. Existe TOR001 (fraccionable y expirable, stock 40, umbral 10, con un lote de 40) con su fraccionado TOR001F.</td></tr>
 <tr><th rowspan="2" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>Fraccionar 35 paquetes de TOR001 (quedaría en 5).</td></tr>
-<tr><th align="left">Resultado esperado</th><td colspan="2">El fraccionamiento falla y se deshace, y no se inicia la reposición.</td></tr>
+<tr><th align="left">Resultado esperado</th><td colspan="2">El fraccionamiento falla y se deshace, y no se anuncia &quot;Reposición automática&quot;.</td></tr>
 <tr><th align="left">Estado de la prueba</th><td colspan="2">Aprobada</td></tr>
 </table>
 
@@ -2351,10 +2337,10 @@ Cada caso pertenece a una sección temática (ver 6.2). Los casos agregados desp
 <tr><th align="left">Descripción</th><td colspan="2">Verifica que quitar lotes vencidos inicie la reposición si el stock queda bajo el umbral.</td></tr>
 <tr><th align="left">Tipo de prueba</th><td colspan="2">Unitaria (modelo), caja negra</td></tr>
 <tr><th align="left">Referencias</th><td colspan="2">RNF-05; DEP-05; D-70, D-278, D-719</td></tr>
-<tr><th align="left">Precondición</th><td colspan="2">Simulador de proveedores (DEP-05). Fecha de referencia (HOY): 18/10/2026.</td></tr>
-<tr><th align="left">Datos de prueba</th><td colspan="2">Existe el empaquetado expirable LAT004 "Latex interior 4 L" (stock 30, umbral 10), con lotes de 25 (vence en 3 días) y 5 (en 60), sin descuento.</td></tr>
+<tr><th align="left">Precondición</th><td colspan="2">Las tareas se ejecutan en el momento. Fecha de referencia (HOY): 18/10/2026.</td></tr>
+<tr><th align="left">Datos de prueba</th><td colspan="2">Existe el empaquetado expirable LAT004 "Latex interior 4 L" (stock 30, umbral 10), con lotes de 25 (vence en 3 días) y 5 (en 60), sin descuento. Distribuidora Pérez S.R.L., activo, con L-4 &quot;Latex interior 4 L&quot; (LAT004, 9000,00) en su catálogo.</td></tr>
 <tr><th rowspan="2" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>Ejecutar la tarea de los lotes a los 4 días.</td></tr>
-<tr><th align="left">Resultado esperado</th><td colspan="2">El stock de LAT004 baja a 5 (bajo el umbral de 10) y se inicia la reposición automática de LAT004 una vez.</td></tr>
+<tr><th align="left">Resultado esperado</th><td colspan="2">El stock de LAT004 baja a 5 (bajo el umbral de 10) y se registra una consulta automática, a Pérez, con LAT004 por su cantidad de reposición.</td></tr>
 <tr><th align="left">Estado de la prueba</th><td colspan="2">Aprobada</td></tr>
 </table>
 
@@ -2516,7 +2502,7 @@ Cada caso pertenece a una sección temática (ver 6.2). Los casos agregados desp
 <tr><th align="left">Descripción</th><td colspan="2">Verifica que los cambios de stock (de un proceso o al fraccionar) y la baja no agreguen entradas.</td></tr>
 <tr><th align="left">Tipo de prueba</th><td colspan="2">Unitaria, caja negra (partición de equivalencias)</td></tr>
 <tr><th align="left">Referencias</th><td colspan="2">CU-03; CU-25; CU-121; D-283</td></tr>
-<tr><th align="left">Precondición</th><td colspan="2">Simuladores de los módulos que consulta la baja (DEP-01 a DEP-04).</td></tr>
+<tr><th align="left">Precondición</th><td colspan="2">Simuladores de reservas y descuentos (DEP-03, DEP-04); pedidos y consultas, los reales, sin pendientes.</td></tr>
 <tr><th align="left">Datos de prueba</th><td colspan="2">Existen una categoría (Fijaciones), una marca (Bahco), un modelo (B640) y un tamaño (6x40 mm) activos. Existe TOR001 &quot;Caja de tornillos 6x40&quot; (empaquetado, no fraccionable, precio de compra 1000 → venta 2240,00, umbral 10, reposición 20), con la entrada de su alta en el historial. Existe CLV001 &quot;Caja de clavos 2 pulgadas&quot; (fraccionable, 100 unidades por paquete, stock 40) con su fraccionado CLV001F (precio de venta 22,40), cada uno con la entrada de su alta.</td></tr>
 <tr><th rowspan="4" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>Cambiar el stock de TOR001 a 35 (un proceso del sistema).</td></tr><tr><td>2</td><td>Fraccionar 2 paquetes de CLV001.</td></tr><tr><td>3</td><td>Dar de baja TOR001.</td></tr>
 <tr><th align="left">Resultado esperado</th><td colspan="2">TOR001, CLV001 y CLV001F siguen con una sola entrada cada uno.</td></tr>
@@ -2546,7 +2532,7 @@ Cada caso pertenece a una sección temática (ver 6.2). Los casos agregados desp
 <tr><th align="left">Descripción</th><td colspan="2">Verifica que, al dar de baja un producto, sus entradas se conserven.</td></tr>
 <tr><th align="left">Tipo de prueba</th><td colspan="2">Unitaria, caja negra</td></tr>
 <tr><th align="left">Referencias</th><td colspan="2">CU-03; CU-121; D-287</td></tr>
-<tr><th align="left">Precondición</th><td colspan="2">Simuladores de los módulos que consulta la baja (DEP-01 a DEP-04).</td></tr>
+<tr><th align="left">Precondición</th><td colspan="2">Simuladores de reservas y descuentos (DEP-03, DEP-04); pedidos y consultas, los reales, sin pendientes.</td></tr>
 <tr><th align="left">Datos de prueba</th><td colspan="2">Existen una categoría (Fijaciones), una marca (Bahco), un modelo (B640) y un tamaño (6x40 mm) activos. Existe TOR001 &quot;Caja de tornillos 6x40&quot; (empaquetado, no fraccionable, precio de compra 1000 → venta 2240,00, umbral 10, reposición 20), con la entrada de su alta en el historial.</td></tr>
 <tr><th rowspan="3" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>Cambiar el nombre de TOR001.</td></tr><tr><td>2</td><td>Dar de baja TOR001.</td></tr>
 <tr><th align="left">Resultado esperado</th><td colspan="2">TOR001 conserva sus dos entradas.</td></tr>
@@ -2726,7 +2712,7 @@ Cada caso pertenece a una sección temática (ver 6.2). Los casos agregados desp
 <tr><th align="left">Descripción</th><td colspan="2">Verifica que no se pueda dar de baja un producto, ni el paquete de un fraccionado, que está en una orden de Mercado Pago pendiente, y que sí se pueda cuando la orden terminó.</td></tr>
 <tr><th align="left">Tipo de prueba</th><td colspan="2">Integración (inventario con ventas reales), caja negra (partición de equivalencias)</td></tr>
 <tr><th align="left">Referencias</th><td colspan="2">CU-03; DEP-03; D-372, D-374</td></tr>
-<tr><th align="left">Precondición</th><td colspan="2">Fecha y hora de referencia: martes 27/10/2026 10:30. Plazo del cobro: 5 minutos. Los módulos de ventas y descuentos son los reales; proveedores se simula sin pendientes.</td></tr>
+<tr><th align="left">Precondición</th><td colspan="2">Fecha y hora de referencia: martes 27/10/2026 10:30. Plazo del cobro: 5 minutos. Los módulos de ventas, descuentos, pedidos y proveedores son los reales, sin pedidos ni consultas pendientes.</td></tr>
 <tr><th align="left">Datos de prueba</th><td colspan="2">Fórmula vigente: IVA 21 % y ganancia 103 % (factor 2,24). Existen el usuario cajero1, TOR001 (Tornillo 6 mm, por unidades, precio de venta 224,00, stock 40) y la bolsa CEM001 (25 kg, stock 10) con su fraccionado CEM001F (89,60 el kg, stock 50 kg). Existen las órdenes pendientes de cajero1 de 2 unidades de TOR001 y de 2,5 kg de CEM001F.</td></tr>
 <tr><th rowspan="4" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>Dar de baja TOR001.</td></tr><tr><td>2</td><td>Dar de baja CEM001.</td></tr><tr><td>3</td><td>Cancelar las dos órdenes y dar de baja TOR001 y CEM001.</td></tr>
 <tr><th align="left">Resultado esperado</th><td colspan="2">Pasos 1 y 2: se rechaza con No se puede dar de baja: el producto está en un cobro pendiente. y los productos siguen activos. Paso 3: los dos quedan dados de baja (CEM001F también).</td></tr>
@@ -2741,7 +2727,7 @@ Cada caso pertenece a una sección temática (ver 6.2). Los casos agregados desp
 <tr><th align="left">Descripción</th><td colspan="2">Verifica que la baja bloquee el producto: una orden en curso hace esperar a la baja, y una baja en curso hace esperar a la orden.</td></tr>
 <tr><th align="left">Tipo de prueba</th><td colspan="2">Integración (base de datos, dos conexiones simultáneas)</td></tr>
 <tr><th align="left">Referencias</th><td colspan="2">CU-03; D-374, D-367</td></tr>
-<tr><th align="left">Precondición</th><td colspan="2">Fecha y hora de referencia: martes 27/10/2026 10:30. Plazo del cobro: 5 minutos. Los módulos de ventas y descuentos son los reales; proveedores se simula sin pendientes.</td></tr>
+<tr><th align="left">Precondición</th><td colspan="2">Fecha y hora de referencia: martes 27/10/2026 10:30. Plazo del cobro: 5 minutos. Los módulos de ventas, descuentos, pedidos y proveedores son los reales, sin pedidos ni consultas pendientes.</td></tr>
 <tr><th align="left">Datos de prueba</th><td colspan="2">Fórmula vigente: IVA 21 % y ganancia 103 % (factor 2,24). Existen el usuario cajero1, TOR001 (Tornillo 6 mm, por unidades, precio de venta 224,00, stock 40) y la bolsa CEM001 (25 kg, stock 10) con su fraccionado CEM001F (89,60 el kg, stock 50 kg).</td></tr>
 <tr><th rowspan="3" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>Crear la orden de 2 unidades de TOR001 sin terminar su transacción; desde otra conexión, dar de baja TOR001; terminar la transacción de la orden.</td></tr><tr><td>2</td><td>En otra ejecución: dar de baja TOR001 sin terminar su transacción; desde otra conexión, crear la orden de 2 unidades de TOR001; terminar la transacción de la baja.</td></tr>
 <tr><th align="left">Resultado esperado</th><td colspan="2">Paso 1: la baja espera y después se rechaza por el cobro pendiente; TOR001 sigue activo, con 38. Paso 2: la orden espera y después se rechaza con El producto no fue encontrado.; TOR001 queda dado de baja, con 40.</td></tr>
@@ -2756,7 +2742,7 @@ Cada caso pertenece a una sección temática (ver 6.2). Los casos agregados desp
 <tr><th align="left">Descripción</th><td colspan="2">Verifica que, aunque la tarea no haya corrido, fraccionar y dar de baja vencen antes las órdenes pasadas de plazo.</td></tr>
 <tr><th align="left">Tipo de prueba</th><td colspan="2">Integración (inventario con ventas reales), caja negra (partición de equivalencias)</td></tr>
 <tr><th align="left">Referencias</th><td colspan="2">CU-03; CU-25; D-371, D-374</td></tr>
-<tr><th align="left">Precondición</th><td colspan="2">Fecha y hora de referencia: martes 27/10/2026 10:30. Plazo del cobro: 5 minutos. Los módulos de ventas y descuentos son los reales; proveedores se simula sin pendientes.</td></tr>
+<tr><th align="left">Precondición</th><td colspan="2">Fecha y hora de referencia: martes 27/10/2026 10:30. Plazo del cobro: 5 minutos. Los módulos de ventas, descuentos, pedidos y proveedores son los reales, sin pedidos ni consultas pendientes.</td></tr>
 <tr><th align="left">Datos de prueba</th><td colspan="2">Fórmula vigente: IVA 21 % y ganancia 103 % (factor 2,24). Existen el usuario cajero1, TOR001 (Tornillo 6 mm, por unidades, precio de venta 224,00, stock 40) y la bolsa CEM001 (25 kg, stock 10) con su fraccionado CEM001F (89,60 el kg, stock 50 kg). Se crearon a las 10:30 las órdenes de cajero1 de 10 bolsas CEM001 (CEM001 quedó con 0) y de 2 unidades de TOR001 (TOR001 quedó con 38).</td></tr>
 <tr><th rowspan="3" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>A las 10:36, fraccionar 1 bolsa de CEM001.</td></tr><tr><td>2</td><td>A las 10:36, dar de baja TOR001.</td></tr>
 <tr><th align="left">Resultado esperado</th><td colspan="2">Paso 1: la orden de CEM001 queda &quot;Vencida&quot; y el fraccionamiento se hace: CEM001 queda con 9 y CEM001F con 75 kg. Paso 2: la orden de TOR001 queda &quot;Vencida&quot;, TOR001 vuelve a 40 y queda dado de baja.</td></tr>
@@ -2891,7 +2877,7 @@ Cada caso pertenece a una sección temática (ver 6.2). Los casos agregados desp
 <tr><th align="left">Descripción</th><td colspan="2">Verifica que, si una venta cambió el stock después de leer el producto, la modificación guarde el stock que dejó la venta, sin tocar los lotes.</td></tr>
 <tr><th align="left">Tipo de prueba</th><td colspan="2">Integración (inventario con ventas y descuentos reales), caja negra</td></tr>
 <tr><th align="left">Referencias</th><td colspan="2">CU-02; CO-04; CU-76; D-530</td></tr>
-<tr><th align="left">Precondición</th><td colspan="2">Fecha de referencia: el día en que se ejecuta la prueba. Los módulos de ventas y descuentos son los reales; proveedores se simula sin pendientes.</td></tr>
+<tr><th align="left">Precondición</th><td colspan="2">Fecha de referencia: el día en que se ejecuta la prueba. Los módulos de ventas, descuentos, pedidos y proveedores son los reales, sin pedidos ni consultas pendientes.</td></tr>
 <tr><th align="left">Datos de prueba</th><td colspan="2">Fórmula vigente: IVA 21 % y ganancia 103 % (factor 2,24). Existen el usuario cajero1, una categoría, una marca, un modelo y un tamaño activos, y la bolsa CEM001 (Bolsa de cemento 25 kg, empaquetado expirable y fraccionable por peso, precio de compra 5000,00, precio de venta 11200,00, umbral 5, reposición 20), con stock 10, y su fraccionado CEM001F (Bolsa de cemento 25 kg - a granel, 448,00 el kg), con 50 kg. La bolsa tiene el descuento por expiración &quot;Vencimiento cemento&quot; (20 %, 10 días de anticipación), con un lote de 4 bolsas que vence dentro de 60 días y uno de 6 que vence dentro de 90.</td></tr>
 <tr><th rowspan="4" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>Leer CEM001.</td></tr><tr><td>2</td><td>Registrar una venta de 1 bolsa de CEM001.</td></tr><tr><td>3</td><td>Con la bolsa leída en el paso 1, modificarla con el nombre &quot;Bolsa de cemento portland 25 kg&quot; y el precio de compra 6000,00; los demás datos, sin cambios.</td></tr>
 <tr><th align="left">Resultado esperado</th><td colspan="2">CEM001 queda con el nombre &quot;Bolsa de cemento portland 25 kg&quot;, el precio de compra 6000,00, el precio de venta 13440,00 y stock 9, y sus lotes suman 9 (3 que vencen dentro de 60 días y 6 dentro de 90). CEM001F queda con 537,60 el kg y 50 kg.</td></tr>
@@ -2905,7 +2891,7 @@ Cada caso pertenece a una sección temática (ver 6.2). Los casos agregados desp
 <tr><th align="left">Descripción</th><td colspan="2">Verifica que, si una orden vencida devolvió unidades después de leer el producto, la modificación guarde el stock de la base y no lo tome como una disminución.</td></tr>
 <tr><th align="left">Tipo de prueba</th><td colspan="2">Integración (inventario con ventas y descuentos reales), caja negra</td></tr>
 <tr><th align="left">Referencias</th><td colspan="2">CU-02; CO-04; D-371, D-530</td></tr>
-<tr><th align="left">Precondición</th><td colspan="2">Fecha y hora de referencia: martes 10/11/2026 10:30. Plazo del cobro: 5 minutos. Los módulos de ventas y descuentos son los reales; proveedores se simula sin pendientes.</td></tr>
+<tr><th align="left">Precondición</th><td colspan="2">Fecha y hora de referencia: martes 10/11/2026 10:30. Plazo del cobro: 5 minutos. Los módulos de ventas, descuentos, pedidos y proveedores son los reales, sin pedidos ni consultas pendientes.</td></tr>
 <tr><th align="left">Datos de prueba</th><td colspan="2">Fórmula vigente: IVA 21 % y ganancia 103 % (factor 2,24). Existen el usuario cajero1, una categoría, una marca, un modelo y un tamaño activos, y la bolsa CEM001 (Bolsa de cemento 25 kg, empaquetado expirable y fraccionable por peso, precio de compra 5000,00, precio de venta 11200,00, umbral 5, reposición 20), con stock 10, y su fraccionado CEM001F (Bolsa de cemento 25 kg - a granel, 448,00 el kg), con 50 kg. La bolsa tiene el descuento por expiración &quot;Vencimiento cemento&quot; (20 %, 10 días de anticipación), con un lote de 4 bolsas que vence dentro de 60 días y uno de 6 que vence dentro de 90.</td></tr>
 <tr><th rowspan="5" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>A las 10:30, crear la orden de cobro de cajero1 de 2 bolsas de CEM001 (CEM001 queda con 8 y sus lotes, con 2 y 6).</td></tr><tr><td>2</td><td>Leer CEM001.</td></tr><tr><td>3</td><td>A las 10:36, vencer las órdenes pasadas de plazo.</td></tr><tr><td>4</td><td>Con la bolsa leída en el paso 2, modificarla con el nombre &quot;Bolsa de cemento portland 25 kg&quot;; los demás datos, sin cambios.</td></tr>
 <tr><th align="left">Resultado esperado</th><td colspan="2">Paso 3: la orden queda &quot;Vencida&quot; y CEM001 vuelve a 10, con sus lotes en 4 y 6. Paso 4: CEM001 queda con el nombre &quot;Bolsa de cemento portland 25 kg&quot; y stock 10, y sus lotes siguen en 4 (dentro de 60 días) y 6 (dentro de 90).</td></tr>
@@ -2919,7 +2905,7 @@ Cada caso pertenece a una sección temática (ver 6.2). Los casos agregados desp
 <tr><th align="left">Descripción</th><td colspan="2">Verifica que la modificación bloquee el producto: una venta en curso hace esperar a la modificación, y una modificación en curso hace esperar a la venta.</td></tr>
 <tr><th align="left">Tipo de prueba</th><td colspan="2">Integración (base de datos, dos conexiones simultáneas)</td></tr>
 <tr><th align="left">Referencias</th><td colspan="2">CU-02; CO-04; CU-76; D-530</td></tr>
-<tr><th align="left">Precondición</th><td colspan="2">Fecha de referencia: el día en que se ejecuta la prueba. Los módulos de ventas y descuentos son los reales; proveedores se simula sin pendientes.</td></tr>
+<tr><th align="left">Precondición</th><td colspan="2">Fecha de referencia: el día en que se ejecuta la prueba. Los módulos de ventas, descuentos, pedidos y proveedores son los reales, sin pedidos ni consultas pendientes.</td></tr>
 <tr><th align="left">Datos de prueba</th><td colspan="2">Fórmula vigente: IVA 21 % y ganancia 103 % (factor 2,24). Existen el usuario cajero1, una categoría, una marca, un modelo y un tamaño activos, y la bolsa CEM001 (Bolsa de cemento 25 kg, empaquetado expirable y fraccionable por peso, precio de compra 5000,00, precio de venta 11200,00, umbral 5, reposición 20), con stock 10, y su fraccionado CEM001F (Bolsa de cemento 25 kg - a granel, 448,00 el kg), con 50 kg. La bolsa tiene el descuento por expiración &quot;Vencimiento cemento&quot; (20 %, 10 días de anticipación), con un lote de 4 bolsas que vence dentro de 60 días y uno de 6 que vence dentro de 90. La venta de 1 bolsa se armó antes y CEM001 se leyó antes de la venta.</td></tr>
 <tr><th rowspan="3" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>Registrar la venta sin terminar su transacción; desde otra conexión, modificar CEM001 con la cantidad de reposición 30 (un dato que la venta no muestra); terminar la transacción de la venta.</td></tr><tr><td>2</td><td>En otra ejecución: modificar CEM001 con la misma cantidad de reposición sin terminar su transacción; desde otra conexión, registrar la venta; terminar la transacción de la modificación.</td></tr>
 <tr><th align="left">Resultado esperado</th><td colspan="2">Paso 1: la modificación espera, sin terminar; al terminar la venta, las dos quedan hechas. Paso 2: la venta espera, sin terminar; al terminar la modificación, las dos quedan hechas. En los dos: CEM001 queda con la cantidad de reposición 30 y stock 9, y sus lotes suman 9 (3 dentro de 60 días y 6 dentro de 90).</td></tr>
@@ -2933,7 +2919,7 @@ Cada caso pertenece a una sección temática (ver 6.2). Los casos agregados desp
 <tr><th align="left">Descripción</th><td colspan="2">Verifica que, si otro usuario dio de baja el producto después de leerlo, la modificación se rechace y el producto siga dado de baja.</td></tr>
 <tr><th align="left">Tipo de prueba</th><td colspan="2">Integración (inventario con ventas y descuentos reales), caja negra</td></tr>
 <tr><th align="left">Referencias</th><td colspan="2">CU-02 excepciones; CO-04; CU-03; D-530, D-531</td></tr>
-<tr><th align="left">Precondición</th><td colspan="2">Fecha de referencia: el día en que se ejecuta la prueba. Los módulos de ventas y descuentos son los reales; proveedores se simula sin pendientes.</td></tr>
+<tr><th align="left">Precondición</th><td colspan="2">Fecha de referencia: el día en que se ejecuta la prueba. Los módulos de ventas, descuentos, pedidos y proveedores son los reales, sin pedidos ni consultas pendientes.</td></tr>
 <tr><th align="left">Datos de prueba</th><td colspan="2">Fórmula vigente: IVA 21 % y ganancia 103 % (factor 2,24). Existen el usuario cajero1, una categoría, una marca, un modelo y un tamaño activos, y la bolsa CEM001 (Bolsa de cemento 25 kg, empaquetado expirable y fraccionable por peso, precio de compra 5000,00, precio de venta 11200,00, umbral 5, reposición 20), con stock 10, y su fraccionado CEM001F (Bolsa de cemento 25 kg - a granel, 448,00 el kg), con 50 kg. La bolsa tiene el descuento por expiración &quot;Vencimiento cemento&quot; (20 %, 10 días de anticipación), con un lote de 4 bolsas que vence dentro de 60 días y uno de 6 que vence dentro de 90.</td></tr>
 <tr><th rowspan="4" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>Leer CEM001.</td></tr><tr><td>2</td><td>Otro usuario da de baja CEM001 (con su fraccionado).</td></tr><tr><td>3</td><td>Con la bolsa leída en el paso 1, modificarla con el nombre &quot;Bolsa de cemento portland 25 kg&quot;; los demás datos, sin cambios.</td></tr>
 <tr><th align="left">Resultado esperado</th><td colspan="2">Paso 3: se rechaza con el error general No se puede modificar: el producto está dado de baja. CEM001 y CEM001F siguen dados de baja y CEM001 conserva el nombre &quot;Bolsa de cemento 25 kg&quot; y stock 10; la bolsa leída queda como en la base (dada de baja). No se registra una entrada nueva en el historial.</td></tr>
@@ -2947,7 +2933,7 @@ Cada caso pertenece a una sección temática (ver 6.2). Los casos agregados desp
 <tr><th align="left">Descripción</th><td colspan="2">Verifica que la modificación del umbral guarde el stock de la base, calcule el estado con él, espere a una venta en curso y se rechace si el producto se dio de baja mientras tanto.</td></tr>
 <tr><th align="left">Tipo de prueba</th><td colspan="2">Integración (inventario con ventas y descuentos reales, caja negra; el paso 3, con dos conexiones simultáneas)</td></tr>
 <tr><th align="left">Referencias</th><td colspan="2">CU-26; CO-31; D-530, D-531</td></tr>
-<tr><th align="left">Precondición</th><td colspan="2">Fecha de referencia: el día en que se ejecuta la prueba. Los módulos de ventas y descuentos son los reales; proveedores se simula sin pendientes.</td></tr>
+<tr><th align="left">Precondición</th><td colspan="2">Fecha de referencia: el día en que se ejecuta la prueba. Los módulos de ventas, descuentos, pedidos y proveedores son los reales, sin pedidos ni consultas pendientes.</td></tr>
 <tr><th align="left">Datos de prueba</th><td colspan="2">Fórmula vigente: IVA 21 % y ganancia 103 % (factor 2,24). Existen el usuario cajero1, una categoría, una marca, un modelo y un tamaño activos, y la bolsa CEM001 (Bolsa de cemento 25 kg, empaquetado expirable y fraccionable por peso, precio de compra 5000,00, precio de venta 11200,00, umbral 5, reposición 20), con stock 10, y su fraccionado CEM001F (Bolsa de cemento 25 kg - a granel, 448,00 el kg), con 50 kg. La bolsa tiene el descuento por expiración &quot;Vencimiento cemento&quot; (20 %, 10 días de anticipación), con un lote de 4 bolsas que vence dentro de 60 días y uno de 6 que vence dentro de 90.</td></tr>
 <tr><th rowspan="4" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>Leer CEM001; registrar una venta de 1 bolsa; con la bolsa leída antes de la venta, modificar el umbral a 12.</td></tr><tr><td>2</td><td>En otra ejecución: leer CEM001; otro usuario da de baja CEM001; con la bolsa leída antes de la baja, modificar el umbral a 12.</td></tr><tr><td>3</td><td>En otra ejecución: registrar una venta de 1 bolsa sin terminar su transacción; desde otra conexión, con la bolsa leída antes de la venta, modificar el umbral a 12; terminar la transacción de la venta.</td></tr>
 <tr><th align="left">Resultado esperado</th><td colspan="2">Paso 1: devuelve CEM001 con stock 9, umbral 12 y estado &quot;Stock bajo&quot;; en la base quedan los mismos datos y los lotes suman 9. Paso 2: se rechaza con el error general No se puede modificar: el producto está dado de baja. CEM001 sigue dado de baja, con umbral 5 y stock 10. Paso 3: la modificación del umbral espera, sin terminar; al terminar la venta, CEM001 queda con stock 9, umbral 12 y estado &quot;Stock bajo&quot;.</td></tr>
@@ -2961,7 +2947,7 @@ Cada caso pertenece a una sección temática (ver 6.2). Los casos agregados desp
 <tr><th align="left">Descripción</th><td colspan="2">Verifica que la modificación del fraccionado guarde su stock de la base, espere a una venta en curso y se rechace si se dio de baja mientras tanto.</td></tr>
 <tr><th align="left">Tipo de prueba</th><td colspan="2">Integración (inventario con ventas y descuentos reales, caja negra; el paso 3, con dos conexiones simultáneas)</td></tr>
 <tr><th align="left">Referencias</th><td colspan="2">CU-05; CO-08; D-530, D-531</td></tr>
-<tr><th align="left">Precondición</th><td colspan="2">Fecha de referencia: el día en que se ejecuta la prueba. Los módulos de ventas y descuentos son los reales; proveedores se simula sin pendientes.</td></tr>
+<tr><th align="left">Precondición</th><td colspan="2">Fecha de referencia: el día en que se ejecuta la prueba. Los módulos de ventas, descuentos, pedidos y proveedores son los reales, sin pedidos ni consultas pendientes.</td></tr>
 <tr><th align="left">Datos de prueba</th><td colspan="2">Fórmula vigente: IVA 21 % y ganancia 103 % (factor 2,24). Existen el usuario cajero1, una categoría, una marca, un modelo y un tamaño activos, y la bolsa CEM001 (Bolsa de cemento 25 kg, empaquetado expirable y fraccionable por peso, precio de compra 5000,00, precio de venta 11200,00, umbral 5, reposición 20), con stock 10, y su fraccionado CEM001F (Bolsa de cemento 25 kg - a granel, 448,00 el kg), con 50 kg. La bolsa tiene el descuento por expiración &quot;Vencimiento cemento&quot; (20 %, 10 días de anticipación), con un lote de 4 bolsas que vence dentro de 60 días y uno de 6 que vence dentro de 90.</td></tr>
 <tr><th rowspan="4" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>Leer CEM001F; registrar una venta de 5 kg de CEM001F; con el fraccionado leído antes de la venta, modificarlo con el nombre &quot;Cemento suelto&quot;.</td></tr><tr><td>2</td><td>En otra ejecución: leer CEM001F; otro usuario da de baja CEM001 (con su fraccionado); con el fraccionado leído antes de la baja, modificarlo con el nombre &quot;Cemento suelto&quot;.</td></tr><tr><td>3</td><td>En otra ejecución: registrar una venta de 5 kg de CEM001F sin terminar su transacción; desde otra conexión, con el fraccionado leído antes de la venta, modificarlo con el nombre &quot;Cemento suelto&quot;; terminar la transacción de la venta.</td></tr>
 <tr><th align="left">Resultado esperado</th><td colspan="2">Paso 1: CEM001F queda con el nombre &quot;Cemento suelto&quot; y 45 kg. Paso 2: se rechaza con el error general No se puede modificar: el producto está dado de baja. CEM001F sigue dado de baja, con el nombre &quot;Bolsa de cemento 25 kg - a granel&quot; y 50 kg. Paso 3: la modificación espera, sin terminar; al terminar la venta, CEM001F queda con el nombre &quot;Cemento suelto&quot; y 45 kg.</td></tr>
@@ -2975,7 +2961,7 @@ Cada caso pertenece a una sección temática (ver 6.2). Los casos agregados desp
 <tr><th align="left">Descripción</th><td colspan="2">Verifica que la modificación de la fórmula bloquee los productos que recalcula: espera a una venta en curso y guarda el stock que dejó, y espera a una baja en curso y saltea el producto dado de baja.</td></tr>
 <tr><th align="left">Tipo de prueba</th><td colspan="2">Integración (base de datos, dos conexiones simultáneas)</td></tr>
 <tr><th align="left">Referencias</th><td colspan="2">CU-24; CU-23; CO-26; D-65, D-532</td></tr>
-<tr><th align="left">Precondición</th><td colspan="2">Fecha de referencia: el día en que se ejecuta la prueba. Los módulos de ventas y descuentos son los reales; proveedores se simula sin pendientes.</td></tr>
+<tr><th align="left">Precondición</th><td colspan="2">Fecha de referencia: el día en que se ejecuta la prueba. Los módulos de ventas, descuentos, pedidos y proveedores son los reales, sin pedidos ni consultas pendientes.</td></tr>
 <tr><th align="left">Datos de prueba</th><td colspan="2">Fórmula vigente: IVA 21 % y ganancia 103 % (factor 2,24). Existen el usuario cajero1, una categoría, una marca, un modelo y un tamaño activos, y la bolsa CEM001 (Bolsa de cemento 25 kg, empaquetado expirable y fraccionable por peso, precio de compra 5000,00, precio de venta 11200,00, umbral 5, reposición 20), con stock 10, y su fraccionado CEM001F (Bolsa de cemento 25 kg - a granel, 448,00 el kg), con 50 kg. La bolsa tiene el descuento por expiración &quot;Vencimiento cemento&quot; (20 %, 10 días de anticipación), con un lote de 4 bolsas que vence dentro de 60 días y uno de 6 que vence dentro de 90. La venta de 1 bolsa se armó antes.</td></tr>
 <tr><th rowspan="3" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>Registrar la venta sin terminar su transacción; desde otra conexión, modificar la fórmula a IVA 10 y ganancia 40 (factor 1,50); terminar la transacción de la venta.</td></tr><tr><td>2</td><td>En otra ejecución: dar de baja CEM001 sin terminar su transacción; desde otra conexión, modificar la fórmula a IVA 10 y ganancia 40; terminar la transacción de la baja.</td></tr>
 <tr><th align="left">Resultado esperado</th><td colspan="2">Paso 1: la fórmula espera, sin terminar; al terminar la venta, las dos quedan hechas: CEM001 queda con precio de venta 7500,00 y stock 9, sus lotes suman 9, y CEM001F, con 300,00 el kg y 50 kg. Paso 2: la fórmula espera, sin terminar; al terminar la baja, la fórmula queda modificada y CEM001 y CEM001F siguen dados de baja, con sus precios de venta anteriores (11200,00 y 448,00) y su stock (10 y 50 kg).</td></tr>
@@ -2989,7 +2975,7 @@ Cada caso pertenece a una sección temática (ver 6.2). Los casos agregados desp
 <tr><th align="left">Descripción</th><td colspan="2">Verifica que el admin guarde con las operaciones del modelo: si otro usuario vende el producto justo antes de guardar, se conserva el stock que dejó la venta.</td></tr>
 <tr><th align="left">Tipo de prueba</th><td colspan="2">Integración (admin, modelo y base de datos, dos conexiones), caja negra</td></tr>
 <tr><th align="left">Referencias</th><td colspan="2">CU-02; CU-05; CU-26; D-530, D-533</td></tr>
-<tr><th align="left">Precondición</th><td colspan="2">Fecha de referencia: el día en que se ejecuta la prueba. Los módulos de ventas y descuentos son los reales; proveedores se simula sin pendientes. Hay una sesión iniciada en el admin con un gerente con acceso al admin.</td></tr>
+<tr><th align="left">Precondición</th><td colspan="2">Fecha de referencia: el día en que se ejecuta la prueba. Los módulos de ventas, descuentos, pedidos y proveedores son los reales, sin pedidos ni consultas pendientes. Hay una sesión iniciada en el admin con un gerente con acceso al admin.</td></tr>
 <tr><th align="left">Datos de prueba</th><td colspan="2">Fórmula vigente: IVA 21 % y ganancia 103 % (factor 2,24). Existen el usuario cajero1, una categoría, una marca, un modelo y un tamaño activos, y la bolsa CEM001 (Bolsa de cemento 25 kg, empaquetado expirable y fraccionable por peso, precio de compra 5000,00, precio de venta 11200,00, umbral 5, reposición 20), con stock 10, y su fraccionado CEM001F (Bolsa de cemento 25 kg - a granel, 448,00 el kg), con 50 kg. La bolsa tiene el descuento por expiración &quot;Vencimiento cemento&quot; (20 %, 10 días de anticipación), con un lote de 4 bolsas que vence dentro de 60 días y uno de 6 que vence dentro de 90.</td></tr>
 <tr><th rowspan="3" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>Modificar CEM001 desde el admin con el nombre &quot;Bolsa de cemento portland 25 kg&quot; y el umbral 12; justo antes de guardar, otro usuario, con su propia conexión, registra una venta de 1 bolsa.</td></tr><tr><td>2</td><td>Modificar CEM001F desde el admin con el nombre &quot;Cemento suelto&quot;; justo antes de guardar, otro usuario, con su propia conexión, registra una venta de 5 kg de CEM001F.</td></tr>
 <tr><th align="left">Resultado esperado</th><td colspan="2">Paso 1: CEM001 queda con el nombre &quot;Bolsa de cemento portland 25 kg&quot;, umbral 12, stock 9 y estado &quot;Stock bajo&quot;, y sus lotes suman 9. Paso 2: CEM001F queda con el nombre &quot;Cemento suelto&quot; y 45 kg.</td></tr>
@@ -3003,7 +2989,7 @@ Cada caso pertenece a una sección temática (ver 6.2). Los casos agregados desp
 <tr><th align="left">Descripción</th><td colspan="2">Verifica que la página de un producto dado de baja no tenga datos para modificar y que, si otro usuario lo da de baja mientras se lo modifica desde el admin, el cambio se rechace.</td></tr>
 <tr><th align="left">Tipo de prueba</th><td colspan="2">Integración (admin, modelo y base de datos, dos conexiones), caja negra</td></tr>
 <tr><th align="left">Referencias</th><td colspan="2">CU-02; CU-03; CU-05; D-531, D-533</td></tr>
-<tr><th align="left">Precondición</th><td colspan="2">Fecha de referencia: el día en que se ejecuta la prueba. Los módulos de ventas y descuentos son los reales; proveedores se simula sin pendientes. Hay una sesión iniciada en el admin con un gerente con acceso al admin.</td></tr>
+<tr><th align="left">Precondición</th><td colspan="2">Fecha de referencia: el día en que se ejecuta la prueba. Los módulos de ventas, descuentos, pedidos y proveedores son los reales, sin pedidos ni consultas pendientes. Hay una sesión iniciada en el admin con un gerente con acceso al admin.</td></tr>
 <tr><th align="left">Datos de prueba</th><td colspan="2">Fórmula vigente: IVA 21 % y ganancia 103 % (factor 2,24). Existen el usuario cajero1, una categoría, una marca, un modelo y un tamaño activos, y la bolsa CEM001 (Bolsa de cemento 25 kg, empaquetado expirable y fraccionable por peso, precio de compra 5000,00, precio de venta 11200,00, umbral 5, reposición 20), con stock 10, y su fraccionado CEM001F (Bolsa de cemento 25 kg - a granel, 448,00 el kg), con 50 kg. La bolsa tiene el descuento por expiración &quot;Vencimiento cemento&quot; (20 %, 10 días de anticipación), con un lote de 4 bolsas que vence dentro de 60 días y uno de 6 que vence dentro de 90.</td></tr>
 <tr><th rowspan="3" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>Dar de baja CEM001 (con su fraccionado). Pedir el formulario del admin de CEM001 y de CEM001F, y enviar cada uno con el nombre &quot;Otro nombre&quot;.</td></tr><tr><td>2</td><td>En otra ejecución: modificar CEM001 desde el admin con el nombre &quot;Bolsa de cemento portland 25 kg&quot;; justo antes de guardar, otro usuario, con su propia conexión, da de baja CEM001.</td></tr>
 <tr><th align="left">Resultado esperado</th><td colspan="2">Paso 1: los dos formularios no tienen datos para modificar y los dos productos conservan su nombre. Paso 2: el cambio se rechaza con la página de error del admin; CEM001 sigue dado de baja, con el nombre &quot;Bolsa de cemento 25 kg&quot;.</td></tr>
@@ -3034,8 +3020,8 @@ Cada caso pertenece a una sección temática (ver 6.2). Los casos agregados desp
 <tr><th align="left">Referencias</th><td colspan="2">D-59; D-700</td></tr>
 <tr><th align="left">Precondición</th><td colspan="2">Ninguna.</td></tr>
 <tr><th align="left">Datos de prueba</th><td colspan="2">Fórmula vigente con IVA 21 % y ganancia 103 %. Existe el empaquetado TOR001 (precio de compra 1000,00). Datos válidos del alta: los de CP-33.</td></tr>
-<tr><th rowspan="4" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>Modificar TOR001 con el precio de compra 100.000.000,00 y con 9999999999999999999999999999999 (31 cifras).</td></tr><tr><td>2</td><td>Dar de alta con el precio de compra 9999999999999999999999999999999 (31 cifras); con el contenido por paquete 100.000.000,00; con el stock 100.000.000; con el umbral 2.147.483.648; con la reposición 2.147.483.648.</td></tr><tr><td>3</td><td>Modificar el umbral de TOR001 a 2.147.483.648, y la fórmula con la ganancia 2.147.483.648.</td></tr>
-<tr><th align="left">Resultado esperado</th><td colspan="2">Cada operación se rechaza, sin romperse, con el mensaje en su dato: &quot;El precio de compra no puede superar 99.999.999,99.&quot;, &quot;El contenido por paquete no puede superar 99.999.999,99.&quot;, &quot;El stock no puede superar 99.999.999.&quot;, &quot;El umbral mínimo no puede superar 2.147.483.647.&quot;, &quot;La cantidad de reposición no puede superar 2.147.483.647.&quot; o &quot;La ganancia no puede superar 2.147.483.647.&quot;. No se registra ni se modifica nada.</td></tr>
+<tr><th rowspan="4" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>Modificar TOR001 con el precio de compra 100.000.000,00 y con 9999999999999999999999999999999 (31 cifras).</td></tr><tr><td>2</td><td>Dar de alta con el precio de compra 9999999999999999999999999999999 (31 cifras); con el contenido por paquete 100.000.000,00; con el stock 100.000.000; con el umbral 2.147.483.648; con la reposición 100.001.</td></tr><tr><td>3</td><td>Modificar el umbral de TOR001 a 2.147.483.648, y la fórmula con la ganancia 2.147.483.648.</td></tr>
+<tr><th align="left">Resultado esperado</th><td colspan="2">Cada operación se rechaza, sin romperse, con el mensaje en su dato: &quot;El precio de compra no puede superar 99.999.999,99.&quot;, &quot;El contenido por paquete no puede superar 99.999.999,99.&quot;, &quot;El stock no puede superar 99.999.999.&quot;, &quot;El umbral mínimo no puede superar 2.147.483.647.&quot;, &quot;La cantidad de reposición no puede superar 100.000.&quot; o &quot;La ganancia no puede superar 2.147.483.647.&quot;. No se registra ni se modifica nada.</td></tr>
 <tr><th align="left">Estado de la prueba</th><td colspan="2">Aprobada</td></tr>
 </table>
 
@@ -3261,7 +3247,7 @@ Cada caso pertenece a una sección temática (ver 6.2). Los casos agregados desp
 <tr><th align="left">Descripción</th><td colspan="2">Verifica que, si otro usuario dio de baja el producto después de que se lo leyó, el fraccionamiento se rechace y el producto siga dado de baja.</td></tr>
 <tr><th align="left">Tipo de prueba</th><td colspan="2">Unitaria (modelo), caja blanca (camino 7 de fraccionar un producto)</td></tr>
 <tr><th align="left">Referencias</th><td colspan="2">CU-25; CO-29; D-910, D-911</td></tr>
-<tr><th align="left">Precondición</th><td colspan="2">Simuladores: pedidos, consultas y reservas responden &quot;no tiene nada pendiente&quot;; aviso a descuentos simulado (para la baja).</td></tr>
+<tr><th align="left">Precondición</th><td colspan="2">Simuladores: reservas responde &quot;no tiene nada pendiente&quot;; aviso a descuentos simulado (para la baja). Pedidos y consultas, los reales, sin pendientes.</td></tr>
 <tr><th align="left">Datos de prueba</th><td colspan="2">Existen una categoría, una marca, un modelo y un tamaño activos. Existe CLV001 (fraccionable, stock 40, umbral 10) con su fraccionado CLV001F (stock 0).</td></tr>
 <tr><th rowspan="4" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>Leer CLV001 (activo).</td></tr><tr><td>2</td><td>Otro usuario da de baja CLV001.</td></tr><tr><td>3</td><td>Con el CLV001 leído en el paso 1, fraccionar 1 paquete.</td></tr>
 <tr><th align="left">Resultado esperado</th><td colspan="2">Paso 3: se rechaza con &quot;No se puede fraccionar: el producto está dado de baja.&quot;. CLV001 y CLV001F siguen dados de baja, con stock 40 y 0.</td></tr>
@@ -3332,6 +3318,38 @@ Cada caso pertenece a una sección temática (ver 6.2). Los casos agregados desp
 <tr><th align="left">Estado de la prueba</th><td colspan="2"></td></tr>
 </table>
 
+### 31. Aumentar el stock de un empaquetado (D-1000)
+
+#### CP-1853 — Aumentar el stock de un empaquetado
+
+<table style="width:100%">
+<tr><th colspan="3" align="left">Identificador del caso de prueba (CP-1853)</th></tr>
+<tr><th align="left">Título</th><td colspan="2">Aumentar el stock de un empaquetado</td></tr>
+<tr><th align="left">Descripción</th><td colspan="2">Verifica que se sume el stock, se recalcule su estado y, en uno que vence, las unidades queden por cargar.</td></tr>
+<tr><th align="left">Tipo de prueba</th><td colspan="2">Unitaria (modelo de inventario), caja negra</td></tr>
+<tr><th align="left">Referencias</th><td colspan="2">D-1000; CU-103 paso 5; paso 3 agregado por la mutación 1 de pedidos, respuesta 544</td></tr>
+<tr><th align="left">Precondición</th><td colspan="2">Ninguna.</td></tr>
+<tr><th align="left">Datos de prueba</th><td colspan="2">Fórmula vigente. MAR001 &quot;Martillo carpintero&quot; (stock 5, umbral 10: stock bajo) y PIN001 &quot;Pintura látex interior 4 L&quot; (expirable, stock 0, sin lotes).</td></tr>
+<tr><th rowspan="4" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>Aumentar en 20 el stock de MAR001.</td></tr><tr><td>2</td><td>Aumentar en 4 el de PIN001.</td></tr><tr><td>3</td><td>En otra situación inicial, leer MAR001 (stock 5); cambiar su stock a 3 directamente en la base, como una venta hecha mientras tanto; aumentar en 20 desde lo leído.</td></tr>
+<tr><th align="left">Resultado esperado</th><td colspan="2">Paso 1: MAR001 queda con 25, en stock ideal. Paso 2: PIN001 queda con 4, en stock bajo, con 4 unidades por cargar y sin lotes. Paso 3: MAR001 queda con 23: se suma sobre el stock de la base, no sobre el leído.</td></tr>
+<tr><th align="left">Estado de la prueba</th><td colspan="2">Aprobada</td></tr>
+</table>
+
+#### CP-1854 — Una cantidad que no es mayor a 0
+
+<table style="width:100%">
+<tr><th colspan="3" align="left">Identificador del caso de prueba (CP-1854)</th></tr>
+<tr><th align="left">Título</th><td colspan="2">Una cantidad que no es mayor a 0</td></tr>
+<tr><th align="left">Descripción</th><td colspan="2">Verifica que no se aumente con una cantidad que no es mayor a 0.</td></tr>
+<tr><th align="left">Tipo de prueba</th><td colspan="2">Unitaria (modelo de inventario), caja negra</td></tr>
+<tr><th align="left">Referencias</th><td colspan="2">D-1000</td></tr>
+<tr><th align="left">Precondición</th><td colspan="2">Ninguna.</td></tr>
+<tr><th align="left">Datos de prueba</th><td colspan="2">Fórmula vigente. MAR001 &quot;Martillo carpintero&quot; (stock 5).</td></tr>
+<tr><th rowspan="2" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>Aumentar el stock de MAR001 en 0 y en -3.</td></tr>
+<tr><th align="left">Resultado esperado</th><td colspan="2">En los dos: &quot;La cantidad a aumentar debe ser mayor a 0.&quot;; MAR001 sigue con 5.</td></tr>
+<tr><th align="left">Estado de la prueba</th><td colspan="2">Aprobada</td></tr>
+</table>
+
 ### 6.2 Clasificación de los casos por sección
 
 | Sección | Casos de prueba |
@@ -3354,7 +3372,7 @@ Cada caso pertenece a una sección temática (ver 6.2). Los casos agregados desp
 | 16. Reposición automática | CP-96 a CP-99, CP-125 |
 | 17. Descuento por expiración en el alta (CP-100 a CP-102 y CP-111 pasaron al documento de pantallas, D-218) |  |
 | 18. Lotes al cambiar el stock de un expirable | CP-103 a CP-105, CP-126 |
-| 19. Integración con otros módulos (omitidas hasta implementarlos) | CP-106 a CP-110, CP-112, CP-124, CP-127 |
+| 19. Integración con otros módulos (omitidas hasta implementarlos; CP-106, CP-107 y CP-112 ya habilitadas) | CP-106 a CP-110, CP-112, CP-124, CP-127 |
 | 20. Historial de cambios del producto | CP-537 a CP-550 |
 | 21. Fraccionamientos simultáneos con ventas | CP-632 a CP-636 |
 | 22. Cobros pendientes de ventas | CP-734 a CP-736 |
@@ -3366,8 +3384,9 @@ Cada caso pertenece a una sección temática (ver 6.2). Los casos agregados desp
 | 28. Caja blanca de las operaciones | CP-1632 |
 | 29. Los lotes reservados | CP-1677, CP-1680 |
 | 30. Fraccionar con paquetes reservados | CP-1681, CP-1682 |
+| 31. Aumentar el stock de un empaquetado | CP-1853, CP-1854 |
 
-**Total:** 209 casos de prueba (CP-01 a CP-127, CP-66 y CP-78 eliminados por D-181; CP-537 a CP-550, el historial de cambios; CP-591, las opciones en la base, CP-632 a CP-636, los fraccionamientos simultáneos con ventas, CP-734 a CP-736, los cobros pendientes de ventas, CP-1020 a CP-1028 y CP-1031, las modificaciones simultáneas con otras operaciones; CP-1308, los números fuera de rango; y los lotes del producto: los que pasaron del documento de descuentos y CP-1314 a CP-1322, D-723; y CP-1548 a CP-1552, aplicar un precio de compra desde el gráfico de precios).
+**Total:** 211 casos de prueba (CP-01 a CP-127, CP-66 y CP-78 eliminados por D-181; CP-537 a CP-550, el historial de cambios; CP-591, las opciones en la base, CP-632 a CP-636, los fraccionamientos simultáneos con ventas, CP-734 a CP-736, los cobros pendientes de ventas, CP-1020 a CP-1028 y CP-1031, las modificaciones simultáneas con otras operaciones; CP-1308, los números fuera de rango; y los lotes del producto: los que pasaron del documento de descuentos y CP-1314 a CP-1322, D-723; y CP-1548 a CP-1552, aplicar un precio de compra desde el gráfico de precios).
 
 ---
 
@@ -3460,7 +3479,7 @@ Cada caso pertenece a una sección temática (ver 6.2). Los casos agregados desp
 | D-22 | CP-84 |
 | D-23 | CP-14, CP-19, CP-32, CP-60, CP-85, CP-86, CP-87, CP-591 |
 | D-29 | CP-54, CP-63, CP-119 |
-| D-30 | CP-81, CP-94 |
+| D-30 | CP-81 |
 | D-31 | CP-21, CP-31 |
 | D-33 | CP-23, CP-24 |
 | D-35 | CP-37 |
@@ -3471,7 +3490,7 @@ Cada caso pertenece a una sección temática (ver 6.2). Los casos agregados desp
 | D-44 | CP-93 |
 | D-46 | CP-13, CP-36 |
 | D-48 | CP-93, CP-123, CP-125, CP-126, CP-1316 |
-| D-49 | CP-94, CP-95, CP-121 |
+| D-49 | CP-95, CP-121 |
 | D-50 | CP-83 |
 | D-51 | CP-88, CP-89, CP-92 |
 | D-52 | CP-106, CP-107, CP-108, CP-109, CP-110, CP-112, CP-124, CP-127 |
@@ -3551,10 +3570,11 @@ Cada caso pertenece a una sección temática (ver 6.2). Los casos agregados desp
 | D-879 | CP-1548, CP-1549, CP-1550, CP-1551, CP-1552 |
 | D-898 | CP-107 |
 | D-908 | CP-01, CP-02, CP-03, CP-04, CP-05, CP-09, CP-12, CP-104, CP-344, CP-508, CP-1314, CP-1320 |
-| D-910 | CP-1632; CP-1631, CP-1633, CP-1634, CP-1635 (en PRUEBAS_inventario_pantallas.md) |
-| D-911 | CP-1632; CP-1633 (en PRUEBAS_inventario_pantallas.md) |
+| D-910 | CP-1632; CP-1631, CP-1634, CP-1635 (en PRUEBAS_inventario_pantallas.md) |
+| D-911 | CP-1632 |
 | D-940 | CP-1677, CP-1680; CP-1675 (en PRUEBAS_ventas_modelos.md) |
 | D-941 | CP-1681, CP-1682; CP-1683, CP-1684, CP-1685 (en PRUEBAS_inventario_pantallas.md) |
+| D-1000 | CP-1853, CP-1854; CP-1843, CP-1845 (en PRUEBAS_pedidos_modelos.md) |
 
 ---
 
@@ -3669,12 +3689,12 @@ Hecho el 16/11/2026, con la cobertura de cada prueba de inventario (`--cov-branc
 | 4 | ¿Tiene paquetes en stock? | CP-256 |
 | 5 | ¿El formulario acepta la cantidad? | CP-266 |
 | 6 | ¿Se mide por peso? (el detalle en kg) | CP-261 |
-| 7 | Modelo: ¿el producto está dado de baja? | CP-121; **CP-1632 y CP-1633** (dado de baja mientras tanto, D-911) |
+| 7 | Modelo: ¿el producto está dado de baja? | CP-121; **CP-1632** (dado de baja mientras tanto, D-911; CP-1633 se eliminó, D-1043) |
 | 8 | Modelo: ¿la cantidad es entera y al menos 1, y no supera el stock de la base? | CP-121, CP-634; **CP-1631** (el rechazo del modelo, en la pantalla) |
 | 9 | Modelo: ¿es expirable? (descuenta los lotes y arma la propuesta) | CP-120, CP-122 |
 | 10 | Lotes: ¿hay lotes? ¿Un lote alcanza o se descuenta entero? | CP-122, CP-344, CP-347, CP-494 |
 | 11 | Modelo: ¿el paquete queda por debajo del umbral? (la reposición) | CP-96, CP-97, CP-262 |
-| 12 | Vista: ¿el modelo rechazó el fraccionamiento? (el error, en su campo) | **CP-1631, CP-1633** |
+| 12 | Vista: ¿el modelo rechazó el fraccionamiento? (el error, en su campo) | **CP-1631** |
 | 13 | Vista: ¿falla de forma inesperada? | CP-267 |
 | 14 | ¿Se fraccionó un paquete o varios? (el mensaje) | CP-260 |
 | 15 | ¿Hay propuesta de lotes (expirable)? | CP-490, CP-491 |
@@ -3726,7 +3746,7 @@ Hecho el 16/11/2026, con la cobertura de cada prueba de inventario (`--cov-branc
 | 1 | ¿Tiene el permiso de dar de baja? | CP-272 |
 | 2 | ¿El producto existe y está activo? | CP-273 |
 | 3 | ¿Es un fraccionado? | CP-274 |
-| 4 | Modelo: ¿ya está dado de baja? | CP-94 |
+| 4 | Modelo: ¿ya está dado de baja? | Sin caso (CP-94 se eliminó, D-1043) |
 | 5 | ¿Está en un pedido pendiente? | CP-88, CP-279 |
 | 6 | ¿Está en una consulta de disponibilidad pendiente? | CP-89, CP-107 |
 | 7 | ¿El paquete o su fraccionado están en una reserva pendiente? | CP-90, CP-91, CP-108 |

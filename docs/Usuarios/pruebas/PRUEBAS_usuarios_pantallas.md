@@ -108,6 +108,7 @@ Los casos y las decisiones continúan la numeración global (CP-1141 y D-583 en 
 | D-905 | **El recorrido completo del registro con Google** (pedido del autor, 16/11/2026: cada función con un caso de su flujo completo, como si se hubiera escrito en la fase roja del módulo; respuestas 198, 199 y 202). Un caso recorre, por las pantallas reales y en orden: la persona se registra con Google, completa sus datos y acepta (CU-48), y su cuenta queda pendiente, con el aviso al gerente; mientras no la autorizan, el ingreso con Google no le inicia la sesión; el gerente ve la solicitud en la pantalla de usuarios y la confirma (CU-42), y a la persona le sale el correo; la persona inicia sesión con Google (CU-49 secuencia alternativa 2) y llega a su primera pantalla. Se preparan el gerente y su sesión; Google se simula como en D-697. Solo se preparan de antemano los datos que no pertenecen al recorrido. Verifica solo el funcionamiento (lo que queda registrado, a quién sale cada correo y lo que se ve), no los textos, que ya prueban los casos de cada etapa (respuesta 198). La prueba va en `test_google.py`, sección 18. |
 | D-923 | **La limpieza de los casos** (respuestas 270 y 271 del autor, 17/11/2026; como D-909, D-913, D-917 y D-920). Se quita, con su prueba, CP-1191 (los botones de cada usuario), que ya cubren CP-1242 (Modificar roles) y CP-1254 (Dar de baja usuario). Pasan a ser pasos del caso que queda: CP-1145 a CP-1144, CP-1159 a CP-1158, CP-1183 a CP-1182 y CP-1266 a CP-1265. Quedan separados CP-1133 y CP-1178, CP-1179 y CP-1303, la misma situación en operaciones distintas (solo el gerente, el correo que no sale, la falla inesperada) y la misma regla en el modelo y en la pantalla. Se quita además, con su prueba, CP-1189 (las consultas no se anuncian: no es suficientemente significativo, como CP-861 de clientes y CP-1081 de roles; respuesta 284). |
 | D-948 | **El recorrido completo de cada caso de uso** (pedido del autor, 17/11/2026; respuestas 359 a 367; como D-905 y D-906). Un caso por CU (CU-42 y CU-48) que recorre su secuencia típica entera por las pantallas reales, desde donde empieza hasta el final, y verifica lo que muestra cada paso, la postcondición en la base, el mensaje de éxito, el anuncio y los correos. No compara los textos palabra por palabra (respuesta 366): eso lo cubren los demás casos. Las excepciones y las secuencias alternativas quedan afuera. Verifican el funcionamiento actual: donde el TF todavía no tiene aplicadas las correcciones pendientes, siguen lo decidido al implementar cada CU (esas decisiones están en sus referencias). Las pruebas están en los archivos existentes del módulo (`test_confirmar_registro.py` y `test_google.py`, sección 20). |
+| D-1007 | **El filtro de estado de la pantalla de usuarios, con botones** (pedido del autor, respuestas 561 y 562, 19/11/2026; cambia D-607). En lugar del desplegable, botones de opción como en ventas y en pedidos, debajo de la fila de la búsqueda (que conserva &quot;Buscar por&quot;): &quot;Todos&quot; (marcado de entrada), &quot;Pendientes&quot;, &quot;Activos&quot; e &quot;Inactivos&quot;. En esa fila, el botón &quot;Limpiar filtros&quot;: vacía la búsqueda, vuelve &quot;Buscar por&quot; a Nombre, deja marcado &quot;Todos&quot; y vuelve a pedir la lista. En la dirección el estado viaja igual que antes (`estado=Pendiente`): CP-1186 no cambia. Los botones, en CP-1870. |
 
 ---
 
@@ -182,11 +183,11 @@ Los casos y las decisiones continúan la numeración global (CP-1141 y D-583 en 
 <tr><th align="left">Título</th><td colspan="2">La primera pantalla que puede ver</td></tr>
 <tr><th align="left">Descripción</th><td colspan="2">Verifica que después de iniciar sesión se vaya a la primera pantalla del menú que el usuario puede ver.</td></tr>
 <tr><th align="left">Tipo de prueba</th><td colspan="2">Integración (vista, formulario, plantilla y modelo), caja negra</td></tr>
-<tr><th align="left">Referencias</th><td colspan="2">CU-49 paso 6; D-586</td></tr>
+<tr><th align="left">Referencias</th><td colspan="2">CU-49 paso 6; D-586; D-1005 (en el documento de pantallas de pedidos, respuesta del autor 550)</td></tr>
 <tr><th align="left">Precondición</th><td colspan="2">Ninguna.</td></tr>
-<tr><th align="left">Datos de prueba</th><td colspan="2">Existen los roles y permisos iniciales, el gerente y usuarios activos con un rol que solo tiene el permiso de ver las ventas, uno con solo el de ver los clientes, uno con solo el de ver los descuentos y uno con los de ver las ventas y el inventario.</td></tr>
+<tr><th align="left">Datos de prueba</th><td colspan="2">Existen los roles y permisos iniciales, el gerente y usuarios activos con un rol que solo tiene el permiso de ver las ventas, uno con solo el de ver los clientes, uno con solo el de ver los descuentos, uno con solo el de ver los pedidos, uno con solo el de ver los proveedores y uno con los de ver las ventas y el inventario.</td></tr>
 <tr><th rowspan="2" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>Iniciar sesión con cada uno.</td></tr>
-<tr><th align="left">Resultado esperado</th><td colspan="2">El gerente y el de ventas e inventario: el inventario. El de ventas: las ventas. El de clientes: los clientes. El de descuentos: los descuentos.</td></tr>
+<tr><th align="left">Resultado esperado</th><td colspan="2">El gerente y el de ventas e inventario: el inventario. El de ventas: las ventas. El de clientes: los clientes. El de descuentos: los descuentos. El de pedidos: los pedidos. El de proveedores: los proveedores.</td></tr>
 <tr><th align="left">Estado de la prueba</th><td colspan="2">Aprobada</td></tr>
 </table>
 
@@ -214,12 +215,12 @@ Los casos y las decisiones continúan la numeración global (CP-1141 y D-583 en 
 <tr><th align="left">Título</th><td colspan="2">Un usuario sin roles</td></tr>
 <tr><th align="left">Descripción</th><td colspan="2">Verifica que un usuario sin roles vaya a la pantalla sin pantallas, con su mensaje y el menú solo con Cambiar tema y Cerrar sesión.</td></tr>
 <tr><th align="left">Tipo de prueba</th><td colspan="2">Integración (vista, formulario, plantilla y modelo), caja negra</td></tr>
-<tr><th align="left">Referencias</th><td colspan="2">D-586, D-587</td></tr>
+<tr><th align="left">Referencias</th><td colspan="2">D-586, D-587; D-1005 (deja de estar omitido)</td></tr>
 <tr><th align="left">Precondición</th><td colspan="2">Ninguna.</td></tr>
 <tr><th align="left">Datos de prueba</th><td colspan="2">Existen los roles y permisos iniciales y un usuario activo sin roles (sin@gama.com, contraseña &quot;Ferre#2026&quot;).</td></tr>
 <tr><th rowspan="2" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>Iniciar sesión con sin@gama.com.</td></tr>
 <tr><th align="left">Resultado esperado</th><td colspan="2">Lleva a la pantalla sin pantallas, que muestra &quot;Ups, parece que no posee ningún rol asignado por el momento. Comuníquese con el gerente del sistema para que le asigne uno.&quot;. El menú lateral tiene solo &quot;Cambiar tema&quot; y &quot;Cerrar sesión&quot;: ningún botón de pantalla (Inventario, Ventas, Pedidos, Clientes, Descuentos) ni el grupo Administración.</td></tr>
-<tr><th align="left">Estado de la prueba</th><td colspan="2">Pendiente</td></tr>
+<tr><th align="left">Estado de la prueba</th><td colspan="2">Aprobada</td></tr>
 </table>
 
 #### CP-1149 — Un usuario con roles sin pantallas
@@ -229,12 +230,12 @@ Los casos y las decisiones continúan la numeración global (CP-1141 y D-583 en 
 <tr><th align="left">Título</th><td colspan="2">Un usuario con roles sin pantallas</td></tr>
 <tr><th align="left">Descripción</th><td colspan="2">Verifica el mensaje de un usuario cuyos roles no le dan ninguna pantalla para ver.</td></tr>
 <tr><th align="left">Tipo de prueba</th><td colspan="2">Integración (vista, formulario, plantilla y modelo), caja negra</td></tr>
-<tr><th align="left">Referencias</th><td colspan="2">D-586, D-587</td></tr>
+<tr><th align="left">Referencias</th><td colspan="2">D-586, D-587; D-1005 (deja de estar omitido)</td></tr>
 <tr><th align="left">Precondición</th><td colspan="2">Ninguna.</td></tr>
 <tr><th align="left">Datos de prueba</th><td colspan="2">Existen los roles y permisos iniciales y un usuario activo con un rol que solo tiene el permiso de dar de alta clientes.</td></tr>
 <tr><th rowspan="2" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>Iniciar sesión con ese usuario.</td></tr>
 <tr><th align="left">Resultado esperado</th><td colspan="2">Lleva a la pantalla sin pantallas, que muestra &quot;Ups, parece que sus roles no le dan acceso a ninguna pantalla por el momento. Comuníquese con el gerente del sistema para que le asigne uno.&quot;, con el mismo menú que CP-1148.</td></tr>
-<tr><th align="left">Estado de la prueba</th><td colspan="2">Pendiente</td></tr>
+<tr><th align="left">Estado de la prueba</th><td colspan="2">Aprobada</td></tr>
 </table>
 
 #### CP-1150 — La pantalla sin pantallas, pedida por otros
@@ -2118,6 +2119,23 @@ Los casos y las decisiones continúan la numeración global (CP-1141 y D-583 en 
 <tr><th align="left">Estado de la prueba</th><td colspan="2">Aprobada</td></tr>
 </table>
 
+### 21. El filtro de estado con botones (D-1007)
+
+#### CP-1870 — Los botones del filtro de estado
+
+<table style="width:100%">
+<tr><th colspan="3" align="left">Identificador del caso de prueba (CP-1870)</th></tr>
+<tr><th align="left">Título</th><td colspan="2">Los botones del filtro de estado</td></tr>
+<tr><th align="left">Descripción</th><td colspan="2">Verifica que el estado se elija con botones de opción, debajo de la fila de la búsqueda, y que esté &quot;Limpiar filtros&quot;.</td></tr>
+<tr><th align="left">Tipo de prueba</th><td colspan="2">Integración (vista, formulario y plantilla), caja negra</td></tr>
+<tr><th align="left">Referencias</th><td colspan="2">D-1007; respuesta 561</td></tr>
+<tr><th align="left">Precondición</th><td colspan="2">Hay una sesión iniciada con el gerente, Ricardo Lovera (DNI 11222333, activo, con el rol de gerente).</td></tr>
+<tr><th align="left">Datos de prueba</th><td colspan="2">Existen además María Gómez (DNI 35987654), pendiente, y Ana López (DNI 28111222), dada de baja.</td></tr>
+<tr><th rowspan="3" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>Entrar a la pantalla de usuarios.</td></tr><tr><td>2</td><td>Entrar con el estado Pendiente en la dirección.</td></tr>
+<tr><th align="left">Resultado esperado</th><td colspan="2">Paso 1: no hay un desplegable del estado; la fila de la búsqueda tiene &quot;Buscar&quot;, &quot;Buscar por&quot; (Nombre o DNI) y &quot;Limpiar filtros&quot;; debajo, los botones de opción &quot;Todos&quot; (marcado), &quot;Pendientes&quot;, &quot;Activos&quot; e &quot;Inactivos&quot;, en ese orden. Paso 2: &quot;Pendientes&quot; está marcado y se ve solo María Gómez.</td></tr>
+<tr><th align="left">Estado de la prueba</th><td colspan="2">Aprobada</td></tr>
+</table>
+
 ---
 
 ## 4. Trazabilidad
@@ -2257,6 +2275,7 @@ Los casos y las decisiones continúan la numeración global (CP-1141 y D-583 en 
 | CP-1656 | Al dar de alta la cuenta, esa cuenta de Google ya quedó registrada | 19 |
 | CP-1701 | Recorrido completo de la confirmación de un registro | 20 |
 | CP-1702 | Recorrido completo del registro con Google | 20 |
+| CP-1870 | Los botones del filtro de estado | 21 |
 
 ### 4.2 Sección → casos
 
@@ -2282,6 +2301,7 @@ Los casos y las decisiones continúan la numeración global (CP-1141 y D-583 en 
 | 18. El recorrido completo del registro con Google | CP-1628 |
 | 19. Caja blanca de las operaciones | CP-1652, CP-1655, CP-1656 |
 | 20. Recorrido completo de los casos de uso | CP-1701, CP-1702 |
+| 21. El filtro de estado con botones | CP-1870 |
 
 ### 4.3 Elemento de la documentación → casos
 
@@ -2346,6 +2366,7 @@ Los casos y las decisiones continúan la numeración global (CP-1141 y D-583 en 
 | D-605 | CP-1180, CP-1181 |
 | D-606 | CP-1184, CP-1185, CP-1187 |
 | D-607 | CP-1186 |
+| D-1007 | CP-1870 |
 | D-608 | CP-1182 |
 | D-609 | CP-1176, CP-1177, CP-1178, CP-1241, CP-1263, CP-1360 |
 | D-610 | CP-1190 |

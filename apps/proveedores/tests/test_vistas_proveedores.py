@@ -22,15 +22,14 @@ permiso. Los proveedores se crean con las operaciones del modelo.
 
 Las secciones 51 y 53 (CU-37, D-985 a D-987): la ventana de los pendientes
 del proveedor y su recorrido completo. Las consultas se guardan directamente
-en la base, como en las pruebas del modelo; los pedidos pendientes se simulan
-en el punto de contacto con pedidos que usa la ventana.
+en la base, como en las pruebas del modelo, y los pedidos también: el punto de
+contacto con pedidos no se simula (D-1027 a D-1029).
 """
 
 import html
 import re
-from contextlib import contextmanager
 from datetime import timedelta
-from unittest.mock import patch
+from decimal import Decimal
 
 import pytest
 from django.test import Client
@@ -38,6 +37,8 @@ from django.urls import reverse
 from freezegun import freeze_time
 
 from apps.comun.operaciones import operacion_realizada
+from apps.pedidos.models import Pedido
+from apps.pedidos.tests.conftest import RECIBIDO, guardar_pedido
 from apps.proveedores.models import Consulta, Proveedor, RespuestaProveedor
 from apps.roles.models import Rol
 from apps.usuarios.tests.ayudantes import crear_usuario, rol_sin_permiso
@@ -50,6 +51,7 @@ URL_CONSULTAS = "proveedores:consultas"
 URL_GRAFICO = "proveedores:grafico"
 URL_PENDIENTES = "proveedores:pendientes_proveedor"
 URL_VER_CONSULTA = "proveedores:ver_consulta"
+URL_VER_PEDIDO = "pedidos:ver_pedido"
 
 
 # ---------------------------------------------------------------------------- ayudas
@@ -474,16 +476,7 @@ class TestLaDireccionDeLaPantalla:
 # 51 y 53. LOS PENDIENTES DEL PROVEEDOR — CU-37, RF-09, RF-10, D-985 a D-987
 # ############################################################################
 
-# El punto de contacto con pedidos que usa la ventana de los pendientes.
-PEDIDOS_DE_LA_VENTANA = "apps.proveedores.views.proveedores.pedidos_pendientes_del_proveedor"
 LISTAS = "Respuestas de consulta listas"
-
-
-@contextmanager
-def pedidos_pendientes(*codigos):
-    """Simula el punto de contacto con pedidos: el proveedor tiene esos pedidos pendientes."""
-    with patch(PEDIDOS_DE_LA_VENTANA, return_value=list(codigos)):
-        yield
 
 
 def pendientes(cliente, proveedor_pk):
@@ -528,6 +521,18 @@ def botones(contenido):
 def filas_de_consultas(contenido):
     """Las filas de las consultas de la ventana (las que tienen un código CON-)."""
     return [f for f in re.findall(r"<tr\b.*?</tr>", contenido, re.S) if "con-0" in f]
+
+
+def filas_de_pedidos(contenido):
+    """Las filas de los pedidos de la ventana (las que tienen un código PED-)."""
+    return [f for f in re.findall(r"<tr\b.*?</tr>", contenido, re.S) if "ped-0" in f]
+
+
+def boton_ver(fila_html):
+    """La etiqueta de apertura del botón "Ver" de una fila."""
+    boton = re.search(r"<button\b[^>]*>(?:(?!</button>).)*ver\s*</button>", fila_html, re.S)
+    assert boton, fila_html
+    return re.match(r"<button\b[^>]*>", boton.group(0)).group(0)
 
 
 def tiene_cerrar(contenido):
@@ -592,7 +597,7 @@ class TestLosPendientesDelProveedor:
         self, cliente, usuario, perez, pendientes_de_perez, anuncios
     ):
         """[CP-1814]"""
-        with freeze_time(en_hora(19, 9)), pedidos_pendientes():
+        with freeze_time(en_hora(19, 9)):
             cliente.force_login(usuario)
             respuesta = pendientes(cliente, perez.pk)
 
@@ -621,14 +626,59 @@ class TestLosPendientesDelProveedor:
         assert tiene_cerrar(contenido)
         assert anuncios == []
 
-    def test_con_pedidos_pendientes(self, cliente, perez, lopez):
+    def test_con_pedidos_pendientes(
+        self, cliente, gerente_usuario, perez, lopez, martillo_y_clavos
+    ):
         """[CP-1815]"""
-        with pedidos_pendientes("PED-00000007", "PED-00000009"):
-            visto = texto(pendientes(cliente, perez.pk))
+        martillo, clavos = martillo_y_clavos
+        guardar_pedido(
+            perez,
+            gerente_usuario,
+            [(clavos, 5, Decimal("6000.00"))],
+            numero=3,
+            fecha_hora_creacion=en_hora(19, 8, 15),
+        )
+        guardar_pedido(
+            perez,
+            gerente_usuario,
+            [(martillo, 20, Decimal("190000.00"))],
+            numero=1,
+            fecha_hora_creacion=en_hora(18, 10, 30),
+        )
+        guardar_pedido(
+            perez, gerente_usuario, [(martillo, 20, Decimal("190000.00"))], numero=2, **RECIBIDO
+        )
+        guardar_pedido(lopez, gerente_usuario, [(martillo, 20, Decimal("190000.00"))], numero=4)
 
-        en_orden(visto, "pedidos pendientes", "ped-00000007", "ped-00000009")
+        # Paso 1: la ventana de los pendientes de Pérez.
+        respuesta = pendientes(cliente, perez.pk)
+        contenido = pagina(respuesta)
+        visto = texto(respuesta)
+        tabla = contenido[contenido.index("pedidos pendientes</h3>") :]
+        encabezado = re.search(r"<thead>.*?</thead>", tabla, re.S).group(0)
+        columnas = [visible(c) for c in re.findall(r"<th[^>]*>(.*?)</th>", encabezado, re.S)]
+        assert columnas == ["código", "fecha y hora de creación", "estado", ""]
+        filas = filas_de_pedidos(contenido)
+        assert [visible(f) for f in filas] == [
+            "ped-00000001 18/11/2026 10:30 pendiente ver",
+            "ped-00000003 19/11/2026 08:15 pendiente ver",
+        ]
+        for fila_html, codigo in zip(filas, ["PED-00000001", "PED-00000003"]):
+            etiqueta = boton_ver(fila_html)
+            pedido = Pedido.objects.get(cod_pedido=codigo)
+            assert f'hx-get="{reverse(URL_VER_PEDIDO, args=[pedido.pk])}"' in etiqueta, codigo
+            assert 'hx-target="#modal-contenedor"' in etiqueta
+        assert "ped-00000002" not in contenido and "ped-00000004" not in contenido
         assert "no hay pedidos pendientes." not in visto
+        assert "confirmar llegada" not in visto and "rechazar pedido" not in visto
         assert "no hay consultas de disponibilidad pendientes." in visto
+
+        # Paso 2: "Ver" de PED-00000001.
+        direccion = re.search(r'hx-get="([^"]+)"', boton_ver(filas[0])).group(1)
+        ventana = texto(cliente.get(direccion, HTTP_HX_REQUEST="true"))
+        assert "pedido ped-00000001" in ventana
+        assert "proveedor: distribuidora pérez s.r.l." in ventana
+        assert "martillo carpintero (mar001) 20 " in ventana
 
     def test_sin_nada_pendiente(
         self, cliente, gerente_usuario, perez, lopez, gomez, martillo_y_clavos
@@ -639,9 +689,8 @@ class TestLosPendientesDelProveedor:
         martillo, _ = martillo_y_clavos
         consulta_a(gerente_usuario, [lopez], [(martillo, 20)])
 
-        with pedidos_pendientes():
-            del_activo = texto(pendientes(cliente, perez.pk))
-            del_dado_de_baja = texto(pendientes(cliente, gomez.pk))
+        del_activo = texto(pendientes(cliente, perez.pk))
+        del_dado_de_baja = texto(pendientes(cliente, gomez.pk))
 
         for visto in (del_activo, del_dado_de_baja):
             assert "no hay consultas de disponibilidad pendientes." in visto
@@ -661,7 +710,7 @@ class TestLosPendientesDelProveedor:
         )
         responde_a_las(consulta, perez, OFERTA_PEREZ, en_hora(18, 10))
 
-        with freeze_time(en_hora(19, 9)), pedidos_pendientes():
+        with freeze_time(en_hora(19, 9)):
             cliente.force_login(usuario)
             contenido = pagina(pendientes(cliente, perez.pk))
 
@@ -672,15 +721,44 @@ class TestLosPendientesDelProveedor:
 
     def test_lo_que_no_se_puede_ver(self, cliente, cliente_sin_permiso, perez):
         """[CP-1818]"""
-        with pedidos_pendientes():
-            sin_permiso = texto(pendientes(cliente_sin_permiso, perez.pk))
-            sin_sesion = Client().get(reverse(URL_PENDIENTES, args=[perez.pk]))
-            inexistente = texto(pendientes(cliente, 999999))
+        sin_permiso = texto(pendientes(cliente_sin_permiso, perez.pk))
+        sin_sesion = Client().get(reverse(URL_PENDIENTES, args=[perez.pk]))
+        inexistente = texto(pendientes(cliente, 999999))
 
         assert "no tiene acceso a los proveedores." in sin_permiso
         assert "distribuidora pérez" not in sin_permiso
         assert sin_sesion.url.startswith(reverse("usuarios:login"))
         assert "el proveedor no existe." in inexistente
+
+    def test_ver_un_pedido_sin_el_permiso_de_ver_pedidos(
+        self, gerente_usuario, perez, lopez, martillo_y_clavos
+    ):
+        """[CP-1922]"""
+        martillo, _ = martillo_y_clavos
+        pedido = guardar_pedido(
+            perez,
+            gerente_usuario,
+            [(martillo, 20, Decimal("190000.00"))],
+            numero=1,
+            fecha_hora_creacion=en_hora(18, 10, 30),
+        )
+        cajero = Client()
+        cajero.force_login(
+            crear_usuario(
+                roles=[rol_sin_permiso("pedidos.ver_pedidos")], correo_usuario="cajero@gama.com"
+            )
+        )
+
+        # Paso 1: el cajero ve la fila del pedido, con "Ver".
+        filas = filas_de_pedidos(pagina(pendientes(cajero, perez.pk)))
+        assert [visible(f) for f in filas] == ["ped-00000001 18/11/2026 10:30 pendiente ver"]
+        etiqueta = boton_ver(filas[0])
+        assert f'hx-get="{reverse(URL_VER_PEDIDO, args=[pedido.pk])}"' in etiqueta
+
+        # Paso 2: "Ver" abre la ventana de aviso, sin los datos del pedido.
+        visto = texto(cajero.get(reverse(URL_VER_PEDIDO, args=[pedido.pk]), HTTP_HX_REQUEST="true"))
+        assert "no tiene acceso a los pedidos." in visto
+        assert "martillo carpintero" not in visto
 
 
 # ---------------------------------------------------------------------------- 53. el recorrido
@@ -714,6 +792,13 @@ class TestElRecorridoDeLosPendientes:
         settings.URL_DEL_SISTEMA = "http://gama.prueba"
         mail.outbox.clear()
         martillo, _ = martillo_y_clavos
+        guardar_pedido(
+            perez,
+            gerente_usuario,
+            [(martillo, 20, Decimal("190000.00"))],
+            numero=1,
+            fecha_hora_creacion=en_hora(18, 11),
+        )
         gerente = Client()
         lista = datos_consulta_manual([perez, lopez], [(martillo, 20)])
 
@@ -741,24 +826,31 @@ class TestElRecorridoDeLosPendientes:
             )
 
         # Paso 3: el empleado abre la pantalla de proveedores y toca "Ver pendientes" de Pérez.
-        with freeze_time(en_hora(19, 9, 10)), pedidos_pendientes():
+        with freeze_time(en_hora(19, 9, 10)):
             cliente.force_login(usuario)
             boton = re.search(
                 r"<button\b[^>]*>(?:(?!</button>).)*ver pendientes\s*</button>",
                 fila(pagina(pedir(cliente)), "ventas@perez.com.ar"),
                 re.S,
             )
-            direccion = re.search(r'hx-get="([^"]+)"', boton.group(0)).group(1)
-            ventana = cliente.get(direccion, HTTP_HX_REQUEST="true")
+            ver_pendientes = re.search(r'hx-get="([^"]+)"', boton.group(0)).group(1)
+            ventana = cliente.get(ver_pendientes, HTTP_HX_REQUEST="true")
             filas = filas_de_consultas(pagina(ventana))
             assert [visible(f) for f in filas] == [
                 "con-00000001 18/11/2026 10:30 pendiente respondió el 19/11/2026 a las 09:00 ver"
             ]
-            assert "no hay pedidos pendientes." in texto(ventana)
+            assert [visible(f) for f in filas_de_pedidos(pagina(ventana))] == [
+                "ped-00000001 18/11/2026 11:00 pendiente ver"
+            ]
 
             # Paso 4: toca "Ver" de la consulta.
             direccion = re.search(r'hx-get="([^"]+)"', filas[0]).group(1)
             consulta = texto(cliente.get(direccion, HTTP_HX_REQUEST="true"))
+
+            # Paso 5: vuelve a tocar "Ver pendientes" de Pérez y toca "Ver" del pedido.
+            ventana = cliente.get(ver_pendientes, HTTP_HX_REQUEST="true")
+            ver = re.search(r'hx-get="([^"]+)"', boton_ver(filas_de_pedidos(pagina(ventana))[0]))
+            del_pedido = texto(cliente.get(ver.group(1), HTTP_HX_REQUEST="true"))
 
         assert "consulta con-00000001" in consulta
         en_orden(
@@ -766,3 +858,5 @@ class TestElRecorridoDeLosPendientes:
             "distribuidora pérez s.r.l. respondió el 19/11/2026 a las 09:00",
             "lópez herramientas sin responder",
         )
+        assert "pedido ped-00000001" in del_pedido
+        assert "martillo carpintero (mar001) 20 " in del_pedido

@@ -23,7 +23,6 @@ sin ese permiso.
 
 import re
 from decimal import Decimal
-from unittest.mock import patch
 
 import pytest
 from django.test import Client
@@ -544,10 +543,7 @@ class TestFiltrosInventario:
 class TestStockDeLasOrdenesVencidas:
     def test_la_pantalla_vence_primero_las_ordenes(self, cliente, usuario, datos_paquete):
         """[CP-737]"""
-        with (
-            patch("apps.inventario.models.iniciar_reposicion_automatica"),
-            freeze_time("2026-10-27 13:30:00") as reloj,  # 10:30 en la hora local
-        ):
+        with freeze_time("2026-10-27 13:30:00") as reloj:  # 10:30 en la hora local
             tornillo = ProductoEmpaquetado.crear(**datos_paquete)
             orden = OrdenPago.crear(usuario, [(tornillo.cod_producto, Decimal("2"))], "")
 

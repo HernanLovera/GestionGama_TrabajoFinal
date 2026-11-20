@@ -45,6 +45,7 @@ from apps.inventario.models import (
     ProductoFraccionado,
     Tamano,
 )
+from apps.pedidos.models import ItemPedido, Pedido
 from apps.proveedores.models import (
     ArchivoExcel,
     CatalogoPrecios,
@@ -159,6 +160,10 @@ class Command(BaseCommand):
         # los proveedores. Los archivos se borran del disco recién cuando
         # termina bien la limpieza: si algo falla, la base vuelve atrás y los
         # archivos siguen estando.
+        # Los pedidos protegen a sus proveedores, sus consultas y sus
+        # productos: se borran primero, con sus productos.
+        ItemPedido.objects.all().delete()
+        borrados_pe, _ = Pedido.objects.all().delete()
         rutas = [archivo.archivo.name for archivo in ArchivoExcel.objects.all()]
         ItemConsulta.objects.all().delete()
         RespuestaProveedor.objects.all().delete()
@@ -186,7 +191,8 @@ class Command(BaseCommand):
 
         self.stdout.write(
             self.style.WARNING(
-                f"Eliminados {borrados_p} proveedores, {borrados_d} descuentos, "
+                f"Eliminados {borrados_pe} pedidos, {borrados_p} proveedores, "
+                f"{borrados_d} descuentos, "
                 f"{borrados_e} empaquetados, "
                 f"{borrados_f} fraccionados, "
                 f"{borradas_c} categorías, {borradas_m} marcas, {borrados_mo} modelos "

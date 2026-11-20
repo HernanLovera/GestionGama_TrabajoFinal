@@ -1,0 +1,110 @@
+{% comment %}
+  REALIZAR UN PEDIDO DESDE UNA CONSULTA - Gestion Gama
+  ----------------------------------------------------------------------------
+  La version de "Agregar productos" para el pedido desde una consulta: en la
+  tabla, de entrada, los productos que el proveedor ofrecio, con el precio que
+  respondio y la cantidad consultada, fijos (no se cambian ni se quitan). El
+  buscador sugiere las filas del catalogo de ese proveedor que se pueden
+  pedir; al elegir una, el sistema la agrega (con la cantidad en 1) o informa
+  por que no. Las agregadas se pueden cambiar y quitar.
+
+  La respuesta del proveedor va en la direccion: los productos de la consulta
+  no viajan. "Aceptar" controla todo y pide la confirmacion; si hay errores,
+  vuelve esta ventana con cada uno en su lugar. "Cancelar" y la X preguntan si
+  esta seguro, porque se pierde lo cargado.
+{% endcomment %}
+
+<div class="modal-fondo">
+    <div class="modal-caja modal-caja-pedido-productos" role="dialog" aria-modal="true"
+         aria-labelledby="titulo-productos-pedido-consulta">
+        <div class="modal-contenido">
+
+            <div class="modal-encabezado">
+                <h2 class="modal-titulo" id="titulo-productos-pedido-consulta">Realizar pedido</h2>
+                <button type="button" class="modal-cerrar" aria-label="Cerrar"
+                        hx-post="{% url 'pedidos:cancelar_pedido_consulta' respuesta.pk %}"
+                        hx-include="#form-productos-pedido-consulta"
+                        hx-target="#modal-contenedor"
+                        hx-swap="innerHTML"
+                        data-sin-carga>
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                         stroke-width="2" aria-hidden="true">
+                        <line x1="18" y1="6" x2="6" y2="18"></line>
+                        <line x1="6" y1="6" x2="18" y2="18"></line>
+                    </svg>
+                </button>
+            </div>
+            <p class="pedido-subtitulo">Proveedor seleccionado: {{ respuesta.proveedor.nombre_proveedor }}</p>
+            <p class="pedido-subtitulo">Desde la consulta {{ respuesta.consulta.cod_consulta }}</p>
+
+            <form id="form-productos-pedido-consulta"
+                  hx-post="{% url 'pedidos:confirmar_pedido_consulta' respuesta.pk %}"
+                  hx-target="#modal-contenedor"
+                  hx-swap="innerHTML"
+                  data-sin-carga>
+                {% csrf_token %}
+                {% comment %}
+                  Las sugerencias van dentro del envoltorio del buscador para
+                  alinearse con el campo; se superponen a la tabla.
+                {% endcomment %}
+                <div class="buscador-envoltorio buscador-pedido">
+                    <span class="buscador-icono" aria-hidden="true">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                            <circle cx="11" cy="11" r="8"></circle>
+                            <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+                        </svg>
+                    </span>
+                    <input type="text" id="buscar-producto-pedido" name="busqueda"
+                           placeholder="Buscar producto por nombre o código..."
+                           autocomplete="off" aria-label="Buscar producto"
+                           hx-get="{% url 'pedidos:buscar_producto_pedido_consulta' respuesta.pk %}"
+                           hx-trigger="keyup changed delay:300ms"
+                           hx-target="#sugerencias-pedido"
+                           hx-swap="innerHTML"
+                           data-sin-carga>
+                    <div id="sugerencias-pedido" class="sugerencias-producto"></div>
+                </div>
+                {% include "pedidos/partials/_lista_productos_pedido_consulta.html" %}
+                <div class="modal-acciones">
+                    <button type="submit" class="btn btn-primario">Aceptar</button>
+                    <button type="button" class="btn btn-secundario"
+                            hx-post="{% url 'pedidos:cancelar_pedido_consulta' respuesta.pk %}"
+                            hx-target="#modal-contenedor"
+                            hx-swap="innerHTML"
+                            data-sin-carga>Cancelar</button>
+                </div>
+            </form>
+
+        </div>
+    </div>
+</div>
+<script>
+    /**
+     * Quita un producto agregado de la tabla (los de la consulta no tienen el
+     * boton). Solo borra su fila: con ella se van su fila del catalogo y su
+     * cantidad, asi que ya no se envian. Actualiza el contador, que cuenta
+     * tambien los productos de la consulta.
+     *
+     * @param {HTMLElement} boton  El boton de quitar de la fila.
+     */
+    function quitarProductoPedido(boton) {
+        const cuerpo = boton.closest("tbody");
+        boton.closest("tr").remove();
+        const cantidad = cuerpo.querySelectorAll("tr").length;
+        const contador = document.getElementById("contador-productos-pedido");
+        if (contador) {
+            const plural = cantidad === 1 ? "" : "s";
+            contador.textContent = cantidad + " producto" + plural + " seleccionado" + plural;
+        }
+    }
+
+    /*
+     * Cierra las sugerencias al hacer clic fuera del buscador, para que no
+     * tapen la tabla de productos.
+     */
+    document.addEventListener("click", function (evento) {
+        if (evento.target.closest(".buscador-pedido")) return;
+        const sugerencias = document.getElementById("sugerencias-pedido");
+        if (sugerencias) sugerencias.innerHTML = "";
+    });
+</script>

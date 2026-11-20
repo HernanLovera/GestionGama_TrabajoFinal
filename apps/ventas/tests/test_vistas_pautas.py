@@ -27,7 +27,6 @@ import json
 import re
 from decimal import Decimal
 from hashlib import sha256
-from unittest.mock import patch
 from urllib.parse import parse_qs
 
 import pytest
@@ -134,13 +133,6 @@ def esperar_el_pago(navegador):
 
 def la_orden():
     return OrdenPago.objects.order_by("-pk").first()
-
-
-@pytest.fixture(autouse=True)
-def reposicion():
-    """La reposición automática (módulo de pedidos), simulada."""
-    with patch("apps.inventario.models.iniciar_reposicion_automatica"):
-        yield
 
 
 @pytest.fixture

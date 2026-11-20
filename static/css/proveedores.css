@@ -374,10 +374,9 @@
    CONSULTAS DE DISPONIBILIDAD
    =========================================================================== */
 
-/* El filtro del estado, a la derecha de la busqueda, como en la imagen. */
-.filtro-estado-consulta {
-    margin-left: auto;
-    min-width: 200px;
+/* La busqueda, arriba de los botones del estado. */
+.filtros-consultas {
+    margin-bottom: 14px;
 }
 
 .tabla-consultas .mono,
@@ -391,8 +390,10 @@
 }
 
 /* Pendiente en el acento, finalizada en verde y erronea con el color de los
-   errores. */
-.tag-consulta-pendiente {
+   errores. El pedido pendiente de la ventana de los pendientes, con el mismo
+   color que en la pantalla de pedidos (pedidos.css no se carga aca). */
+.tag-consulta-pendiente,
+.tag-pedido-pendiente {
     color: var(--acento);
     border-color: var(--acento);
     background: rgba(0, 0, 0, 0.15);

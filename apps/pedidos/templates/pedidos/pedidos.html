@@ -1,0 +1,162 @@
+{% extends "base.html" %}
+{% load static permisos %}
+
+{% comment %}
+  PANTALLA DE PEDIDOS - Gestion Gama
+  ----------------------------------------------------------------------------
+  Todos los pedidos de mercancia, del mas nuevo al mas viejo, con la busqueda
+  por codigo y los filtros por fecha (de creacion o de finalizacion) y por
+  estado. "Crear pedido" aparece solo con el permiso de realizar pedidos.
+
+  La barra superior, el panel de busqueda, los botones del filtro y la tabla
+  son los de todas las pantallas (pantallas.css); pedidos.css tiene lo propio.
+{% endcomment %}
+
+{% block title %}Pedidos - Gestion Gama{% endblock %}
+
+{% block extra_css %}
+    <link rel="stylesheet" href="{% static 'css/pedidos.css' %}">
+{% endblock %}
+
+{% block sidebar %}
+    {% include "partials/sidebar.html" %}
+{% endblock %}
+
+{% block clase_layout %}layout-contenido{% endblock %}
+
+{% block content %}
+
+{# ---------- Barra superior: titulo y contador ---------- #}
+<div class="barra-superior">
+    <div class="barra-izquierda">
+        <div class="pantalla-titulo">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                 stroke-width="1.5" aria-hidden="true">
+                <path d="M16 16h6M19 13v6"></path>
+                <path d="M21 10V8a2 2 0 00-1-1.73l-7-4a2 2 0 00-2 0l-7 4A2 2 0 003 8v8a2 2 0 001 1.73l7 4a2 2 0 002 0l1-.57"></path>
+                <path d="M3.27 6.96L12 12.01l8.73-5.05"></path>
+            </svg>
+            <h1>Pedidos</h1>
+            {% comment %}
+              El contador se actualiza junto con la tabla: al estar fuera del
+              fragmento que HTMX reemplaza, la respuesta lo trae marcado con
+              hx-swap-oob.
+            {% endcomment %}
+            <span class="contador" id="contador-pedidos">
+                {{ total_resultados }} pedido{{ total_resultados|pluralize }}
+            </span>
+        </div>
+    </div>
+</div>
+
+{% comment %}
+  ---------- Busqueda y filtros ----------
+
+  Un unico formulario GET que HTMX envia al escribir en la busqueda o al
+  cambiar la fecha o el estado, reemplazando solo la tabla; los filtros se
+  combinan y quedan en la direccion. Arriba, la busqueda, la fecha y "Limpiar
+  filtros", con "Crear pedido" a la derecha; debajo, los botones del estado.
+{% endcomment %}
+<form method="get"
+      id="form-filtros"
+      action="{% url 'pedidos:pedidos' %}"
+      hx-get="{% url 'pedidos:pedidos' %}"
+      hx-target="#tabla-pedidos"
+      hx-swap="outerHTML"
+      hx-push-url="true"
+      hx-trigger="change[target.id != 'f-buscar'], submit, input changed delay:400ms from:#f-buscar"
+      data-sin-carga>
+    <div class="panel">
+        <div class="panel-cuerpo">
+            <div class="fila-busqueda filtros-pedidos">
+                <div class="campo-filtro campo-buscar">
+                    <label for="f-buscar">Buscar</label>
+                    <div class="buscar-envoltorio">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                             stroke-width="2" aria-hidden="true">
+                            <circle cx="11" cy="11" r="8"></circle>
+                            <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+                        </svg>
+                        <input type="search" id="f-buscar" name="q"
+                               value="{{ filtros.q }}"
+                               placeholder="Buscar pedido">
+                    </div>
+                </div>
+
+                <div class="campo-filtro">
+                    <label for="f-fecha">Fecha creación/finalización</label>
+                    {# El calendario del navegador entrega la fecha en formato ISO. #}
+                    <input type="date" id="f-fecha" name="fecha"
+                           value="{{ filtros.fecha|date:'Y-m-d' }}">
+                </div>
+
+                <button type="button" class="btn-limpiar"
+                        onclick="limpiarFiltros()">Limpiar filtros</button>
+
+                {% if user|tiene_permiso:"pedidos.realizar_pedido" %}
+                <div class="acciones-pedidos">
+                    {% comment %}
+                      Abre la ventana "Crear pedido". Esta dentro del formulario de
+                      la busqueda, que lleva los filtros a la direccion: dice que
+                      no la cambia, o la recarga despues de crear el pedido
+                      abriria la ventana como pagina suelta.
+                    {% endcomment %}
+                    <button type="button" class="btn btn-primario"
+                            hx-get="{% url 'pedidos:nuevo_pedido' %}"
+                            hx-target="#modal-contenedor" hx-swap="innerHTML"
+                            hx-push-url="false" data-sin-carga>
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                             stroke-width="2" aria-hidden="true">
+                            <line x1="12" y1="5" x2="12" y2="19"></line>
+                            <line x1="5" y1="12" x2="19" y2="12"></line>
+                        </svg>
+                        Crear pedido
+                    </button>
+                </div>
+                {% endif %}
+            </div>
+
+            <div class="filtro-tipo" role="radiogroup" aria-label="Estado del pedido">
+                {% for valor, etiqueta in estados %}
+                <label class="opcion-tipo">
+                    <input type="radio" name="estado" value="{{ valor }}"
+                           {% if filtros.estado == valor %}checked{% endif %}>
+                    <span class="marca" aria-hidden="true"></span>
+                    <span class="texto">{{ etiqueta }}</span>
+                </label>
+                {% endfor %}
+            </div>
+        </div>
+    </div>
+</form>
+
+{% comment %}
+  Mensajes de las operaciones que terminan recargando la pantalla. Van arriba
+  de la lista: verde si la operacion se realizo; con el estilo de error si no.
+{% endcomment %}
+{% for mensaje in messages %}
+<div class="{% if mensaje.level_tag == 'success' %}modal-exito{% else %}modal-error{% endif %}"
+     role="{% if mensaje.level_tag == 'success' %}status{% else %}alert{% endif %}">
+    <p>{{ mensaje }}</p>
+</div>
+{% endfor %}
+
+{% include "pedidos/partials/_tabla_pedidos.html" %}
+
+<script>
+    /**
+     * Deja marcado "Todos", vacia la busqueda y la fecha y vuelve a pedir la
+     * lista, sin recargar la pagina. Cambiar los valores por codigo no emite
+     * el evento "change" que el formulario escucha: se envia a mano.
+     */
+    function limpiarFiltros() {
+        const formulario = document.getElementById("form-filtros");
+        if (!formulario) return;
+        formulario.querySelector('input[name="estado"][value=""]').checked = true;
+        formulario.querySelector("#f-buscar").value = "";
+        formulario.querySelector("#f-fecha").value = "";
+        htmx.trigger(formulario, "submit");
+    }
+</script>
+
+{% endblock %}

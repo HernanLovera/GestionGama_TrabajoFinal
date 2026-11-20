@@ -1,0 +1,82 @@
+{% comment %}
+  RECHAZAR UN PEDIDO - Gestion Gama
+  ----------------------------------------------------------------------------
+  Pregunta si confirma el rechazo del pedido, con sus productos y cantidades,
+  y pide la razon (un desplegable con las cuatro razones) y la aclaracion
+  opcional, de hasta 200 caracteres. "Confirmar" controla lo elegido: con un
+  error, vuelve esta ventana con lo elegido y escrito. "Cancelar" y la X
+  cierran sin cambiar nada.
+{% endcomment %}
+
+<div class="modal-fondo">
+    <div class="modal-caja modal-caja-pedido-ver" role="dialog" aria-modal="true"
+         aria-labelledby="titulo-rechazo">
+        <div class="modal-contenido">
+
+            <div class="modal-encabezado">
+                <h2 class="modal-titulo" id="titulo-rechazo">Rechazar pedido</h2>
+                <button type="button" class="modal-cerrar" onclick="cerrarModal()"
+                        aria-label="Cerrar la ventana">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                         stroke-width="2" aria-hidden="true">
+                        <line x1="18" y1="6" x2="6" y2="18"></line>
+                        <line x1="6" y1="6" x2="18" y2="18"></line>
+                    </svg>
+                </button>
+            </div>
+
+            <p class="pedido-pregunta">¿Confirma el rechazo del pedido {{ pedido.cod_pedido }} de {{ pedido.proveedor.nombre_proveedor }}?</p>
+
+            <div class="tabla-envoltorio pedido-lista">
+                <table class="tabla">
+                    <thead>
+                        <tr>
+                            <th>Producto</th>
+                            <th class="num">Cantidad</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for item in items %}
+                        <tr>
+                            <td>{{ item.producto.nombre }} ({{ item.producto.cod_producto }})</td>
+                            <td class="num">{{ item.cantidad }}</td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+
+            <form hx-post="{% url 'pedidos:aplicar_rechazo' pedido.pk %}"
+                  hx-target="#modal-contenedor"
+                  hx-swap="innerHTML"
+                  data-sin-carga>
+                {% csrf_token %}
+
+                <div class="modal-campo modal-campo-ancho">
+                    <label for="id_razon">Razón del rechazo</label>
+                    <select name="razon" id="id_razon">
+                        <option value="">Seleccione la razón...</option>
+                        {% for valor, rotulo in form.fields.razon.choices %}
+                        <option value="{{ valor }}"{% if form.data.razon == valor %} selected{% endif %}>{{ rotulo }}</option>
+                        {% endfor %}
+                    </select>
+                    {% for error in form.errors.razon %}<p class="fila-error">{{ error }}</p>{% endfor %}
+                </div>
+
+                <div class="modal-campo modal-campo-ancho campo-aclaracion-rechazo">
+                    <label for="id_aclaracion">Aclaración (opcional)</label>
+                    <textarea name="aclaracion" id="id_aclaracion" maxlength="200" rows="3"
+                              oninput="document.getElementById('contador-aclaracion').textContent = this.value.length + '/200'">{{ form.data.aclaracion|default:"" }}</textarea>
+                    <span class="contador-aclaracion" id="contador-aclaracion">{{ form.data.aclaracion|default:""|length }}/200</span>
+                    {% for error in form.errors.aclaracion %}<p class="fila-error">{{ error }}</p>{% endfor %}
+                </div>
+
+                <div class="modal-acciones">
+                    <button type="submit" class="btn btn-primario">Confirmar</button>
+                    <button type="button" class="btn btn-secundario" onclick="cerrarModal()">Cancelar</button>
+                </div>
+            </form>
+
+        </div>
+    </div>
+</div>

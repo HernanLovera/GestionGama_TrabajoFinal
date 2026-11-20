@@ -75,11 +75,11 @@
       hx-target="#tabla-usuarios"
       hx-swap="outerHTML"
       hx-push-url="true"
-      hx-trigger="change[target.id != 'f-buscar'], input changed delay:400ms from:#f-buscar"
+      hx-trigger="change[target.id != 'f-buscar'], submit, input changed delay:400ms from:#f-buscar"
       data-sin-carga>
     <div class="panel">
         <div class="panel-cuerpo">
-            <div class="fila-busqueda">
+            <div class="fila-busqueda filtros-usuarios">
                 <div class="campo-filtro campo-buscar">
                     <label for="f-buscar">Buscar</label>
                     <div class="buscar-envoltorio">
@@ -102,15 +102,19 @@
                     </select>
                 </div>
 
-                <div class="campo-filtro campo-estado">
-                    <label for="f-estado">Estado</label>
-                    <select id="f-estado" name="estado">
-                        <option value="" {% if not filtros.estado %}selected{% endif %}>Estado: todos</option>
-                        {% for estado in estados %}
-                        <option value="{{ estado }}" {% if filtros.estado == estado %}selected{% endif %}>{{ estado }}</option>
-                        {% endfor %}
-                    </select>
-                </div>
+                <button type="button" class="btn-limpiar"
+                        onclick="limpiarFiltros()">Limpiar filtros</button>
+            </div>
+
+            <div class="filtro-tipo" role="radiogroup" aria-label="Estado del usuario">
+                {% for valor, etiqueta in estados %}
+                <label class="opcion-tipo">
+                    <input type="radio" name="estado" value="{{ valor }}"
+                           {% if filtros.estado == valor %}checked{% endif %}>
+                    <span class="marca" aria-hidden="true"></span>
+                    <span class="texto">{{ etiqueta }}</span>
+                </label>
+                {% endfor %}
             </div>
         </div>
     </div>
@@ -132,6 +136,21 @@
 {% include "usuarios/partials/_tabla_usuarios.html" %}
 
 <script>
+    /**
+     * Vacia la busqueda, vuelve "Buscar por" a Nombre, deja marcado "Todos"
+     * y vuelve a pedir la lista, sin recargar la pagina. Cambiar los valores
+     * por codigo no emite el evento "change" que el formulario escucha: se
+     * envia a mano.
+     */
+    function limpiarFiltros() {
+        const formulario = document.getElementById("form-busqueda");
+        if (!formulario) return;
+        formulario.querySelector('input[name="estado"][value=""]').checked = true;
+        formulario.querySelector("#f-buscar").value = "";
+        formulario.querySelector("#f-campo").value = "nombre";
+        htmx.trigger(formulario, "submit");
+    }
+
     /**
      * Despliega u oculta la fila de detalle de un usuario (la direccion y el
      * correo). Cada usuario tiene dos filas unidas por su clave: la visible

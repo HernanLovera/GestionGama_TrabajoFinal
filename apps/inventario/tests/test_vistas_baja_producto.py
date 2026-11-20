@@ -29,14 +29,15 @@ El nombre del producto aparece entre comillas en esos mensajes (en el HTML, &quo
 Puntos de contacto simulados (D-43: solo en las fronteras), donde los usa cada pieza:
   - permisos (DEP-08): para un usuario sin el permiso de dar de baja se quita ese
     permiso de la respuesta provisoria de permisos;
-  - pedidos, proveedores y reservas (DEP-01, DEP-02, DEP-03): en la pantalla, que
-    los consulta al pedir la baja (DSD de CO-05), y en el modelo, que los vuelve a
-    consultar al confirmarla (CU-03 paso 4);
+  - reservas (DEP-03): en la pantalla, que las consulta al pedir la baja (DSD de
+    CO-05), y en el modelo, que las vuelve a consultar al confirmarla (CU-03 paso
+    4); pedidos y consultas (DEP-01, DEP-02) son los reales (D-1043);
   - descuentos: los que dejan de aplicarse (DEP-10, nuevo, D-141), en la pantalla,
     y quitar_de_descuentos (DEP-04), en el modelo;
   - notificaciones: un oyente de prueba anotado en la señal operacion_realizada.
 """
 
+from decimal import Decimal
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -54,9 +55,8 @@ URL_INVENTARIO = "inventario:inventario"
 
 PANTALLA = "apps.inventario.views.productos"
 MODELO = "apps.inventario.models"
+# Las reservas se simulan; pedidos y consultas son los reales (D-1043).
 PENDIENTES = {
-    "pedido": "producto_en_pedido_pendiente",  # DEP-01
-    "consulta": "producto_en_consulta_pendiente",  # DEP-02
     "reserva": "producto_en_reserva_pendiente",  # DEP-03
 }
 NOMBRE = "Caja de clavos 2 pulgadas"
@@ -133,6 +133,30 @@ def modulos():
     yield SimpleNamespace(**simulados)
     for parche in parches:
         parche.stop()
+
+
+def pendiente_real(clave, producto):
+    """Un pedido o una consulta de disponibilidad pendientes reales, con el producto."""
+    from django.utils import timezone
+
+    from apps.pedidos.models import ItemPedido, Pedido
+    from apps.proveedores.models import Consulta, Proveedor
+
+    gerente = crear_usuario(roles=Rol.objects.filter(pk=1))
+    perez = Proveedor.crear("Distribuidora Pérez S.R.L.", "ventas@perez.com.ar", "", "")
+    if clave == "pedido":
+        pedido = Pedido.objects.create(
+            cod_pedido="PED-00000001",
+            usuario=gerente,
+            proveedor=perez,
+            estado_pedido="Pendiente",
+            fecha_hora_creacion=timezone.now(),
+        )
+        ItemPedido.objects.create(
+            pedido=pedido, producto=producto, cantidad=20, precio_total_compra=Decimal("20000.00")
+        )
+    else:
+        Consulta.consultar(gerente, [perez], [(producto, 20)], "Necesitamos reponer stock.")
 
 
 def pendiente(modulos, clave, condicion=lambda producto: True):
@@ -264,7 +288,10 @@ class TestBajaProducto:
         """[CP-277]"""
         paquete = fraccionado.producto_origen
         afectado = paquete if de_quien == "paquete" else fraccionado
-        pendiente(modulos, clave, lambda producto: producto.pk == afectado.pk)
+        if clave == "reserva":
+            pendiente(modulos, clave, lambda producto: producto.pk == afectado.pk)
+        else:
+            pendiente_real(clave, afectado)
 
         contenido = pagina(pedir_baja(cliente, paquete))
 
@@ -325,7 +352,7 @@ class TestBajaProducto:
     ):
         """[CP-279]"""
         # El pedido pendiente aparece después de pedir la baja: lo detecta el modelo.
-        modulos.pedido_modelo.return_value = True
+        pendiente_real("pedido", paquete)
 
         respuesta = confirmar_baja(cliente, paquete)
 
