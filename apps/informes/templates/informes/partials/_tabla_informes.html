@@ -1,0 +1,125 @@
+{% comment %}
+  TABLA DE INFORMES - Gestion Gama
+  ----------------------------------------------------------------------------
+  Cada informe con su codigo, el tipo (automatico o a pedido), el periodo
+  ("Octubre 2026" si es de un mes; "Mayo 2026 a Octubre 2026" si es de
+  varios), el dia y la hora de creacion, quien lo genero ("Sistema" si es
+  automatico) y el boton "Ver", que abre la ventana del informe. La descarga
+  esta en esa ventana, no en la lista.
+
+  El id "tabla-informes" es el destino de los intercambios de HTMX. Al buscar
+  o filtrar, la respuesta trae tambien el contador del encabezado, marcado
+  para reemplazar al de la pantalla.
+{% endcomment %}
+
+{% if request.htmx %}
+<span class="contador" id="contador-informes" hx-swap-oob="true">
+    {{ total_resultados }} informe{{ total_resultados|pluralize }}
+</span>
+{% endif %}
+
+<div class="panel" id="tabla-informes">
+    <div class="tabla-envoltorio">
+        <table class="tabla tabla-informes">
+            <thead>
+                <tr>
+                    <th>Código</th>
+                    <th>Tipo</th>
+                    <th>Período</th>
+                    <th>Fecha de creación</th>
+                    <th>Hora de creación</th>
+                    <th>Generado por</th>
+                    <th class="centro">Acciones</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for informe in informes %}
+                <tr>
+                    <td class="mono">{{ informe.cod_informe }}</td>
+                    <td>{% if informe.es_automatico %}Automático{% else %}A pedido{% endif %}</td>
+                    <td>{{ informe.nombre_del_periodo }}</td>
+                    <td>{{ informe.fecha_hora_creacion|date:"d/m/Y" }}</td>
+                    <td>{{ informe.fecha_hora_creacion|date:"H:i" }}</td>
+                    <td>
+                        {% if informe.usuario %}
+                            {{ informe.usuario.nombre_usuario }} {{ informe.usuario.apellido_usuario }}
+                        {% else %}
+                            Sistema
+                        {% endif %}
+                    </td>
+                    <td class="centro">
+                        <button type="button" class="btn-lista-productos"
+                                hx-get="{% url 'informes:ver_informe' informe.pk %}"
+                                hx-target="#modal-contenedor" hx-swap="innerHTML"
+                                data-sin-carga>
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                                 stroke-width="1.6" aria-hidden="true">
+                                <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path>
+                                <circle cx="12" cy="12" r="3"></circle>
+                            </svg>
+                            Ver
+                        </button>
+                    </td>
+                </tr>
+                {% empty %}
+                <tr>
+                    <td colspan="7">
+                        <div class="estado-vacio">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                                 stroke-width="1.5" aria-hidden="true">
+                                <line x1="18" y1="20" x2="18" y2="10"></line>
+                                <line x1="12" y1="20" x2="12" y2="4"></line>
+                                <line x1="6" y1="20" x2="6" y2="14"></line>
+                            </svg>
+                            {% if filtros.q or filtros.fecha %}
+                            <p>No se encontraron informes.</p>
+                            {% else %}
+                            <p>Todavía no hay informes.</p>
+                            {% endif %}
+                        </div>
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+
+    {% if pagina.paginator.num_pages > 1 %}
+    <div class="tabla-pie">
+        <div class="paginacion">
+            {% if pagina.has_previous %}
+                <a class="pagina" aria-label="Pagina anterior"
+                   href="?page={{ pagina.previous_page_number }}{% if querystring %}&amp;{{ querystring }}{% endif %}"
+                   hx-get="?page={{ pagina.previous_page_number }}{% if querystring %}&amp;{{ querystring }}{% endif %}"
+                   hx-target="#tabla-informes" hx-swap="outerHTML"
+                   hx-push-url="true" data-sin-carga>&lsaquo;</a>
+            {% else %}
+                <button type="button" class="pagina" disabled aria-label="Pagina anterior">&lsaquo;</button>
+            {% endif %}
+
+            {% for numero in rango_paginas %}
+                {% if numero == elipsis %}
+                    <button type="button" class="pagina" disabled>{{ numero }}</button>
+                {% else %}
+                    <a class="pagina{% if numero == pagina.number %} activa{% endif %}"
+                       {% if numero == pagina.number %}aria-current="page"{% endif %}
+                       href="?page={{ numero }}{% if querystring %}&amp;{{ querystring }}{% endif %}"
+                       hx-get="?page={{ numero }}{% if querystring %}&amp;{{ querystring }}{% endif %}"
+                       hx-target="#tabla-informes" hx-swap="outerHTML"
+                       hx-push-url="true" data-sin-carga>{{ numero }}</a>
+                {% endif %}
+            {% endfor %}
+
+            {% if pagina.has_next %}
+                <a class="pagina" aria-label="Pagina siguiente"
+                   href="?page={{ pagina.next_page_number }}{% if querystring %}&amp;{{ querystring }}{% endif %}"
+                   hx-get="?page={{ pagina.next_page_number }}{% if querystring %}&amp;{{ querystring }}{% endif %}"
+                   hx-target="#tabla-informes" hx-swap="outerHTML"
+                   hx-push-url="true" data-sin-carga>&rsaquo;</a>
+            {% else %}
+                <button type="button" class="pagina" disabled aria-label="Pagina siguiente">&rsaquo;</button>
+            {% endif %}
+        </div>
+    </div>
+    {% endif %}
+</div>

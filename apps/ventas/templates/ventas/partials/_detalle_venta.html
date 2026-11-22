@@ -75,6 +75,14 @@
             {% if venta.notas_anulacion %}{{ venta.notas_anulacion }}{% else %}<span class="vacio">Sin notas</span>{% endif %}
         </span>
     </div>
+    <div class="venta-campo">
+        <span class="etiqueta">Pérdida por anulación</span>
+        <span class="valor numero valor-perdida">$ {{ venta.perdida_anulacion|floatformat:"2g" }}</span>
+    </div>
+    <div class="venta-campo">
+        <span class="etiqueta">Fecha de anulación</span>
+        <span class="valor">{{ venta.fecha_hora_anulacion|date:"d/m/Y H:i" }}</span>
+    </div>
     {% endif %}
 </div>
 

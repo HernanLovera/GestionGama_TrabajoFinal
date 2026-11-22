@@ -939,7 +939,10 @@ YA_ANULADA = "La venta ya está anulada."
 
 
 def importes(venta):
-    """Estado, razón, notas, ganancia y pérdida de la venta, leídos de la base."""
+    """
+    Estado, razón, notas, ganancia, pérdida, pérdida por anulación y fecha de
+    anulación de la venta, leídos de la base.
+    """
     venta = Venta.objects.get(pk=venta.pk)
     return (
         venta.estado,
@@ -947,6 +950,8 @@ def importes(venta):
         venta.notas_anulacion,
         venta.ganancia,
         venta.perdida,
+        venta.perdida_anulacion,
+        venta.fecha_hora_anulacion,
     )
 
 
@@ -967,15 +972,20 @@ class TestAnularLaVenta:
         """[CP-645]"""
         venta = vender()
 
-        anulada = venta.anular("Devolución", "El cliente devolvió la mercadería", fecha=MANANA)
+        # La fecha de anulación es la del momento en que se anula (D-1052).
+        with freeze_time(momento(28, 10, 15)):
+            anulada = venta.anular("Devolución", "El cliente devolvió la mercadería", fecha=MANANA)
 
         assert anulada.pk == venta.pk
+        # La ganancia y la pérdida quedan como estaban (D-1053).
         assert importes(venta) == (
             "Anulada",
             "Devolución",
             "El cliente devolvió la mercadería",
+            d("158.40"),
             d("0.00"),
             d("0.00"),
+            momento(28, 10, 15),
         )
         guardada = Venta.objects.get(pk=venta.pk)
         assert (guardada.cod_venta, guardada.fecha_hora, guardada.metodo_de_pago) == (
@@ -994,20 +1004,29 @@ class TestAnularLaVenta:
         """[CP-646]"""
         venta = vender()
 
-        venta.anular(razon, None, fecha=MANANA)
+        with freeze_time(momento(28, 10, 15)):
+            venta.anular(razon, None, fecha=MANANA)
 
-        assert importes(venta) == ("Anulada", razon, None, d("0.00"), d("200.00"))
+        assert importes(venta) == (
+            "Anulada",
+            razon,
+            None,
+            d("158.40"),
+            d("0.00"),
+            d("200.00"),
+            momento(28, 10, 15),
+        )
 
     @pytest.mark.parametrize("razon, perdida", [("Otro", d("100.00")), ("Devolución", d("0.00"))])
     def test_anular_una_venta_con_perdida(self, base, tor001, razon, perdida):
         """[CP-647]"""
         DescPorPlazo.crear([tor001], "Liquidación total", 60, 1, 10, 31, 10)
         venta = armar_y_registrar(base, [("TOR001", d("1"))])
-        assert importes(venta)[3:] == (d("0.00"), d("10.40"))
+        assert importes(venta)[3:6] == (d("0.00"), d("10.40"), d("0.00"))
 
         venta.anular(razon, None, fecha=MANANA)
 
-        assert importes(venta)[3:] == (d("0.00"), perdida)
+        assert importes(venta)[3:6] == (d("0.00"), d("10.40"), perdida)
 
     @pytest.mark.parametrize("dia", [HOY, date(2026, 12, 1)])
     def test_dentro_del_plazo(self, vender, dia):
@@ -1025,7 +1044,7 @@ class TestAnularLaVenta:
         error = rechazo(venta, "Devolución", None, fecha=date(2026, 12, 2))
 
         assert error.messages == [VENCIDO]
-        assert importes(venta) == ("Exitosa", None, None, d("158.40"), d("0.00"))
+        assert importes(venta) == ("Exitosa", None, None, d("158.40"), d("0.00"), d("0.00"), None)
 
     def test_el_plazo_se_cuenta_desde_la_fecha_local(self, vender):
         """[CP-648] paso 4"""
@@ -1048,7 +1067,14 @@ class TestAnularLaVenta:
         error = rechazo(venta, "Otro", "Segunda", fecha=MANANA)
 
         assert error.messages == [YA_ANULADA]
-        assert importes(venta) == ("Anulada", "Devolución", "Primera", d("0.00"), d("0.00"))
+        assert importes(venta)[:6] == (
+            "Anulada",
+            "Devolución",
+            "Primera",
+            d("158.40"),
+            d("0.00"),
+            d("0.00"),
+        )
 
     @pytest.mark.parametrize("razon", [None, "", "Reembolso"])
     def test_razon_invalida(self, vender, razon):
@@ -1058,7 +1084,7 @@ class TestAnularLaVenta:
         error = rechazo(venta, razon, None, fecha=MANANA)
 
         assert set(error.message_dict) == {"razon_anulacion"}
-        assert importes(venta) == ("Exitosa", None, None, d("158.40"), d("0.00"))
+        assert importes(venta) == ("Exitosa", None, None, d("158.40"), d("0.00"), d("0.00"), None)
 
     def test_notas_demasiado_largas(self, vender):
         """[CP-650] pasos 2 y 3"""
@@ -1067,7 +1093,7 @@ class TestAnularLaVenta:
         error = rechazo(venta, "Otro", "x" * 201, fecha=MANANA)
 
         assert set(error.message_dict) == {"notas_anulacion"}
-        assert importes(venta) == ("Exitosa", None, None, d("158.40"), d("0.00"))
+        assert importes(venta) == ("Exitosa", None, None, d("158.40"), d("0.00"), d("0.00"), None)
 
     @pytest.mark.parametrize("notas, guardadas", [("", None), ("x" * 200, "x" * 200)])
     def test_notas_vacias_y_limite(self, vender, notas, guardadas):
@@ -1111,7 +1137,14 @@ class TestAnularLaVenta:
         assert esperaba
         assert isinstance(segunda.get("error"), ValidationError)
         assert segunda["error"].messages == [YA_ANULADA]
-        assert importes(venta) == ("Anulada", "Devolución", None, d("0.00"), d("0.00"))
+        assert importes(venta)[:6] == (
+            "Anulada",
+            "Devolución",
+            None,
+            d("158.40"),
+            d("0.00"),
+            d("0.00"),
+        )
 
     @pytest.mark.parametrize(
         "rechazada",
@@ -1142,10 +1175,12 @@ class TestAnularLaVenta:
             venta.notas_anulacion,
             venta.ganancia,
             venta.perdida,
+            venta.perdida_anulacion,
+            venta.fecha_hora_anulacion,
         )
         assert en_memoria == importes(venta)
         if rechazada in ("razon", "notas", "plazo"):
-            assert en_memoria == ("Exitosa", None, None, d("158.40"), d("0.00"))
+            assert en_memoria == ("Exitosa", None, None, d("158.40"), d("0.00"), d("0.00"), None)
 
     def test_si_el_plazo_sigue_vigente(self, vender):
         """[CP-775] pasos 1 y 4"""
@@ -1156,7 +1191,7 @@ class TestAnularLaVenta:
 
         assert respuestas == [True, True, False]
         assert all(isinstance(respuesta, bool) for respuesta in respuestas)
-        assert importes(venta) == ("Exitosa", None, None, d("158.40"), d("0.00"))
+        assert importes(venta) == ("Exitosa", None, None, d("158.40"), d("0.00"), d("0.00"), None)
 
         venta.anular("Devolución", None, fecha=HOY)
 
@@ -1164,7 +1199,14 @@ class TestAnularLaVenta:
             True,
             False,
         ]
-        assert importes(venta) == ("Anulada", "Devolución", None, d("0.00"), d("0.00"))
+        assert importes(venta)[:6] == (
+            "Anulada",
+            "Devolución",
+            None,
+            d("158.40"),
+            d("0.00"),
+            d("0.00"),
+        )
 
     @freeze_time("2026-10-27 13:30:00")  # 10:30 en la hora local
     def test_sin_indicar_el_dia_es_hoy(self, vender):

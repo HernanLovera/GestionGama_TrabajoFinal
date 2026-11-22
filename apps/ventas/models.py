@@ -42,10 +42,13 @@ def importe(nombre):
     return models.DecimalField(nombre, max_digits=10, decimal_places=2, validators=[NO_NEGATIVO])
 
 
-def siguiente_codigo(modelo, prefijo):
+def siguiente_codigo(modelo, prefijo, campo=None):
     """
     Devuelve el código que le corresponde al próximo registro de la tabla: el
     más alto que existe + 1, con el prefijo y ocho dígitos (VTA-00000001).
+
+    El campo del código es `cod_` y el nombre del modelo (cod_venta), salvo que
+    se indique otro: el del informe de ventas es cod_informe.
 
     Se llama dentro de la transacción que guarda el registro. Antes de leer el
     código más alto toma un bloqueo de PostgreSQL identificado por el prefijo:
@@ -60,7 +63,7 @@ def siguiente_codigo(modelo, prefijo):
     with connection.cursor() as cursor:
         cursor.execute("SELECT pg_advisory_xact_lock(hashtext(%s))", [prefijo])
 
-    campo = f"cod_{modelo._meta.model_name}"
+    campo = campo or f"cod_{modelo._meta.model_name}"
     ultimo = modelo.objects.order_by(f"-{campo}").values_list(campo, flat=True).first()
     numero = int(ultimo.split("-")[1]) + 1 if ultimo else 1
     return f"{prefijo}-{numero:08d}"
@@ -104,13 +107,23 @@ class Reserva(models.Model):
     subtotal = importe("subtotal")
     descuento_total = importe("descuento total")
     precio_total = importe("precio total")
-    fecha_hora = models.DateTimeField("fecha y hora")
+    # Cuándo se hizo: las 48 horas de la reserva se cuentan desde acá.
+    fecha_hora_reservado = models.DateTimeField("fecha y hora")
+    # Cuándo se confirmó o se anuló; vacía mientras está pendiente.
+    fecha_hora_finalizacion = models.DateTimeField(
+        "fecha y hora de finalización", null=True, blank=True
+    )
     estado = models.CharField("estado", max_length=20, choices=Estado.choices)
 
     class Meta:
         verbose_name = "Reserva"
         verbose_name_plural = "Reservas"
         constraints = [
+            models.CheckConstraint(
+                condition=Q(estado="Pendiente", fecha_hora_finalizacion__isnull=True)
+                | ~Q(estado="Pendiente") & Q(fecha_hora_finalizacion__isnull=False),
+                name="reserva_finalizacion_segun_estado",
+            ),
             models.CheckConstraint(
                 condition=Q(estado__in=["Pendiente", "Confirmada", "Anulada"]),
                 name="reserva_estado_valido",
@@ -156,7 +169,8 @@ class Reserva(models.Model):
                     rechazo = error
                 else:
                     self.estado = self.Estado.ANULADA
-                    self.save(update_fields=["estado"])
+                    self.fecha_hora_finalizacion = timezone.now()
+                    self.save(update_fields=["estado", "fecha_hora_finalizacion"])
             if rechazo is not None:
                 raise rechazo
         except ValidationError:
@@ -182,7 +196,7 @@ class Reserva(models.Model):
         OrdenPago.vencer_pendientes()
         if self.orden_pendiente() is not None:
             raise ValidationError("La reserva tiene un cobro con Mercado Pago en curso.")
-        if self.fecha_hora <= timezone.now() - self.DURACION:
+        if self.fecha_hora_reservado <= timezone.now() - self.DURACION:
             cancelar_reservas_vencidas()
             self.refresh_from_db()
             raise ValidationError(
@@ -328,7 +342,8 @@ class Reserva(models.Model):
             reserva=self,
         )
         self.estado = self.Estado.CONFIRMADA
-        self.save(update_fields=["estado"])
+        self.fecha_hora_finalizacion = venta.fecha_hora
+        self.save(update_fields=["estado", "fecha_hora_finalizacion"])
         return venta
 
     def apartar_stock(self):
@@ -367,12 +382,23 @@ class Reserva(models.Model):
         return descontados
 
     def clean(self):
-        """El total de la reserva es el subtotal menos el descuento."""
+        """
+        El total de la reserva es el subtotal menos el descuento, y la fecha de
+        finalización existe si y solo si la reserva no está pendiente.
+        """
+        errores = {}
         importes = (self.subtotal, self.descuento_total, self.precio_total)
         if None not in importes and self.precio_total != self.subtotal - self.descuento_total:
-            raise ValidationError(
-                {"precio_total": "El total debe ser el subtotal menos el descuento."}
+            errores["precio_total"] = "El total debe ser el subtotal menos el descuento."
+        pendiente = self.estado == self.Estado.PENDIENTE
+        if pendiente and self.fecha_hora_finalizacion is not None:
+            errores["fecha_hora_finalizacion"] = (
+                "Una reserva pendiente no tiene fecha de finalización."
             )
+        if not pendiente and self.fecha_hora_finalizacion is None:
+            errores["fecha_hora_finalizacion"] = "Falta la fecha y hora de finalización."
+        if errores:
+            raise ValidationError(errores)
 
 
 # ############################################################################
@@ -434,6 +460,16 @@ class Venta(models.Model):
     metodo_de_pago = models.CharField("método de pago", max_length=20, choices=MetodoPago.choices)
     ganancia = importe("ganancia")
     perdida = importe("pérdida")
+    # Cuándo se anuló; vacía mientras la venta está exitosa.
+    fecha_hora_anulacion = models.DateTimeField("fecha y hora de anulación", null=True, blank=True)
+    # Lo que se pierde al anular: 0 en una venta exitosa y en una devolución.
+    perdida_anulacion = models.DecimalField(
+        "pérdida por anulación",
+        max_digits=10,
+        decimal_places=2,
+        default=CERO,
+        validators=[NO_NEGATIVO],
+    )
     # Clave de idempotencia del cobro: si la confirmación del mismo cobro llega
     # dos veces (por ejemplo, un doble clic), la venta se registra una sola vez.
     clave_cobro = models.UUIDField("clave de cobro", default=uuid.uuid4, unique=True)
@@ -480,8 +516,18 @@ class Venta(models.Model):
                     precio_total__gte=0,
                     ganancia__gte=0,
                     perdida__gte=0,
+                    perdida_anulacion__gte=0,
                 ),
                 name="venta_importes_no_negativos",
+            ),
+            # La fecha de anulación existe solo en una venta anulada; una
+            # exitosa no tiene pérdida por anulación.
+            models.CheckConstraint(
+                condition=Q(
+                    estado="Exitosa", fecha_hora_anulacion__isnull=True, perdida_anulacion=0
+                )
+                | Q(estado="Anulada", fecha_hora_anulacion__isnull=False),
+                name="venta_anulacion_segun_estado",
             ),
             # La razón existe solo en una venta anulada, y en ella es
             # obligatoria; las notas solo pueden estar en una venta anulada.
@@ -497,18 +543,14 @@ class Venta(models.Model):
                 condition=Q(precio_total=F("subtotal") - F("descuento_total")),
                 name="venta_total_igual_a_subtotal_menos_descuento",
             ),
-            # Ganancia o pérdida, nunca las dos. Una venta anulada no tiene
-            # ganancia, y una anulada por devolución tampoco tiene pérdida.
+            # Ganancia o pérdida, nunca las dos. Una anulada por devolución no
+            # tiene pérdida por anulación.
             models.CheckConstraint(
                 condition=Q(ganancia=0) | Q(perdida=0),
                 name="venta_ganancia_o_perdida",
             ),
             models.CheckConstraint(
-                condition=~Q(estado="Anulada") | Q(ganancia=0),
-                name="venta_anulada_sin_ganancia",
-            ),
-            models.CheckConstraint(
-                condition=~Q(razon_anulacion="Devolución") | Q(perdida=0),
+                condition=~Q(razon_anulacion="Devolución") | Q(perdida_anulacion=0),
                 name="venta_devolucion_sin_perdida",
             ),
             models.CheckConstraint(
@@ -808,10 +850,10 @@ class Venta(models.Model):
 
         Solo se anula una venta "Exitosa", hasta el día hábil 30 inclusive
         contando desde el día siguiente a la venta (son hábiles de lunes a
-        sábado). Con "Devolución", la ganancia y la pérdida quedan en 0; con
-        otra razón, la ganancia queda en 0 y la pérdida pasa a ser el costo de
-        la mercadería (total − ganancia + pérdida anterior). El stock, los
-        items y el historial de descuentos no cambian.
+        sábado). Guarda la fecha y hora del momento. La ganancia y la pérdida
+        de la venta no cambian; la pérdida por anulación es 0 con "Devolución"
+        y, con otra razón, el costo de la mercadería (total − ganancia +
+        pérdida). El stock, los items y el historial de descuentos no cambian.
 
         La venta queda bloqueada hasta el final y se vuelve a leer de la base:
         si otro usuario la está anulando, espera y ve lo que dejó. Si algo no
@@ -830,11 +872,11 @@ class Venta(models.Model):
                 self.estado = self.Estado.ANULADA
                 self.razon_anulacion = razon_anulacion
                 self.notas_anulacion = notas_anulacion or None
+                self.fecha_hora_anulacion = timezone.now()
                 if razon_anulacion == self.RazonAnulacion.DEVOLUCION:
-                    self.perdida = CERO
+                    self.perdida_anulacion = CERO
                 else:
-                    self.perdida = self.precio_total - self.ganancia + self.perdida
-                self.ganancia = CERO
+                    self.perdida_anulacion = self.precio_total - self.ganancia + self.perdida
                 self.full_clean()
                 self.save()
         except ValidationError:
@@ -863,10 +905,18 @@ class Venta(models.Model):
 
         if self.ganancia and self.perdida:
             errores["perdida"] = "Una venta no puede tener ganancia y pérdida a la vez."
-        if self.estado == self.Estado.ANULADA and self.ganancia:
-            errores["ganancia"] = "Una venta anulada no tiene ganancia."
-        if self.razon_anulacion == self.RazonAnulacion.DEVOLUCION and self.perdida:
-            errores["perdida"] = "Una venta anulada por devolución no tiene pérdida."
+
+        anulada = self.estado == self.Estado.ANULADA
+        if anulada and self.fecha_hora_anulacion is None:
+            errores["fecha_hora_anulacion"] = "Falta la fecha y hora de anulación."
+        if not anulada and self.fecha_hora_anulacion is not None:
+            errores["fecha_hora_anulacion"] = "Solo una venta anulada tiene fecha de anulación."
+        if self.perdida_anulacion and not anulada:
+            errores["perdida_anulacion"] = "Solo una venta anulada tiene pérdida por anulación."
+        if self.perdida_anulacion and self.razon_anulacion == self.RazonAnulacion.DEVOLUCION:
+            errores["perdida_anulacion"] = (
+                "Una venta anulada por devolución no tiene pérdida por anulación."
+            )
         if errores:
             raise ValidationError(errores)
 

@@ -36,7 +36,7 @@
                 {% for reserva in reservas %}
                 <tr>
                     <td class="col-codigo-reserva">{{ reserva.cod_reserva }}</td>
-                    <td>{{ reserva.fecha_hora|date:"d/m/Y H:i" }}</td>
+                    <td>{{ reserva.fecha_hora_reservado|date:"d/m/Y H:i" }}</td>
                     <td>{{ reserva.cliente.nombre_cliente }} {{ reserva.cliente.apellido_cliente }}</td>
                     <td class="num">$ {{ reserva.precio_total|floatformat:"2g" }}</td>
                     <td>

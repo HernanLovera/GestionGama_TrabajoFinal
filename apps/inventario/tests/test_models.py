@@ -1949,7 +1949,7 @@ class TestIntegracionConOtrosModulos:
         reserva = Reserva.objects.create(
             cod_reserva="RVA-00000001",
             cliente=cliente,
-            fecha_hora=timezone.now(),
+            fecha_hora_reservado=timezone.now(),
             subtotal=Decimal("2240.00"),
             descuento_total=Decimal("0.00"),
             precio_total=Decimal("2240.00"),

@@ -321,7 +321,13 @@ class TestAnular:
             "Devolución",
             "El cliente devolvió los tornillos",
         )
-        assert (venta.ganancia, venta.perdida) == (0, 0)
+        # La ganancia y la pérdida quedan como estaban; la anulación, aparte (D-1053).
+        assert (venta.ganancia, venta.perdida, venta.perdida_anulacion) == (
+            Decimal("158.40"),
+            0,
+            0,
+        )
+        assert venta.fecha_hora_anulacion is not None
         assert list(venta.items.values()) == items
         assert list(HistorialDescuento.objects.values()) == historial
         assert stock("TOR001") == 35
@@ -341,7 +347,11 @@ class TestAnular:
             "Mercadería defectuosa",
             None,
         )
-        assert (venta.ganancia, venta.perdida) == (0, Decimal("100.00"))
+        assert (venta.ganancia, venta.perdida, venta.perdida_anulacion) == (
+            Decimal("124.00"),
+            0,
+            Decimal("100.00"),
+        )
         assert "venta vta-00000002 anulada con éxito." in la_lista(navegador)
 
         aplicar(navegador, ventas.quinta.pk, "Otro", "x" * 200)
@@ -352,7 +362,11 @@ class TestAnular:
             "Otro",
             "x" * 200,
         )
-        assert (venta.ganancia, venta.perdida) == (0, Decimal("100.00"))
+        assert (venta.ganancia, venta.perdida, venta.perdida_anulacion) == (
+            Decimal("79.20"),
+            0,
+            Decimal("100.00"),
+        )
         assert "venta vta-00000005 anulada con éxito." in la_lista(navegador)
 
         aplicar(navegador, ventas.primera.pk, "Otro", "   ")
@@ -363,7 +377,11 @@ class TestAnular:
             "Otro",
             None,
         )
-        assert (venta.ganancia, venta.perdida) == (0, Decimal("200.00"))
+        assert (venta.ganancia, venta.perdida, venta.perdida_anulacion) == (
+            Decimal("158.40"),
+            0,
+            Decimal("200.00"),
+        )
 
         assert resumen(anuncios) == [
             (ana, "Anulación de venta", "VTA-00000002", True),
@@ -704,7 +722,11 @@ class TestRecorridoCompletoDeLaAnulacion:
             "Mercadería defectuosa",
             "Tornillos oxidados",
         )
-        assert (venta.ganancia, venta.perdida) == (0, Decimal("200.00"))
+        assert (venta.ganancia, venta.perdida, venta.perdida_anulacion) == (
+            Decimal("158.40"),
+            0,
+            Decimal("200.00"),
+        )
         assert list(venta.items.values()) == items
         assert stock("TOR001") == 35
         assert resumen(anuncios) == [(ana, "Anulación de venta", "VTA-00000001", True)]

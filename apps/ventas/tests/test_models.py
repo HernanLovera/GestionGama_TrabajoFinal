@@ -37,10 +37,11 @@ from apps.ventas.models import (
 
 from .conftest import datos_item, datos_reserva, datos_venta, momento
 
-# Una venta anulada tiene ganancia 0 (D-325). Con "Otro", la pérdida es el
-# costo de la mercadería de la venta de datos_venta: 900 − 200 = 700 (D-305).
-ANULADA = {"estado": "Anulada", "ganancia": Decimal("0.00")}
-ANULADA_OTRO = {**ANULADA, "razon_anulacion": "Otro", "perdida": Decimal("700.00")}
+# Una venta anulada conserva su ganancia y tiene su fecha de anulación (D-1052,
+# D-1053). Con "Otro", la pérdida por anulación es el costo de la mercadería de
+# la venta de datos_venta: 900 − 200 = 700.
+ANULADA = {"estado": "Anulada", "fecha_hora_anulacion": momento(28, 10)}
+ANULADA_OTRO = {**ANULADA, "razon_anulacion": "Otro", "perdida_anulacion": Decimal("700.00")}
 
 # Importes de la reserva que cumplen total = subtotal − descuento (D-399), para
 # que cada valor inválido lo rechace la regla que se prueba y no otra.
@@ -337,21 +338,10 @@ class TestVenta:
         sin_errores(Venta(**datos_venta(cajero)))
         acepta_la_base(Venta(**datos_venta(cajero)))
 
-    @pytest.mark.parametrize(
-        "cambios, campo",
-        [
-            ({"ganancia": Decimal("200.00"), "perdida": Decimal("300.00")}, "perdida"),
-            (
-                {"estado": "Anulada", "razon_anulacion": "Otro", "ganancia": Decimal("200.00")},
-                "ganancia",
-            ),
-            ({**ANULADA, "razon_anulacion": "Devolución", "perdida": Decimal("700.00")}, "perdida"),
-        ],
-        ids=["ganancia_y_perdida", "anulada_con_ganancia", "devolucion_con_perdida"],
-    )
-    def test_ganancia_y_perdida_invalidas(self, cajero, cambios, campo):
-        """[CP-587] pasos 1 a 6"""
-        assert campos_con_error(Venta(**datos_venta(cajero, **cambios))) == {campo}
+    def test_ganancia_y_perdida_invalidas(self, cajero):
+        """[CP-587] pasos 1 y 2"""
+        cambios = {"ganancia": Decimal("200.00"), "perdida": Decimal("300.00")}
+        assert campos_con_error(Venta(**datos_venta(cajero, **cambios))) == {"perdida"}
         rechaza_la_base(Venta(**datos_venta(cajero, **cambios)))
 
     @pytest.mark.parametrize(
@@ -361,12 +351,17 @@ class TestVenta:
             {"ganancia": Decimal("200.00"), "perdida": Decimal("0.00")},
             {**ANULADA, "razon_anulacion": "Devolución"},
             {**ANULADA_OTRO, "razon_anulacion": "Mercadería defectuosa"},
-            ANULADA_OTRO,
+            {
+                **ANULADA_OTRO,
+                "ganancia": Decimal("0.00"),
+                "perdida": Decimal("300.00"),
+                "perdida_anulacion": Decimal("1200.00"),
+            },
         ],
         ids=["exitosa_con_perdida", "exitosa_con_ganancia", "devolucion", "defectuosa", "otro"],
     )
     def test_ganancia_y_perdida_validas(self, cajero, cambios):
-        """[CP-587] pasos 7 a 11"""
+        """[CP-587] pasos 3 a 7"""
         sin_errores(Venta(**datos_venta(cajero, **cambios)))
         acepta_la_base(Venta(**datos_venta(cajero, **cambios)))
 
@@ -520,7 +515,7 @@ class TestReserva:
         """[CP-575]"""
         guardada = Reserva.objects.get(cod_reserva="RVA-00000001")
         assert guardada.cliente == cliente
-        assert guardada.fecha_hora == momento(26, 9)
+        assert guardada.fecha_hora_reservado == momento(26, 9)
         assert guardada.subtotal == Decimal("1000.00")
         assert guardada.descuento_total == Decimal("200.00")
         assert guardada.precio_total == Decimal("800.00")
@@ -533,7 +528,7 @@ class TestReserva:
         [
             ({"cliente": None}, "cliente"),
             ({"cod_reserva": ""}, "cod_reserva"),
-            ({"fecha_hora": None}, "fecha_hora"),
+            ({"fecha_hora_reservado": None}, "fecha_hora_reservado"),
             ({"precio_total": None}, "precio_total"),
             ({"estado": ""}, "estado"),
             ({"estado": "Exitosa"}, "estado"),
@@ -1197,3 +1192,197 @@ class TestOpcionesEnLaBase:
     def test_tipos_de_descuento_validos(self, item_con_verano, venta, verano, tipo):
         """[CP-588] paso 8"""
         acepta_la_base(HistorialDescuento(**datos_entrada(verano, venta, tipo_descuento=tipo)))
+
+
+# ############################################################################
+# 28. LA FECHA DE ANULACIÓN Y LAS FECHAS DE LA RESERVA — D-1052 a D-1054, D-1057
+# ############################################################################
+
+
+class TestLaFechaYLaPerdidaDeLaAnulacion:
+    @pytest.mark.parametrize(
+        "cambios, campo",
+        [
+            ({"fecha_hora_anulacion": momento(28, 10)}, "fecha_hora_anulacion"),
+            ({**ANULADA_OTRO, "fecha_hora_anulacion": None}, "fecha_hora_anulacion"),
+            ({"perdida_anulacion": Decimal("100.00")}, "perdida_anulacion"),
+            (
+                {
+                    **ANULADA,
+                    "razon_anulacion": "Devolución",
+                    "perdida_anulacion": Decimal("100.00"),
+                },
+                "perdida_anulacion",
+            ),
+            ({**ANULADA_OTRO, "perdida_anulacion": Decimal("-0.01")}, "perdida_anulacion"),
+        ],
+        ids=[
+            "exitosa_con_fecha",
+            "anulada_sin_fecha",
+            "exitosa_con_perdida",
+            "devolucion_con_perdida",
+            "negativa",
+        ],
+    )
+    def test_la_fecha_y_la_perdida_invalidas(self, cajero, cambios, campo):
+        """[CP-1966] pasos 1 a 5"""
+        assert campo in campos_con_error(Venta(**datos_venta(cajero, **cambios)))
+        rechaza_la_base(Venta(**datos_venta(cajero, **cambios)))
+
+    def test_la_fecha_y_la_perdida_validas(self, cajero):
+        """[CP-1966] paso 6"""
+        anulada = {
+            **ANULADA_OTRO,
+            "razon_anulacion": "Mercadería defectuosa",
+            "ganancia": Decimal("200.00"),
+        }
+        sin_errores(Venta(**datos_venta(cajero, **anulada)))
+        acepta_la_base(Venta(**datos_venta(cajero, **anulada)))
+        sin_errores(Venta(**datos_venta(cajero, cod_venta="VTA-00000002")))
+        acepta_la_base(Venta(**datos_venta(cajero, cod_venta="VTA-00000002")))
+
+
+class TestLaFechaDeFinalizacionDeLaReserva:
+    @pytest.mark.parametrize(
+        "estado, finalizacion",
+        [("Pendiente", momento(27, 10)), ("Confirmada", None), ("Anulada", None)],
+        ids=["pendiente_con_fecha", "confirmada_sin_fecha", "anulada_sin_fecha"],
+    )
+    def test_la_fecha_de_finalizacion_invalida(self, cliente, estado, finalizacion):
+        """[CP-1967] pasos 1 a 3"""
+        reserva = Reserva(**datos_reserva(cliente, estado=estado))
+        reserva.fecha_hora_finalizacion = finalizacion
+        assert "fecha_hora_finalizacion" in campos_con_error(reserva)
+        rechaza_la_base(reserva)
+
+    @pytest.mark.parametrize(
+        "estado, finalizacion",
+        [("Pendiente", None), ("Confirmada", momento(27, 10)), ("Anulada", momento(27, 10))],
+        ids=["pendiente", "confirmada", "anulada"],
+    )
+    def test_la_fecha_de_finalizacion_valida(self, cliente, estado, finalizacion):
+        """[CP-1967] paso 4"""
+        reserva = Reserva(**datos_reserva(cliente, estado=estado))
+        reserva.fecha_hora_finalizacion = finalizacion
+        sin_errores(reserva)
+        acepta_la_base(reserva)
+
+
+@pytest.mark.django_db(transaction=True)
+class TestLaMigracionDeLasFechas:
+    def test_la_migracion_de_las_ventas_y_las_reservas_que_ya_existen(self):
+        """[CP-1968]"""
+        from django.db import connection
+        from django.db.migrations.executor import MigrationExecutor
+
+        from apps.roles.models import Rol
+        from apps.usuarios.tests.ayudantes import crear_usuario
+
+        despues = MigrationExecutor(connection).loader.graph.leaf_nodes()
+        antes = [("ventas", "0006_orden_pago_reserva")]
+        try:
+            ejecutor = MigrationExecutor(connection)
+            ejecutor.migrate(antes)
+            viejos = ejecutor.loader.project_state(antes).apps
+            VentaVieja = viejos.get_model("ventas", "Venta")
+            ReservaVieja = viejos.get_model("ventas", "Reserva")
+            ClienteViejo = viejos.get_model("clientes", "Cliente")
+            # Las pruebas con transacciones reales vacían la base al terminar: si
+            # el rol Empleado no está, se carga acá.
+            empleado, _ = Rol.objects.get_or_create(
+                pk=2, defaults={"nombre_rol": "Empleado", "descripcion": "Empleado"}
+            )
+            cajero = crear_usuario(roles=[empleado], correo_usuario="cajero1@gama.com")
+            juan = ClienteViejo.objects.create(
+                nombre_cliente="Juan",
+                apellido_cliente="Pérez",
+                dni_cliente="30111222",
+                correo_cliente="juan.perez@correo.com",
+                telefono_cliente="3794111222",
+                baja=False,
+            )
+
+            def reserva(numero, cuando, estado):
+                return ReservaVieja.objects.create(
+                    cod_reserva=f"RVA-{numero:08d}",
+                    cliente=juan,
+                    fecha_hora=cuando,
+                    subtotal=Decimal("1000.00"),
+                    descuento_total=Decimal("200.00"),
+                    precio_total=Decimal("800.00"),
+                    estado=estado,
+                )
+
+            def venta(numero, cuando, **cambios):
+                datos = {
+                    "cod_venta": f"VTA-{numero:08d}",
+                    "usuario_id": cajero.pk,
+                    "fecha_hora": cuando,
+                    "metodo_de_pago": "Efectivo",
+                    "subtotal": Decimal("1000.00"),
+                    "descuento_total": Decimal("100.00"),
+                    "precio_total": Decimal("900.00"),
+                    "ganancia": Decimal("200.00"),
+                    "perdida": Decimal("0.00"),
+                    "estado": "Exitosa",
+                }
+                datos.update(cambios)
+                return VentaVieja.objects.create(**datos)
+
+            pendiente = reserva(1, momento(26, 9), "Pendiente")
+            confirmada = reserva(2, momento(26, 9, 30), "Confirmada")
+            anulada = reserva(3, momento(26, 10), "Anulada")
+            nulas = {"ganancia": Decimal("0.00"), "estado": "Anulada"}
+            defectuosa = venta(
+                1,
+                momento(27, 10, 30),
+                **nulas,
+                perdida=Decimal("700.00"),
+                razon_anulacion="Mercadería defectuosa",
+            )
+            devolucion = venta(2, momento(27, 11), **nulas, razon_anulacion="Devolución")
+            exitosa = venta(3, momento(27, 12))
+            de_la_reserva = venta(4, momento(26, 15), reserva=confirmada)
+
+            # Paso 1: aplicar la migración.
+            MigrationExecutor(connection).migrate(despues)
+            ventas = {v.pk: v for v in Venta.objects.all()}
+            assert (
+                ventas[defectuosa.pk].fecha_hora_anulacion,
+                ventas[defectuosa.pk].perdida_anulacion,
+                ventas[defectuosa.pk].ganancia,
+                ventas[defectuosa.pk].perdida,
+            ) == (momento(27, 10, 30), Decimal("700.00"), Decimal("0.00"), Decimal("0.00"))
+            assert (
+                ventas[devolucion.pk].fecha_hora_anulacion,
+                ventas[devolucion.pk].perdida_anulacion,
+            ) == (momento(27, 11), Decimal("0.00"))
+            for pk in (exitosa.pk, de_la_reserva.pk):
+                assert (ventas[pk].fecha_hora_anulacion, ventas[pk].perdida_anulacion) == (
+                    None,
+                    Decimal("0.00"),
+                )
+            reservas = {r.pk: r for r in Reserva.objects.all()}
+            assert reservas[pendiente.pk].fecha_hora_finalizacion is None
+            assert reservas[confirmada.pk].fecha_hora_finalizacion == momento(26, 15)
+            assert reservas[anulada.pk].fecha_hora_finalizacion == momento(26, 10)
+            assert [
+                reservas[r.pk].fecha_hora_reservado for r in (pendiente, confirmada, anulada)
+            ] == [momento(26, 9), momento(26, 9, 30), momento(26, 10)]
+
+            # Paso 2: deshacerla.
+            MigrationExecutor(connection).migrate(antes)
+            assert (
+                VentaVieja.objects.get(pk=defectuosa.pk).ganancia,
+                VentaVieja.objects.get(pk=defectuosa.pk).perdida,
+            ) == (Decimal("0.00"), Decimal("700.00"))
+            assert (
+                VentaVieja.objects.get(pk=devolucion.pk).ganancia,
+                VentaVieja.objects.get(pk=devolucion.pk).perdida,
+            ) == (Decimal("0.00"), Decimal("0.00"))
+            assert [
+                ReservaVieja.objects.get(pk=r.pk).fecha_hora
+                for r in (pendiente, confirmada, anulada)
+            ] == [momento(26, 9), momento(26, 9, 30), momento(26, 10)]
+        finally:
+            MigrationExecutor(connection).migrate(despues)

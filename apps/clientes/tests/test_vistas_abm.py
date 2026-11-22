@@ -166,11 +166,17 @@ def datos_modificacion(cliente, **cambios):
 
 
 def reservar(cliente, numero, estado):
-    """Guarda directamente en la base la reserva RVA-<numero> del cliente."""
+    """
+    Guarda directamente en la base la reserva RVA-<numero> del cliente; si no
+    está pendiente, finalizada una hora después (D-1054).
+    """
     return Reserva.objects.create(
         cod_reserva=f"RVA-{numero:08d}",
         cliente=cliente,
-        fecha_hora=timezone.make_aware(datetime(2026, 10, 26, 9)),
+        fecha_hora_reservado=timezone.make_aware(datetime(2026, 10, 26, 9)),
+        fecha_hora_finalizacion=(
+            None if estado == "Pendiente" else timezone.make_aware(datetime(2026, 10, 26, 10))
+        ),
         subtotal=Decimal("1000.00"),
         descuento_total=Decimal("200.00"),
         precio_total=Decimal("800.00"),

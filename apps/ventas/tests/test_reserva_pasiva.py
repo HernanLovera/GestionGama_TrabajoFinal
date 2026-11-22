@@ -686,7 +686,7 @@ class TestElEnlaceConUnidadesReservadas:
     ):
         """[CP-1690]"""
         d = obra_con_enlace(datos_paquete, 2)
-        Reserva.objects.filter(pk=d.reserva.pk).update(fecha_hora=en_hora(2026, 11, 8, 9))
+        Reserva.objects.filter(pk=d.reserva.pk).update(fecha_hora_reservado=en_hora(2026, 11, 8, 9))
         with freeze_time(DIEZ):
             assert oferta(CODIGO_OBRA) == {"CEM001": (Decimal("12"), [])}
             with django_capture_on_commit_callbacks(execute=True):
@@ -704,7 +704,7 @@ class TestElEnlaceConUnidadesReservadas:
     ):
         """[CP-1697] (agregado por la mutación 38 de ventas, respuesta 352)"""
         d = obra_con_enlace(datos_paquete, 2)
-        Reserva.objects.filter(pk=d.reserva.pk).update(fecha_hora=en_hora(2026, 11, 8, 9))
+        Reserva.objects.filter(pk=d.reserva.pk).update(fecha_hora_reservado=en_hora(2026, 11, 8, 9))
         with freeze_time(en_hora(2026, 11, 10, 8, 58)):
             orden = OrdenPago.crear_de_reserva(d.gerente, Reserva.objects.get(pk=d.reserva.pk))
         assert stock(d.bolsa) == Decimal("10")
@@ -750,7 +750,9 @@ class TestLaPaginaDelEnlaceConUnidadesReservadas:
 def vencida_el_8(datos_paquete, minuto=0):
     """CEM001 con Obra y la reserva RVA-00000004 de 2 bolsas, del 08/11/2026 a las 09:00."""
     d = cemento_reservado(datos_paquete, 2)
-    Reserva.objects.filter(pk=d.reserva.pk).update(fecha_hora=en_hora(2026, 11, 8, 9, minuto))
+    Reserva.objects.filter(pk=d.reserva.pk).update(
+        fecha_hora_reservado=en_hora(2026, 11, 8, 9, minuto)
+    )
     return d
 
 
@@ -850,7 +852,7 @@ class TestLasReservasVencidasEnLaPestana:
         """[CP-1696]"""
         d = vencida_el_8(datos_paquete)
         otra = guardar_reserva(5, d.carlos, [(d.bolsa, d.obra, "2", None)])
-        Reserva.objects.filter(pk=otra.pk).update(fecha_hora=en_hora(2026, 11, 8, 9, 40))
+        Reserva.objects.filter(pk=otra.pk).update(fecha_hora_reservado=en_hora(2026, 11, 8, 9, 40))
         client.force_login(d.gerente)
         with freeze_time(en_hora(2026, 11, 10, 8, 30)):
             assert client.get(reverse("ventas:ventas"), {"pestana": "reservas"}).status_code == 200

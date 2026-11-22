@@ -44,7 +44,7 @@ def datos(reserva):
     return (
         reserva.cod_reserva,
         reserva.cliente_id,
-        reserva.fecha_hora,
+        reserva.fecha_hora_reservado,
         reserva.estado,
         reserva.subtotal,
         reserva.descuento_total,
@@ -202,7 +202,9 @@ class TestCancelarLaReserva:
         assert cancelada.pk == reserva.pk
         assert cancelada.cod_reserva == "RVA-00000001"
         assert cancelada.estado == "Anulada"
+        assert cancelada.fecha_hora_finalizacion == en_noviembre(4, 10)
         assert en_la_base(reserva)[3] == "Anulada"
+        assert Reserva.objects.get(pk=reserva.pk).fecha_hora_finalizacion == en_noviembre(4, 10)
 
     def test_cancelar_no_cambia_el_resto(self, base, tor001, verano, cem001f, lat001):
         """[CP-793]"""
@@ -297,7 +299,9 @@ class TestCancelarLaReserva:
         """[CP-796] pasos 2 y 3"""
         reserva = pendiente(base, tor001, verano, numero=2)
         leida = Reserva.objects.get(pk=reserva.pk)
-        Reserva.objects.filter(pk=reserva.pk).update(estado="Confirmada")
+        Reserva.objects.filter(pk=reserva.pk).update(
+            estado="Confirmada", fecha_hora_finalizacion=en_noviembre(4, 10)
+        )
 
         error = rechazo(leida)
 

@@ -51,6 +51,7 @@ INSTALLED_APPS = [
     "apps.descuentos",
     "apps.pedidos",
     "apps.proveedores",
+    "apps.informes",
 ]
 
 AUTH_USER_MODEL = "usuarios.Usuario"
@@ -281,6 +282,13 @@ CELERY_BEAT_SCHEDULE = {
         # las 48 horas sin todas las respuestas, aunque nadie esté usando el
         # sistema.
         "schedule": crontab(minute=0),
+    },
+    "generar-informe-mensual": {
+        "task": "apps.informes.tasks.generar_informe_mensual",
+        # Todas las noches a las 00:10, después de las de descuentos y lotes:
+        # genera el informe del último mes cerrado si todavía no existe (el día
+        # 1, o la primera noche en que corre si ese día el servidor no estaba).
+        "schedule": crontab(hour=0, minute=10),
     },
 }
 

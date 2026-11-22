@@ -311,6 +311,9 @@ class TestCobrarLaReservaConMercadoPago:
         assert (orden.estado, orden.venta) == ("Aprobada", venta)
         assert stock("TOR001") == Decimal("28")
         assert estados()["RVA-00000001"] == "Confirmada"
+        # La fecha de finalización es la de la venta (D-1054).
+        reserva = Reserva.objects.get(cod_reserva="RVA-00000001")
+        assert reserva.fecha_hora_finalizacion == venta.fecha_hora == en_noviembre(10, 10, 2)
 
     def test_aprobar_termina_un_lote_que_tenia_otra_reserva(
         self, reservas_de_promociones, ana, anuncios, django_capture_on_commit_callbacks

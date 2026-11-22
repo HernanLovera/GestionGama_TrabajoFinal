@@ -518,3 +518,24 @@ class TestVerProductosDeReserva:
         assert "la reserva no existe." in texto(ver_productos(navegador, 99999))
         pk = reservas_de_pantalla.primera.pk
         assert reverse("ventas:productos_reserva", args=[pk]) == f"/ventas/reservas/{pk}/productos/"
+
+
+# ############################################################################
+# 22. LA FECHA DE FINALIZACIÓN DE LA RESERVA EN PANTALLA — D-1054, D-1055
+# ############################################################################
+
+
+class TestLaFechaDeFinalizacionEnPantalla:
+    def test_la_fecha_de_finalizacion_en_los_productos_de_una_reserva(
+        self, navegador, reservas_de_pantalla
+    ):
+        """[CP-1971]"""
+        segunda = texto(ver_productos(navegador, reservas_de_pantalla.segunda.pk))
+        assert "fecha y hora 04/11/2026 18:30" in segunda
+        assert "fecha de finalización 04/11/2026 19:00" in segunda
+
+        tercera = texto(ver_productos(navegador, reservas_de_pantalla.tercera.pk))
+        assert "fecha de finalización 05/11/2026 10:00" in tercera
+
+        primera = texto(ver_productos(navegador, reservas_de_pantalla.primera.pk))
+        assert "fecha de finalización" not in primera

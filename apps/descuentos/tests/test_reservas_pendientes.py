@@ -24,6 +24,7 @@ from unittest.mock import patch
 import pytest
 from django.core.exceptions import ValidationError
 from django.urls import reverse
+from django.db.models import F
 from django.utils import timezone
 
 from apps.clientes.models import Cliente
@@ -60,7 +61,7 @@ def guardar_reserva(numero, cliente, producto, descuento, cantidad, lote=None):
         subtotal=sub_total,
         descuento_total=monto,
         precio_total=sub_total - monto,
-        fecha_hora=timezone.make_aware(datetime(2026, 11, 10, 9)),
+        fecha_hora_reservado=timezone.make_aware(datetime(2026, 11, 10, 9)),
         estado=Reserva.Estado.PENDIENTE,
     )
     ItemReserva.objects.create(
@@ -200,7 +201,9 @@ class TestDescuentoEnReservaPendiente:
 
     def test_sin_reservas_pendientes_se_puede(self, datos):
         """[CP-961] paso 4"""
-        Reserva.objects.update(estado=Reserva.Estado.ANULADA)
+        Reserva.objects.update(
+            estado=Reserva.Estado.ANULADA, fecha_hora_finalizacion=F("fecha_hora_reservado")
+        )
 
         DescPorPlazo.objects.get(pk=datos["verano"].pk).desactivar()
         DescPorPlazo.objects.get(pk=datos["verano"].pk).dar_baja()
@@ -231,7 +234,7 @@ class TestPantallaConReservaPendiente:
     def test_al_confirmar_se_informa_el_rechazo(self, empleado, datos, anuncios):
         """[CP-962] paso 2"""
         Reserva.objects.filter(cod_reserva__in=["RVA-00000002", "RVA-00000003"]).update(
-            estado=Reserva.Estado.ANULADA
+            estado=Reserva.Estado.ANULADA, fecha_hora_finalizacion=F("fecha_hora_reservado")
         )
         vencimiento = datos["vencimiento"]
         ventana = empleado.get(
@@ -273,7 +276,9 @@ class TestPantallaConReservaPendiente:
 class TestCajaBlancaBajaConReservas:
     def test_al_confirmar_la_baja_de_un_plazo_aparecio_una_reserva(self, empleado, datos, anuncios):
         """[CP-1646]"""
-        Reserva.objects.filter(cod_reserva="RVA-00000001").update(estado=Reserva.Estado.ANULADA)
+        Reserva.objects.filter(cod_reserva="RVA-00000001").update(
+            estado=Reserva.Estado.ANULADA, fecha_hora_finalizacion=F("fecha_hora_reservado")
+        )
         verano = datos["verano"]
         ventana = empleado.get(
             reverse("descuentos:baja_plazo", args=[verano.pk]), HTTP_HX_REQUEST="true"

@@ -1,0 +1,265 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>{{ codigo }} — {{ titulo|capfirst }}</title>
+<style>
+  @page {
+    size: A4;
+    margin: 27mm 15mm 16mm 15mm;
+    @top-center { content: element(encabezado); }
+    @bottom-left { content: element(pie); }
+    @bottom-right {
+      content: "Página " counter(page) " de " counter(pages);
+      font-family: "Liberation Sans", Arial, Helvetica, sans-serif;
+      font-size: 7.5pt;
+      color: #555555;
+    }
+  }
+  body {
+    font-family: "Liberation Sans", Arial, Helvetica, sans-serif;
+    font-size: 8pt;
+    color: #333333;
+  }
+  .encabezado {
+    position: running(encabezado);
+    width: 100%;
+    border-bottom: 1.5px solid #1F3A5F;
+    padding-bottom: 2mm;
+  }
+  .encabezado table { width: 100%; border-collapse: collapse; }
+  .encabezado td { border: none; padding: 0; vertical-align: middle; }
+  .logo { width: 12mm; height: 12mm; margin-right: 3mm; }
+  .negocio { font-size: 15pt; font-weight: bold; color: #1F3A5F; }
+  .datos-negocio, .periodo { font-size: 7.5pt; color: #555555; }
+  .titulo { font-size: 12pt; font-weight: bold; color: #1F3A5F; text-align: right; }
+  .periodo { text-align: right; }
+  .pie { position: running(pie); font-size: 7.5pt; color: #555555; }
+  h2 { font-size: 10.5pt; color: #1F3A5F; margin: 3.5mm 0 1.5mm 0; }
+  .salto { break-before: page; }
+  .aviso {
+    border: 1px solid #1F3A5F;
+    background: #EEF2F7;
+    padding: 3mm;
+    margin: 3mm 0;
+    font-weight: bold;
+    color: #1F3A5F;
+  }
+  .sin-ventas { color: #555555; font-style: italic; margin: 2mm 0; }
+  .recuadros { width: 100%; border-collapse: collapse; }
+  .recuadros td {
+    border: 1px solid #C7D4E3;
+    background: #F4F6F9;
+    text-align: center;
+    padding: 2mm;
+    width: 25%;
+  }
+  .recuadro-nombre { font-size: 7.5pt; color: #555555; }
+  .recuadro-valor { font-size: 12pt; font-weight: bold; color: #1F3A5F; }
+  .recuadro-variacion { font-size: 7pt; }
+  table.datos { width: 100%; border-collapse: collapse; }
+  table.datos th, table.datos td { border: 1px solid #C7D4E3; padding: 0.6mm 1.5mm; }
+  table.datos th { background: #1F3A5F; color: #FFFFFF; text-align: left; }
+  table.datos td.numero, table.datos th.numero { text-align: right; white-space: nowrap; }
+  table.datos tr.grupo th { background: #E8EDF3; color: #1F3A5F; }
+  table.datos tr.total td { font-weight: bold; background: #F4F6F9; }
+  .mitades { width: 100%; }
+  .mitad { display: inline-block; width: 49%; vertical-align: top; }
+  .nota { font-size: 7pt; color: #555555; margin-top: 1mm; }
+  svg { width: 100%; }
+  .grafico-mensual { width: 88%; margin: 0 auto; }
+</style>
+</head>
+<body>
+
+<div class="encabezado">
+  <table>
+    <tr>
+      <td style="width: 14mm;"><img class="logo" src="{{ logo }}" alt="GestionGama+"></td>
+      <td>
+        <div class="negocio">GAMA FERRETERÍA</div>
+        <div class="datos-negocio">Dirección del local · CUIT 00-00000000-0 · Tel. (0000) 000-0000</div>
+      </td>
+      <td>
+        <div class="titulo">{{ titulo }}</div>
+        <div class="periodo">{{ periodo }}</div>
+      </td>
+    </tr>
+  </table>
+</div>
+<div class="pie">{{ pie }}</div>
+
+{% if sin_operaciones %}
+<div class="aviso">No se registraron operaciones en el período.</div>
+{% endif %}
+
+<h2>1. Resumen del período</h2>
+<table class="recuadros">
+  <tr>
+    {% for nombre, valor, variacion in recuadros %}
+    <td>
+      <div class="recuadro-nombre">{{ nombre }}</div>
+      <div class="recuadro-valor">{{ valor }}</div>
+      <div class="recuadro-variacion">{{ variacion }}</div>
+    </td>
+    {% endfor %}
+  </tr>
+</table>
+{% if not mensual %}<div class="nota">{{ anterior }}</div>{% endif %}
+
+<h2>2. Comparativo mensual</h2>
+{% if mensual %}
+<div class="mitades">
+  <div class="mitad">
+    <table class="datos">
+      <thead>
+        <tr><th colspan="3">{{ actual_titulo }}</th></tr>
+        <tr><th></th><th class="numero">Ventas</th><th class="numero">Reservas</th></tr>
+      </thead>
+      <tbody>
+        {% for nombre, ventas, reservas in actual %}
+        <tr><td>{{ nombre }}</td><td class="numero">{{ ventas }}</td><td class="numero">{{ reservas }}</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <div class="mitad">
+    <table class="datos">
+      <thead>
+        <tr><th colspan="3">{{ anterior_titulo }}</th></tr>
+        <tr><th></th><th class="numero">Ventas</th><th class="numero">Reservas</th></tr>
+      </thead>
+      <tbody>
+        {% for nombre, ventas, reservas in mes_anterior %}
+        <tr><td>{{ nombre }}</td><td class="numero">{{ ventas }}</td><td class="numero">{{ reservas }}</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+<div class="nota">Montos en pesos argentinos (ARS).</div>
+
+<h2>3. Operaciones: mes actual vs. mes anterior</h2>
+<div class="grafico-mensual">{{ graficos.operaciones|safe }}</div>
+
+<h2>4. Valores monetarios: mes actual vs. mes anterior</h2>
+<div class="mitades">
+  <div class="mitad">{{ graficos.ingresos|safe }}</div>
+  <div class="mitad">{{ graficos.perdidas|safe }}</div>
+</div>
+{% else %}
+{% for tabla in tablas %}
+<table class="datos">
+  <thead>
+    <tr><th></th>{% for columna in tabla.columnas %}<th class="numero">{{ columna }}</th>{% endfor %}</tr>
+  </thead>
+  <tbody>
+    {% for grupo, filas in tabla.grupos %}
+    <tr class="grupo"><th colspan="{{ tabla.columnas|length|add:1 }}">{{ grupo }}</th></tr>
+    {% for nombre, valores in filas %}
+    <tr><td>{{ nombre }}</td>{% for valor in valores %}<td class="numero">{{ valor }}</td>{% endfor %}</tr>
+    {% endfor %}
+    {% endfor %}
+  </tbody>
+</table>
+{% if not forloop.last %}<div style="height: 3mm;"></div>{% endif %}
+{% endfor %}
+<div class="nota">Montos en pesos argentinos (ARS). El margen bruto del total se calcula sobre los totales del período.</div>
+
+<div class="salto"></div>
+<h2>3. Evolución de operaciones</h2>
+{{ graficos.operaciones|safe }}
+
+<h2>4. Evolución de facturación y resultado neto</h2>
+{{ graficos.facturacion|safe }}
+
+<h2>5. Evolución de pérdidas</h2>
+{{ graficos.perdidas|safe }}
+{% endif %}
+
+<div class="salto"></div>
+<h2>{% if mensual %}5. Productos vendidos en el mes{% else %}6. Productos vendidos en el período{% endif %}</h2>
+{% if productos %}
+<table class="datos">
+  <thead>
+    <tr>
+      <th>Código</th><th>Producto</th><th>Categoría</th><th class="numero">Cantidad</th>
+      <th class="numero">Ventas c/ descuento</th><th class="numero">Desc. prom.</th><th class="numero">Facturado</th>
+    </tr>
+  </thead>
+  <tbody>
+    {% for codigo_producto, nombre, categoria, cantidad, con_descuento, promedio, facturado in productos %}
+    <tr>
+      <td>{{ codigo_producto }}</td><td>{{ nombre }}</td><td>{{ categoria }}</td>
+      <td class="numero">{{ cantidad }}</td><td class="numero">{{ con_descuento }}</td>
+      <td class="numero">{{ promedio }}</td><td class="numero">{{ facturado }}</td>
+    </tr>
+    {% endfor %}
+    <tr class="total">
+      <td></td><td>TOTAL</td><td></td><td></td>
+      <td class="numero">{{ total_con_descuento }}</td><td></td><td class="numero">{{ facturacion_total }}</td>
+    </tr>
+  </tbody>
+</table>
+<div class="nota">Ordenado por facturación. Cantidades en unidades, salvo que se indique otra unidad de medida. Descuentos otorgados en el período: {{ descuentos_otorgados }}.</div>
+{% else %}
+<div class="sin-ventas">No se registraron ventas en el período.</div>
+{% endif %}
+
+<h2>{% if mensual %}6{% else %}7{% endif %}. Ranking de productos (por facturación)</h2>
+{% if productos %}
+<div class="mitades">
+  <div class="mitad">
+    <table class="datos">
+      <thead>
+        <tr><th colspan="3">5 productos con mayor facturación</th></tr>
+        <tr><th>Producto</th><th class="numero">Cantidad</th><th class="numero">Facturado</th></tr>
+      </thead>
+      <tbody>
+        {% for nombre, cantidad, facturado in mayor %}
+        <tr><td>{{ nombre }}</td><td class="numero">{{ cantidad }}</td><td class="numero">{{ facturado }}</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <div class="mitad">
+    <table class="datos">
+      <thead>
+        <tr><th colspan="3">5 productos con menor facturación</th></tr>
+        <tr><th>Producto</th><th class="numero">Cantidad</th><th class="numero">Facturado</th></tr>
+      </thead>
+      <tbody>
+        {% for nombre, cantidad, facturado in menor %}
+        <tr><td>{{ nombre }}</td><td class="numero">{{ cantidad }}</td><td class="numero">{{ facturado }}</td></tr>
+        {% empty %}
+        <tr><td colspan="3">No hay otros productos vendidos en el período.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% else %}
+<div class="sin-ventas">No se registraron ventas en el período.</div>
+{% endif %}
+
+<div class="salto"></div>
+<h2>{% if mensual %}7{% else %}8{% endif %}. Facturación por categoría</h2>
+{% if categorias %}
+{{ graficos.categorias|safe }}
+<table class="datos">
+  <thead>
+    <tr><th>Categoría</th><th class="numero">Ítems vendidos</th><th class="numero">Facturado</th><th class="numero">Participación</th></tr>
+  </thead>
+  <tbody>
+    {% for nombre, items, facturado, participacion in categorias %}
+    <tr><td>{{ nombre }}</td><td class="numero">{{ items }}</td><td class="numero">{{ facturado }}</td><td class="numero">{{ participacion }}</td></tr>
+    {% endfor %}
+    <tr class="total"><td>TOTAL</td><td class="numero">{{ total_items }}</td><td class="numero">{{ facturacion_total }}</td><td class="numero">100,0 %</td></tr>
+  </tbody>
+</table>
+{% else %}
+<div class="sin-ventas">No se registraron ventas en el período.</div>
+{% endif %}
+
+</body>
+</html>

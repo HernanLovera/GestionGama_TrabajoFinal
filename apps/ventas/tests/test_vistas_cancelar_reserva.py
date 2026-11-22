@@ -27,6 +27,7 @@ from unittest.mock import patch
 import pytest
 from django.test import Client
 from django.urls import reverse
+from django.utils import timezone
 from freezegun import freeze_time
 
 from apps.inventario.models import Producto
@@ -224,14 +225,14 @@ class TestCancelar:
         assert (
             reserva.estado,
             reserva.cliente_id,
-            reserva.fecha_hora,
+            reserva.fecha_hora_reservado,
             reserva.subtotal,
             reserva.descuento_total,
             reserva.precio_total,
         ) == (
             "Anulada",
             reservas.juan.pk,
-            reservas.primera.fecha_hora,
+            reservas.primera.fecha_hora_reservado,
             reservas.primera.subtotal,
             reservas.primera.descuento_total,
             reservas.primera.precio_total,
@@ -298,7 +299,9 @@ class TestCancelar:
             if cambio == "cancelada":
                 cancelar_original(Reserva.objects.get(pk=esta.pk))
             else:
-                Reserva.objects.filter(pk=esta.pk).update(estado="Confirmada")
+                Reserva.objects.filter(pk=esta.pk).update(
+                    estado="Confirmada", fecha_hora_finalizacion=timezone.now()
+                )
             return cancelar_original(esta, *argumentos, **opciones)
 
         with patch.object(Reserva, "cancelar", otro_usuario_cambia_antes):

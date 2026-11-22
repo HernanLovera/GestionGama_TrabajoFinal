@@ -129,7 +129,7 @@ class TestAltaDeLaReserva:
             reserva.cod_reserva,
             reserva.cliente,
             reserva.estado,
-            reserva.fecha_hora,
+            reserva.fecha_hora_reservado,
             reserva.subtotal,
             reserva.descuento_total,
             reserva.precio_total,

@@ -20,10 +20,12 @@ permiso. La reposición automática se simula (D-43).
 
 import html
 import re
+from datetime import date
 from decimal import Decimal
 
 import pytest
 from django.urls import reverse
+from freezegun import freeze_time
 
 from apps.ventas.models import Venta
 
@@ -342,3 +344,42 @@ class TestFiltrosVentas:
         respuesta = filtrar(navegador, estado="", cajero="", fecha="", metodo_de_pago="", q="")
 
         assert codigos(respuesta) == TODAS
+
+
+# ############################################################################
+# 21. LA ANULACIÓN EN PANTALLA — D-1052, D-1053, D-1055
+# ############################################################################
+
+
+class TestLaAnulacionEnElDetalle:
+    def test_la_anulacion_en_el_detalle_de_la_lista(self, navegador, ventas_de_pantalla):
+        """[CP-1969]"""
+        # Paso 1: anular VTA-00000002 con el reloj en el 28/10/2026 a las 10:00.
+        with freeze_time(momento(28, 10)):
+            ventas_de_pantalla.segunda.anular(
+                "Mercadería defectuosa", None, fecha=date(2026, 10, 28)
+            )
+
+        # Paso 2: el detalle desplegable de cada venta.
+        segunda = texto(filtrar(navegador, q="VTA-00000002"))
+        tercera = texto(filtrar(navegador, q="VTA-00000003"))
+        primera = texto(filtrar(navegador, q="VTA-00000001"))
+
+        for dato in (
+            "ganancia $ 124,00",
+            "pérdida $ 0,00",
+            "mercadería defectuosa",
+            "pérdida por anulación $ 100,00",
+            "fecha de anulación 28/10/2026 10:00",
+        ):
+            assert dato in segunda, dato
+        for dato in (
+            "ganancia $ 79,20",
+            "pérdida $ 0,00",
+            "pérdida por anulación $ 0,00",
+            "fecha de anulación 28/10/2026 09:30",
+        ):
+            assert dato in tercera, dato
+        assert "ganancia $ 158,40" in primera and "pérdida $ 0,00" in primera
+        assert "pérdida por anulación" not in primera
+        assert "fecha de anulación" not in primera
