@@ -116,11 +116,22 @@ class TestConfirmarLaReserva:
         assert Producto.objects.get(pk=tornillos.pk).precio_venta == Decimal("2688.00")
 
         reserva = Reserva.objects.get(pk=datos.primera.pk)
-        with freeze_time(en_noviembre(10, 10)), django_capture_on_commit_callbacks(execute=True):
-            venta = reserva.confirmar(ana, "Efectivo")
+        # El reloj va 5 minutos adelante de la fecha y hora indicada: la venta y
+        # la finalización de la reserva toman la indicada.
+        with (
+            freeze_time(en_noviembre(10, 10, 5)),
+            django_capture_on_commit_callbacks(execute=True),
+        ):
+            venta = reserva.confirmar(ana, "Efectivo", en_noviembre(10, 10))
 
-        # También la reserva con la que se confirmó queda confirmada.
+        # También la reserva con la que se confirmó queda confirmada, con la
+        # fecha y hora de la venta como fecha de finalización (D-1054).
         assert reserva.estado == "Confirmada"
+        assert reserva.fecha_hora_finalizacion == en_noviembre(10, 10)
+        assert (
+            Reserva.objects.get(pk=reserva.pk).fecha_hora_finalizacion
+            == Venta.objects.get(pk=venta.pk).fecha_hora
+        )
         venta = Venta.objects.get(pk=venta.pk)
         assert (
             venta.cod_venta,

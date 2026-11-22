@@ -34,6 +34,7 @@ from django.core.mail.backends.locmem import EmailBackend
 from django.core.exceptions import ValidationError
 from django.db import connection, transaction
 from django.urls import reverse
+from django.db.models import F
 from django.utils import timezone
 from freezegun import freeze_time
 
@@ -123,7 +124,7 @@ def guardar_reserva(numero, cliente, renglones):
         subtotal=subtotal,
         descuento_total=descuento_total,
         precio_total=subtotal - descuento_total,
-        fecha_hora=en_hora(2026, 11, 10, 9),
+        fecha_hora_reservado=en_hora(2026, 11, 10, 9),
         estado=Reserva.Estado.PENDIENTE,
     )
     for item in items:
@@ -322,12 +323,20 @@ class TestCancelacionAutomatica:
         """[CP-949]"""
         items = list(datos.primera.items.values())
 
-        with django_capture_on_commit_callbacks(execute=True):
+        with (
+            django_capture_on_commit_callbacks(execute=True),
+            freeze_time(en_hora(2026, 11, 12, 0, 5)),
+        ):
             canceladas = cancelar_reservas_obsoletas(date(2026, 11, 12))
 
         assert [reserva.cod_reserva for reserva in canceladas] == ["RVA-00000001"]
         assert estados() == dict(PENDIENTES, **{"RVA-00000001": "Anulada"})
         primera = Reserva.objects.get(pk=datos.primera.pk)
+        assert primera.fecha_hora_finalizacion == en_hora(2026, 11, 12, 0, 5)
+        assert [
+            reserva.fecha_hora_finalizacion
+            for reserva in Reserva.objects.exclude(pk=datos.primera.pk).order_by("pk")
+        ] == [None, None]
         assert (primera.subtotal, primera.descuento_total, primera.precio_total) == (
             Decimal("4480.00"),
             Decimal("896.00"),
@@ -557,7 +566,9 @@ class TestCancelacionAutomatica:
         self, datos, anuncios, django_capture_on_commit_callbacks, estado
     ):
         """[CP-960] pasos 1 y 2"""
-        Reserva.objects.filter(pk=datos.primera.pk).update(estado=estado)
+        Reserva.objects.filter(pk=datos.primera.pk).update(
+            estado=estado, fecha_hora_finalizacion=F("fecha_hora_reservado")
+        )
 
         with django_capture_on_commit_callbacks(execute=True):
             assert cancelar_reservas_obsoletas(date(2026, 11, 12)) == []
@@ -724,7 +735,9 @@ class TestUnidadesReservadas:
 
         with freeze_time(diez):
             Reserva.objects.get(pk=datos.primera.pk).cancelar()
-        Reserva.objects.filter(pk=datos.tercera.pk).update(estado=Reserva.Estado.CONFIRMADA)
+        Reserva.objects.filter(pk=datos.tercera.pk).update(
+            estado=Reserva.Estado.CONFIRMADA, fecha_hora_finalizacion=F("fecha_hora_reservado")
+        )
         assert reservadas(datos, diez) == (Decimal("0"), Decimal("15"))
 
         datos.tornillos.refresh_from_db()
@@ -791,11 +804,17 @@ class TestCancelarLasReservasVencidas:
         assert cancelaciones(anuncios) == []
         assert mail.outbox == []
 
-        with django_capture_on_commit_callbacks(execute=True):
+        with (
+            django_capture_on_commit_callbacks(execute=True),
+            freeze_time(en_hora(2026, 11, 12, 9)),
+        ):
             canceladas = servicios.cancelar_reservas_vencidas(en_hora(2026, 11, 12, 9))
 
         assert sorted(r.cod_reserva for r in canceladas) == TRES
         assert estados() == {codigo: "Anulada" for codigo in TRES}
+        assert {r.fecha_hora_finalizacion for r in Reserva.objects.all()} == {
+            en_hora(2026, 11, 12, 9)
+        }
         for reserva in Reserva.objects.all():
             assert list(reserva.items.order_by("pk").values()) == items[reserva.pk]
             assert (
@@ -832,7 +851,9 @@ class TestCancelarLasReservasVencidas:
         """[CP-1665]"""
         with freeze_time(en_hora(2026, 11, 10, 10)):
             Reserva.objects.get(pk=datos.primera.pk).cancelar()
-        Reserva.objects.filter(pk=datos.tercera.pk).update(estado=Reserva.Estado.CONFIRMADA)
+        Reserva.objects.filter(pk=datos.tercera.pk).update(
+            estado=Reserva.Estado.CONFIRMADA, fecha_hora_finalizacion=F("fecha_hora_reservado")
+        )
 
         with django_capture_on_commit_callbacks(execute=True):
             canceladas = servicios.cancelar_reservas_vencidas(en_hora(2026, 11, 12, 9))

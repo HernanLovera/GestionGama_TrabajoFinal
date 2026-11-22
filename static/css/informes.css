@@ -1,0 +1,66 @@
+/*
+ * INFORMES - Gestion Gama
+ * ----------------------------------------------------------------------------
+ * Lo propio de la pantalla de informes: la ventana del informe, mas ancha que
+ * las otras, con el visor del PDF del navegador.
+ */
+
+.modal-caja-informe {
+    max-width: 920px;
+}
+
+.informe-visor {
+    display: block;
+    width: 100%;
+    height: 70vh;
+    margin-bottom: 16px;
+    border: 1px solid var(--card-border);
+}
+
+.informe-sin-visor {
+    margin: 0;
+    padding: 12px;
+    font-size: 0.75rem;
+}
+
+/* "Generar informe", a la derecha de la busqueda y la fecha. */
+.acciones-informes {
+    display: flex;
+    gap: 10px;
+    margin-left: auto;
+    align-self: flex-end;
+}
+
+/* La ventana del periodo del informe a pedido. */
+.modal-caja-periodo {
+    max-width: 520px;
+}
+
+.periodo-ayuda {
+    margin: 0 0 16px;
+    font-size: 0.75rem;
+    color: var(--texto-secundario);
+}
+
+.periodo-campos {
+    padding: 16px 20px;
+    margin-bottom: 16px;
+    border: 1px solid var(--card-border);
+}
+
+/* Las filas usan el estilo de los campos de las ventanas (modal-campo, en
+   modales.css): aca solo se separan la etiqueta y el campo y se ensancha el
+   campo para el MM/AAAA. */
+.periodo-fila {
+    justify-content: space-between;
+}
+
+.periodo-fila input {
+    width: 140px;
+    text-align: center;
+}
+
+.periodo-pregunta {
+    margin: 0 0 16px;
+    font-size: 0.8rem;
+}

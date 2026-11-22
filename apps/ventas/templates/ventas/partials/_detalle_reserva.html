@@ -23,8 +23,15 @@
     </div>
     <div class="venta-campo">
         <span class="etiqueta">Fecha y hora</span>
-        <span class="valor">{{ reserva.fecha_hora|date:"d/m/Y H:i" }}</span>
+        <span class="valor">{{ reserva.fecha_hora_reservado|date:"d/m/Y H:i" }}</span>
     </div>
+    {# Solo en una reserva confirmada o anulada. #}
+    {% if reserva.fecha_hora_finalizacion %}
+    <div class="venta-campo">
+        <span class="etiqueta">Fecha de finalización</span>
+        <span class="valor">{{ reserva.fecha_hora_finalizacion|date:"d/m/Y H:i" }}</span>
+    </div>
+    {% endif %}
     <div class="venta-campo">
         <span class="etiqueta">Estado</span>
         <span class="valor">

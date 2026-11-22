@@ -431,7 +431,7 @@ class EnlaceReserva(models.Model):
                 subtotal=subtotal,
                 descuento_total=descuento_total,
                 precio_total=subtotal - descuento_total,
-                fecha_hora=fecha_hora,
+                fecha_hora_reservado=fecha_hora,
                 estado=Reserva.Estado.PENDIENTE,
             )
             reserva.full_clean()

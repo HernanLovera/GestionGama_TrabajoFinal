@@ -171,6 +171,8 @@ class TestAdminVentas:
         assert "Ana López" in contenido
         assert "Efectivo" in contenido
         assert re.search(r"3\.?584,00", contenido)
+        assert "Fecha y hora de anulación" in contenido
+        assert "Pérdida por anulación" in contenido
         assert "TOR001" in contenido
         assert 'name="_save"' not in contenido
         assert editables_de_los_items(contenido) == []
@@ -180,6 +182,7 @@ class TestAdminVentas:
         assert "RVA-00000001" in contenido
         assert "Benítez" in contenido
         assert "Confirmada" in contenido
+        assert "Fecha y hora de finalización" in contenido
         assert "TOR001" in contenido
         assert 'name="_save"' not in contenido
         assert editables_de_los_items(contenido) == []

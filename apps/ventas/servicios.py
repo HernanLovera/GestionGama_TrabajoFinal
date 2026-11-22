@@ -99,7 +99,7 @@ def items_reservados(producto, ahora=None):
     return ItemReserva.objects.filter(
         producto=producto,
         reserva__estado=Reserva.Estado.PENDIENTE,
-        reserva__fecha_hora__gt=ahora - Reserva.DURACION,
+        reserva__fecha_hora_reservado__gt=ahora - Reserva.DURACION,
     ).exclude(reserva__ordenes_de_pago__estado=OrdenPago.Estado.PENDIENTE)
 
 
@@ -159,7 +159,7 @@ def cancelar_reservas_vencidas(ahora=None):
 
     ahora = ahora or timezone.now()
     vencidas = Reserva.objects.filter(
-        estado=Reserva.Estado.PENDIENTE, fecha_hora__lte=ahora - Reserva.DURACION
+        estado=Reserva.Estado.PENDIENTE, fecha_hora_reservado__lte=ahora - Reserva.DURACION
     ).order_by("pk")
     canceladas = []
     for reserva in vencidas:
@@ -169,7 +169,8 @@ def cancelar_reservas_vencidas(ahora=None):
             if not pendiente or bloqueada.orden_pendiente() is not None:
                 continue
             bloqueada.estado = Reserva.Estado.ANULADA
-            bloqueada.save(update_fields=["estado"])
+            bloqueada.fecha_hora_finalizacion = timezone.now()
+            bloqueada.save(update_fields=["estado", "fecha_hora_finalizacion"])
         operacion_realizada.send_robust(
             sender=None,
             usuario=None,
@@ -270,7 +271,8 @@ def cancelar_reservas_obsoletas(fecha=None):
             if not pendiente or bloqueada.orden_pendiente() is not None:
                 continue
             bloqueada.estado = Reserva.Estado.ANULADA
-            bloqueada.save(update_fields=["estado"])
+            bloqueada.fecha_hora_finalizacion = timezone.now()
+            bloqueada.save(update_fields=["estado", "fecha_hora_finalizacion"])
         operacion_realizada.send_robust(
             sender=None,
             usuario=None,

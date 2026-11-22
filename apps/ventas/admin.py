@@ -75,11 +75,11 @@ class VentaAdmin(admin.ModelAdmin):
 
 @admin.register(Reserva)
 class ReservaAdmin(admin.ModelAdmin):
-    list_display = ("cod_reserva", "fecha_hora", "cliente", "precio_total", "estado")
+    list_display = ("cod_reserva", "fecha_hora_reservado", "cliente", "precio_total", "estado")
     list_filter = ("estado",)
     search_fields = ("cod_reserva",)
     list_select_related = ("cliente",)
-    ordering = ("-fecha_hora",)
+    ordering = ("-fecha_hora_reservado",)
     inlines = (ItemReservaInline,)
 
     def has_add_permission(self, request):

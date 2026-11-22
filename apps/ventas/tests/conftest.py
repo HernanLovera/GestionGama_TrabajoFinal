@@ -11,12 +11,13 @@ directamente en la base: el módulo de clientes todavía no tiene operaciones
 """
 
 from contextlib import contextmanager
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 from types import SimpleNamespace
 from unittest.mock import patch
 
 import pytest
+from freezegun import freeze_time
 from django.test import Client
 from django.utils import timezone
 
@@ -63,6 +64,8 @@ def datos_venta(usuario, **cambios):
         "comentario": None,
         "notas_anulacion": None,
         "razon_anulacion": None,
+        "fecha_hora_anulacion": None,
+        "perdida_anulacion": Decimal("0.00"),
     }
     datos.update(cambios)
     return datos
@@ -98,13 +101,18 @@ def datos_reserva(cliente, **cambios):
     datos = {
         "cod_reserva": "RVA-00000001",
         "cliente": cliente,
-        "fecha_hora": momento(26, 9),
+        "fecha_hora_reservado": momento(26, 9),
+        "fecha_hora_finalizacion": None,
         "subtotal": Decimal("1000.00"),
         "descuento_total": Decimal("200.00"),
         "precio_total": Decimal("800.00"),
         "estado": "Pendiente",
     }
     datos.update(cambios)
+    # Una reserva confirmada o anulada tiene su fecha de finalización (D-1054):
+    # si no se indica, una hora después de hecha.
+    if datos["estado"] != "Pendiente" and datos["fecha_hora_finalizacion"] is None:
+        datos["fecha_hora_finalizacion"] = datos["fecha_hora_reservado"] + timedelta(hours=1)
     return datos
 
 
@@ -356,7 +364,7 @@ def ventas_de_pantalla(ana, productos_de_pantalla):
     Las ventas de la precondición común de las pantallas:
       VTA-00000001  27/10 10:30  Ana López    efectivo      2 TOR001     358,40  exitosa
       VTA-00000002  27/10 23:30  Bruno Díaz   Mercado Pago  2,5 kg CEM001F  224,00  exitosa
-      VTA-00000003  28/10 09:15  Ana López    efectivo      1 TOR001     179,20  anulada
+      VTA-00000003  28/10 09:15  Ana López    efectivo      1 TOR001     179,20  anulada el 28/10 09:30
     Carla Ruiz (empleada) no tiene ventas.
     """
     bruno = nuevo_usuario("Bruno", "Díaz", "gerente")
@@ -366,9 +374,10 @@ def ventas_de_pantalla(ana, productos_de_pantalla):
     )
     segunda = vender(bruno, [("CEM001F", Decimal("2.5"))], momento(27, 23, 30), "Mercado Pago")
     tercera = vender(ana, [("TOR001", Decimal("1"))], momento(28, 9, 15))
-    tercera.anular(
-        "Devolución", "El cliente se arrepintió", fecha=timezone.localdate(momento(28, 9, 15))
-    )
+    with freeze_time(momento(28, 9, 30)):  # la fecha de anulación es la del momento (D-1052)
+        tercera.anular(
+            "Devolución", "El cliente se arrepintió", fecha=timezone.localdate(momento(28, 9, 15))
+        )
     return SimpleNamespace(primera=primera, segunda=segunda, tercera=tercera, bruno=bruno)
 
 
@@ -394,12 +403,14 @@ def nuevo_cliente(nombre, apellido, dni, baja=False):
     )
 
 
-def reservar(numero, cliente, cuando, estado, cargas):
+def reservar(numero, cliente, cuando, estado, cargas, finalizada=None):
     """
     Guarda directamente en la base la reserva RVA-<numero> con sus items: cada
     carga es (producto, descuento o None, cantidad), al precio de venta del
     producto, con los datos del producto copiados y los importes que cuadran
-    (D-301, D-322, D-399). Todavía no hay una operación que cree reservas.
+    (D-301, D-322, D-399). Todavía no hay una operación que cree reservas. Una
+    confirmada o anulada lleva su fecha de finalización (D-1054): la indicada
+    o, si no, una hora después de hecha.
     """
     centavos = Decimal("0.01")
     items = []
@@ -427,7 +438,10 @@ def reservar(numero, cliente, cuando, estado, cargas):
     reserva = Reserva.objects.create(
         cod_reserva=f"RVA-{numero:08d}",
         cliente=cliente,
-        fecha_hora=cuando,
+        fecha_hora_reservado=cuando,
+        fecha_hora_finalizacion=(
+            None if estado == "Pendiente" else finalizada or cuando + timedelta(hours=1)
+        ),
         subtotal=subtotal,
         descuento_total=descuento_total,
         precio_total=subtotal - descuento_total,
@@ -443,8 +457,8 @@ def reservas_de_pantalla(ana, cliente, productos_de_pantalla):
     """
     Las reservas de la precondición común de la pestaña de reservas:
       RVA-00000001  03/11 10:00  Juan Pérez   pendiente   2 TOR001 (Primavera)          358,40
-      RVA-00000002  04/11 18:30  María Gómez  confirmada  2,5 kg CEM001F                 224,00
-      RVA-00000003  05/11 09:15  Juan Pérez   anulada     1 TOR001 (Primavera)          179,20
+      RVA-00000002  04/11 18:30  María Gómez  confirmada  2,5 kg CEM001F                 224,00  (el 04/11 19:00)
+      RVA-00000003  05/11 09:15  Juan Pérez   anulada     1 TOR001 (Primavera)          179,20  (el 05/11 10:00)
       RVA-00000004  05/11 11:00  Luis Acosta  pendiente   1 TOR001 (Primavera) + 1 kg CEM001F  268,80
     Luis Acosta está dado de baja; Pedro Díaz no tiene reservas.
     """
@@ -458,10 +472,20 @@ def reservas_de_pantalla(ana, cliente, productos_de_pantalla):
         1, cliente, en_noviembre(4, 10), "Pendiente", [(tornillo, primavera, Decimal("2"))]
     )
     segunda = reservar(
-        2, maria, en_noviembre(4, 18, 30), "Confirmada", [(cemento, None, Decimal("2.5"))]
+        2,
+        maria,
+        en_noviembre(4, 18, 30),
+        "Confirmada",
+        [(cemento, None, Decimal("2.5"))],
+        finalizada=en_noviembre(4, 19),
     )
     tercera = reservar(
-        3, cliente, en_noviembre(5, 9, 15), "Anulada", [(tornillo, primavera, Decimal("1"))]
+        3,
+        cliente,
+        en_noviembre(5, 9, 15),
+        "Anulada",
+        [(tornillo, primavera, Decimal("1"))],
+        finalizada=en_noviembre(5, 10),
     )
     cuarta = reservar(
         4,
@@ -532,7 +556,7 @@ def guardar_reserva_de_promocion(numero, cliente, renglones):
         subtotal=subtotal,
         descuento_total=descuento_total,
         precio_total=subtotal - descuento_total,
-        fecha_hora=en_noviembre(10, 9),
+        fecha_hora_reservado=en_noviembre(10, 9),
         estado=Reserva.Estado.PENDIENTE,
     )
     for item in items:

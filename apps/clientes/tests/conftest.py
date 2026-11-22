@@ -57,11 +57,15 @@ def guardar_cliente(nombre, apellido, dni, correo, telefono, baja=False):
 
 
 def reservar(cliente, numero, estado):
-    """Guarda directamente en la base la reserva RVA-<numero> del cliente, con ese estado."""
+    """
+    Guarda directamente en la base la reserva RVA-<numero> del cliente, con ese
+    estado; si no está pendiente, finalizada una hora después (D-1054).
+    """
     return Reserva.objects.create(
         cod_reserva=f"RVA-{numero:08d}",
         cliente=cliente,
-        fecha_hora=momento(26, 9),
+        fecha_hora_reservado=momento(26, 9),
+        fecha_hora_finalizacion=None if estado == "Pendiente" else momento(26, 10),
         subtotal=Decimal("1000.00"),
         descuento_total=Decimal("200.00"),
         precio_total=Decimal("800.00"),

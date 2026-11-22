@@ -170,7 +170,7 @@
 
         <span class="sidebar-grupo">Administracion</span>
 
-        <a href="#" class="sidebar-item" data-etiqueta="Informes de venta">
+        <a href="{% url 'informes:informes' %}" class="sidebar-item {% if request.resolver_match.app_name == 'informes' %}activo{% endif %}" data-etiqueta="Informes de venta" data-sin-carga>
             <span class="icono-caja">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
                      stroke-width="1.5" aria-hidden="true">

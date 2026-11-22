@@ -13,12 +13,16 @@ con estas pruebas. La reposición automática se simula (D-43).
 
 import html
 import re
+from datetime import date
 from decimal import Decimal
 
 from django.test import Client
 from django.urls import reverse
+from freezegun import freeze_time
 
 from apps.ventas.models import Venta
+
+from .conftest import momento
 
 
 def ver_productos(navegador, venta_pk):
@@ -109,3 +113,35 @@ class TestVerProductos:
         assert sin_sesion.url.startswith(reverse("usuarios:login"))
         assert "no tiene acceso" in sin_permiso and "vta-00000001" not in sin_permiso
         assert "la venta no existe." in inexistente
+
+
+# ############################################################################
+# 21. LA ANULACIÓN EN PANTALLA — D-1052, D-1053, D-1055
+# ############################################################################
+
+
+class TestLaAnulacionEnVerProductos:
+    def test_la_anulacion_en_la_ventana_de_una_venta(self, navegador, ventas_de_pantalla):
+        """[CP-1970]"""
+        # Paso 1: anular VTA-00000002 con el reloj en el 28/10/2026 a las 10:00.
+        with freeze_time(momento(28, 10)):
+            ventas_de_pantalla.segunda.anular(
+                "Mercadería defectuosa", None, fecha=date(2026, 10, 28)
+            )
+
+        # Paso 2: la ventana de VTA-00000002.
+        segunda = texto(ver_productos(navegador, ventas_de_pantalla.segunda.pk))
+        for dato in (
+            "ganancia $ 124,00",
+            "pérdida $ 0,00",
+            "razón de la anulación mercadería defectuosa",
+            "pérdida por anulación $ 100,00",
+            "fecha de anulación 28/10/2026 10:00",
+        ):
+            assert dato in segunda, dato
+
+        # Paso 3: la de VTA-00000001, exitosa.
+        primera = texto(ver_productos(navegador, ventas_de_pantalla.primera.pk))
+        assert "ganancia $ 158,40" in primera and "pérdida $ 0,00" in primera
+        assert "pérdida por anulación" not in primera
+        assert "fecha de anulación" not in primera

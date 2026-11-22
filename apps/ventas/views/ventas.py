@@ -151,7 +151,7 @@ def mostrar_reservas(request):
     else:
         filtros = {}
         consulta = consulta.none()
-    consulta = consulta.order_by("-fecha_hora", "-pk")
+    consulta = consulta.order_by("-fecha_hora_reservado", "-pk")
 
     total_resultados = consulta.count()
 

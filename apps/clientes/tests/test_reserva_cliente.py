@@ -632,7 +632,7 @@ class TestConfirmacionYRegistro:
             reserva.cod_reserva,
             reserva.cliente,
             reserva.estado,
-            reserva.fecha_hora,
+            reserva.fecha_hora_reservado,
             reserva.subtotal,
             reserva.descuento_total,
             reserva.precio_total,
@@ -947,7 +947,9 @@ class TestRecorridoCompletoDeLaReserva:
             "Laura", "Fernández", "33210987", "laura.fernandez@correo.com", "3758465522"
         )
         primera = guardar_reserva(1, laura, [(producto("TOR002"), verano, "4", None)])
-        Reserva.objects.filter(pk=primera.pk).update(fecha_hora=en_hora(2026, 2, 15, 9, 30))
+        Reserva.objects.filter(pk=primera.pk).update(
+            fecha_hora_reservado=en_hora(2026, 2, 15, 9, 30)
+        )
 
         # La página ofrece TOR002 sin las unidades de la otra reserva.
         assert [fila[:5] for fila in filas(abrir(cliente))][1][4] == "8"
@@ -958,7 +960,7 @@ class TestRecorridoCompletoDeLaReserva:
         assert (
             reserva.cliente,
             reserva.estado,
-            reserva.fecha_hora,
+            reserva.fecha_hora_reservado,
             reserva.subtotal,
             reserva.descuento_total,
             reserva.precio_total,
