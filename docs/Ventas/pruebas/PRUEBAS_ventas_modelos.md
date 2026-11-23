@@ -2596,7 +2596,7 @@ Respuestas del autor del 06/11/2026, en el paso 10a del plan del módulo (cancel
 <tr><th align="left">Datos de prueba</th><td colspan="2">Existe el cliente activo &quot;Benítez, Carlos&quot; (DNI 28456789, carlos.benitez@correo.com). Existe CEM001 &quot;Bolsa de cemento 25 kg&quot; (empaquetado, por peso, fraccionable, 12 bolsas en stock, umbral mínimo 5) con el plazo &quot;Obra&quot; (10 %, del 01/11 al 30/11) sobre CEM001. Existe la reserva pendiente RVA-00000004 de Carlos Benítez, del 08/11/2026 a las 09:00, de 2 bolsas de CEM001 con Obra.</td></tr>
 <tr><th rowspan="4" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>El 10/11/2026 a las 08:59, controlar la confirmación de RVA-00000004.</td></tr><tr><td>2</td><td>El 10/11/2026 a las 09:00, controlarla otra vez.</td></tr><tr><td>3</td><td>Controlarla otra vez.</td></tr>
 <tr><th align="left">Resultado esperado</th><td colspan="2">Paso 1: no hay error; RVA-00000004 sigue pendiente. Paso 2: &quot;La reserva RVA-00000004 se canceló: pasaron 48 horas desde que se hizo.&quot;; RVA-00000004 queda Anulada, con el anuncio &quot;Cancelación automática de reserva&quot;, detalle &quot;RVA-00000004 (pasaron 48 horas)&quot;, y el correo de la cancelación a Carlos Benítez. Paso 3: &quot;La reserva ya está anulada.&quot;; no hay otro anuncio ni otro correo.</td></tr>
-<tr><th align="left">Estado de la prueba</th><td colspan="2"></td></tr>
+<tr><th align="left">Estado de la prueba</th><td colspan="2">Aprobada</td></tr>
 </table>
 
 #### CP-1693 — Cancelar una reserva vencida
@@ -2611,7 +2611,7 @@ Respuestas del autor del 06/11/2026, en el paso 10a del plan del módulo (cancel
 <tr><th align="left">Datos de prueba</th><td colspan="2">Existe el cliente activo &quot;Benítez, Carlos&quot; (DNI 28456789, carlos.benitez@correo.com). Existe CEM001 &quot;Bolsa de cemento 25 kg&quot; (empaquetado, por peso, fraccionable, 12 bolsas en stock, umbral mínimo 5) con el plazo &quot;Obra&quot; (10 %, del 01/11 al 30/11) sobre CEM001. Existe la reserva pendiente RVA-00000004 de Carlos Benítez, del 08/11/2026 a las 09:00, de 2 bolsas de CEM001 con Obra.</td></tr>
 <tr><th rowspan="2" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>Cancelar RVA-00000004.</td></tr>
 <tr><th align="left">Resultado esperado</th><td colspan="2">&quot;La reserva RVA-00000004 se canceló: pasaron 48 horas desde que se hizo.&quot;; RVA-00000004 queda Anulada, con el anuncio &quot;Cancelación automática de reserva&quot; (no &quot;Cancelación de reserva&quot;) y el correo de la cancelación por vencida a Carlos Benítez.</td></tr>
-<tr><th align="left">Estado de la prueba</th><td colspan="2"></td></tr>
+<tr><th align="left">Estado de la prueba</th><td colspan="2">Aprobada</td></tr>
 </table>
 
 #### CP-1694 — Una reserva vencida con un cobro con Mercado Pago en curso
@@ -2626,7 +2626,7 @@ Respuestas del autor del 06/11/2026, en el paso 10a del plan del módulo (cancel
 <tr><th align="left">Datos de prueba</th><td colspan="2">Existe el cliente activo &quot;Benítez, Carlos&quot; (DNI 28456789, carlos.benitez@correo.com). Existe CEM001 &quot;Bolsa de cemento 25 kg&quot; (empaquetado, por peso, fraccionable, 12 bolsas en stock, umbral mínimo 5) con el plazo &quot;Obra&quot; (10 %, del 01/11 al 30/11) sobre CEM001. Existe la reserva pendiente RVA-00000004 de Carlos Benítez, del 08/11/2026 a las 09:00, de 2 bolsas de CEM001 con Obra, con una orden de Mercado Pago pendiente creada el 10/11/2026 a las 08:58, antes de que venciera la reserva (la orden vence a las 09:03).</td></tr>
 <tr><th rowspan="2" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>Controlar la confirmación de RVA-00000004.</td></tr>
 <tr><th align="left">Resultado esperado</th><td colspan="2">&quot;La reserva tiene un cobro con Mercado Pago en curso.&quot;; RVA-00000004 sigue pendiente y no hay anuncio ni correo.</td></tr>
-<tr><th align="left">Estado de la prueba</th><td colspan="2"></td></tr>
+<tr><th align="left">Estado de la prueba</th><td colspan="2">Aprobada</td></tr>
 </table>
 
 ### 28. La fecha de anulación y las fechas de la reserva (D-1052 a D-1054, D-1057)

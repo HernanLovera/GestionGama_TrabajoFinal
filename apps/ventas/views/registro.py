@@ -16,6 +16,7 @@ from apps.comun.operaciones import ejecutar_operacion
 from apps.inventario.models import formatear_decimal
 from apps.usuarios.servicios import tiene_permiso
 
+from ..auditoria import de_los_productos, despues_de_la_venta, fotos_de_la_venta
 from ..forms import (
     FIRMA,
     ROTO,
@@ -344,6 +345,8 @@ def cobrar_venta(request):
     ]
     total = sum((item.precio_total for item in items), Decimal("0"))
     detalle = f"Total $ {number_format(total, 2, force_grouping=True)} en efectivo"
+    vendidos = list(dict.fromkeys(item.cod_producto for item in items))
+    fotos = {}
     try:
         venta = ejecutar_operacion(
             request.user,
@@ -355,6 +358,8 @@ def cobrar_venta(request):
             metodo_de_pago,
             comentario,
             clave_cobro=clave_cobro,
+            antes=lambda: fotos_de_la_venta(fotos, de_los_productos(vendidos)),
+            despues=lambda venta: despues_de_la_venta(venta, fotos),
         )
     except ValidationError as error:
         # La venta cambió: un error general con su código. Los errores de un

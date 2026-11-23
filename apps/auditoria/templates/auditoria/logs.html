@@ -1,0 +1,155 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% comment %}
+  PANTALLA DE AUDITORIA - Gestion Gama
+  ----------------------------------------------------------------------------
+  Los logs de auditoria, del mas reciente al mas viejo, con la busqueda por ID
+  y los filtros por tipo de operacion, modulo, dia y usuario. Solo para el
+  gerente.
+
+  Tiene dos pestanas: "Logs", esta pantalla, y "Reportes", la de los reportes
+  de auditoria.
+
+  La barra superior, las pestanas, el panel de busqueda y la tabla son los de
+  todas las pantallas (pantallas.css); auditoria.css tiene lo propio.
+{% endcomment %}
+
+{% block title %}Auditoría - Gestion Gama{% endblock %}
+
+{% block extra_css %}
+    <link rel="stylesheet" href="{% static 'css/auditoria.css' %}">
+{% endblock %}
+
+{% block sidebar %}
+    {% include "partials/sidebar.html" %}
+{% endblock %}
+
+{% block clase_layout %}layout-contenido{% endblock %}
+
+{% block content %}
+
+{# ---------- Barra superior: titulo y contador ---------- #}
+<div class="barra-superior">
+    <div class="barra-izquierda">
+        <div class="pantalla-titulo">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                 stroke-width="1.5" aria-hidden="true">
+                <path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"></path>
+                <path d="M14 2v6h6M16 13H8M16 17H8M10 9H8"></path>
+            </svg>
+            <h1>Auditoría</h1>
+            {% comment %}
+              El contador se actualiza junto con la tabla: al estar fuera del
+              fragmento que HTMX reemplaza, la respuesta lo trae marcado con
+              hx-swap-oob.
+            {% endcomment %}
+            <span class="contador" id="contador-logs">
+                {{ total_resultados }} log{{ total_resultados|pluralize }}
+            </span>
+        </div>
+    </div>
+</div>
+
+<div class="pestanas" role="tablist">
+    <a class="pestana activa" role="tab" aria-selected="true"
+       href="{% url 'auditoria:logs' %}" data-sin-carga>Logs</a>
+    <a class="pestana" role="tab" aria-selected="false"
+       href="{% url 'auditoria:reportes' %}" data-sin-carga>Reportes</a>
+</div>
+
+{% comment %}
+  ---------- Busqueda y filtros ----------
+
+  Un unico formulario GET que HTMX envia al escribir en la busqueda (con una
+  pausa desde la ultima tecla) o al cambiar un filtro, reemplazando solo la
+  tabla; los filtros se combinan y quedan en la direccion.
+{% endcomment %}
+<form method="get"
+      id="form-filtros"
+      action="{% url 'auditoria:logs' %}"
+      hx-get="{% url 'auditoria:logs' %}"
+      hx-target="#tabla-logs"
+      hx-swap="outerHTML"
+      hx-push-url="true"
+      hx-trigger="change[target.id != 'f-buscar'], submit, input changed delay:400ms from:#f-buscar"
+      data-sin-carga>
+    <div class="panel">
+        <div class="panel-cuerpo">
+            <div class="fila-busqueda">
+                <div class="campo-filtro campo-buscar">
+                    <label for="f-buscar">Buscar</label>
+                    <div class="buscar-envoltorio">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                             stroke-width="2" aria-hidden="true">
+                            <circle cx="11" cy="11" r="8"></circle>
+                            <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+                        </svg>
+                        <input type="search" id="f-buscar" name="q"
+                               value="{{ filtros.q }}" inputmode="numeric"
+                               placeholder="Buscar por ID del log">
+                    </div>
+                </div>
+
+                <div class="campo-filtro">
+                    <label for="f-tipo">Tipo de operación</label>
+                    <select id="f-tipo" name="tipo">
+                        {% for valor, etiqueta in formulario.fields.tipo.choices %}
+                        <option value="{{ valor }}"{% if valor == filtros.tipo %} selected{% endif %}>{{ etiqueta }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+
+                <div class="campo-filtro">
+                    <label for="f-modulo">Módulo</label>
+                    <select id="f-modulo" name="modulo">
+                        {% for valor, etiqueta in formulario.fields.modulo.choices %}
+                        <option value="{{ valor }}"{% if valor == filtros.modulo %} selected{% endif %}>{{ etiqueta }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+
+                <div class="campo-filtro">
+                    <label for="f-fecha">Fecha</label>
+                    {# El calendario del navegador entrega la fecha en formato ISO. #}
+                    <input type="date" id="f-fecha" name="fecha"
+                           value="{{ filtros.fecha|date:'Y-m-d' }}">
+                </div>
+
+                <div class="campo-filtro">
+                    <label for="f-usuario">Usuario</label>
+                    <select id="f-usuario" name="usuario">
+                        {% for valor, etiqueta in formulario.fields.usuario.choices %}
+                        <option value="{{ valor }}"{% if valor == filtros.usuario %} selected{% endif %}>{{ etiqueta }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+
+                <button type="button" class="btn-limpiar"
+                        onclick="limpiarFiltros()">Limpiar filtros</button>
+            </div>
+        </div>
+    </div>
+</form>
+
+{% include "auditoria/partials/_tabla_logs.html" %}
+
+<script>
+    /**
+     * Vacia la busqueda y la fecha, vuelve los filtros a "Todos" y pide de
+     * nuevo la lista, sin recargar la pagina. Cambiar los valores por codigo
+     * no emite el evento "change" que el formulario escucha: se envia a mano.
+     */
+    function limpiarFiltros() {
+        const formulario = document.getElementById("form-filtros");
+        if (!formulario) return;
+        formulario.querySelector("#f-buscar").value = "";
+        formulario.querySelector("#f-tipo").value = "";
+        formulario.querySelector("#f-modulo").value = "";
+        formulario.querySelector("#f-fecha").value = "";
+        formulario.querySelector("#f-usuario").value = "";
+        htmx.trigger(formulario, "submit");
+    }
+</script>
+
+{% endblock %}

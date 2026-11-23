@@ -23,6 +23,12 @@ from django.views.decorators.http import require_POST
 from apps.comun.operaciones import ejecutar_operacion, operacion_realizada
 from apps.usuarios.servicios import tiene_permiso
 
+from ..auditoria import (
+    antes_de_la_orden,
+    confirmar_con_logs,
+    despues_de_la_venta,
+    fotos_de_la_venta,
+)
 from ..forms import AvisoPasarelaForm, OrdenCajeroForm, SimularPagoForm
 from ..models import OrdenPago
 from ..pasarela import firma_valida, firmar_aviso
@@ -41,18 +47,25 @@ def aprobar_y_anunciar(orden):
     """
     if orden.reserva_id is None:
         total = number_format(orden.precio_total, 2, force_grouping=True)
+        fotos = {}
         ejecutar_operacion(
             orden.usuario,
             "Registro de venta",
             f"Total $ {total} con Mercado Pago",
             orden.aprobar,
+            antes=lambda: fotos_de_la_venta(fotos, antes_de_la_orden(orden)),
+            despues=lambda venta: despues_de_la_venta(venta, fotos),
         )
         return
 
     # El detalle del éxito lleva el código de la venta, que se conoce al final.
     cod_reserva = orden.reserva.cod_reserva
     try:
-        venta = orden.aprobar()
+        # La confirmación y la venta dejan su log, juntos; los productos, como
+        # estaban antes de crear la orden.
+        venta = confirmar_con_logs(
+            orden.usuario, orden.reserva, orden.aprobar, lambda: antes_de_la_orden(orden)
+        )
     except ValidationError:
         raise
     except Exception as falla:

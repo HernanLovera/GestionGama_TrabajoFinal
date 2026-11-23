@@ -1,0 +1,118 @@
+{% comment %}
+  TABLA DE LOGS - Gestion Gama
+  ----------------------------------------------------------------------------
+  Cada log con su ID, el dia y la hora (con los segundos), el tipo de
+  operacion, la operacion, el modulo, quien la hizo ("Sistema" si fue una
+  operacion automatica) y el boton "Ver", que abre la ventana del log.
+
+  El id "tabla-logs" es el destino de los intercambios de HTMX. Al buscar o
+  filtrar, la respuesta trae tambien el contador del encabezado, marcado para
+  reemplazar al de la pantalla.
+{% endcomment %}
+
+{% if request.htmx %}
+<span class="contador" id="contador-logs" hx-swap-oob="true">
+    {{ total_resultados }} log{{ total_resultados|pluralize }}
+</span>
+{% endif %}
+
+<div class="panel" id="tabla-logs">
+    <div class="tabla-envoltorio">
+        <table class="tabla tabla-logs">
+            <thead>
+                <tr>
+                    <th>ID del log</th>
+                    <th>Fecha</th>
+                    <th>Hora</th>
+                    <th>Tipo de operación</th>
+                    <th>Operación</th>
+                    <th>Módulo</th>
+                    <th>Usuario</th>
+                    <th class="centro">Acciones</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for log in logs %}
+                <tr>
+                    <td class="mono">{{ log.pk }}</td>
+                    <td>{{ log.fecha_hora|date:"d/m/Y" }}</td>
+                    <td>{{ log.fecha_hora|date:"H:i:s" }}</td>
+                    <td>{{ log.tipo_operacion }}</td>
+                    <td>{{ log.operacion }}</td>
+                    <td>{{ log.modulo }}</td>
+                    <td>{{ log.nombre_usuario }}</td>
+                    <td class="centro">
+                        <button type="button" class="btn-lista-productos"
+                                hx-get="{% url 'auditoria:ver_log' log.pk %}"
+                                hx-target="#modal-contenedor" hx-swap="innerHTML"
+                                data-sin-carga>
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                                 stroke-width="1.6" aria-hidden="true">
+                                <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path>
+                                <circle cx="12" cy="12" r="3"></circle>
+                            </svg>
+                            Ver
+                        </button>
+                    </td>
+                </tr>
+                {% empty %}
+                <tr>
+                    <td colspan="8">
+                        <div class="estado-vacio">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                                 stroke-width="1.5" aria-hidden="true">
+                                <path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"></path>
+                                <path d="M14 2v6h6M16 13H8M16 17H8M10 9H8"></path>
+                            </svg>
+                            {% if hay_logs %}
+                            <p>No se encontraron logs.</p>
+                            {% else %}
+                            <p>Todavía no hay logs.</p>
+                            {% endif %}
+                        </div>
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+
+    {% if pagina.paginator.num_pages > 1 %}
+    <div class="tabla-pie">
+        <div class="paginacion">
+            {% if pagina.has_previous %}
+                <a class="pagina" aria-label="Pagina anterior"
+                   href="?page={{ pagina.previous_page_number }}{% if querystring %}&amp;{{ querystring }}{% endif %}"
+                   hx-get="?page={{ pagina.previous_page_number }}{% if querystring %}&amp;{{ querystring }}{% endif %}"
+                   hx-target="#tabla-logs" hx-swap="outerHTML"
+                   hx-push-url="true" data-sin-carga>&lsaquo;</a>
+            {% else %}
+                <button type="button" class="pagina" disabled aria-label="Pagina anterior">&lsaquo;</button>
+            {% endif %}
+
+            {% for numero in rango_paginas %}
+                {% if numero == elipsis %}
+                    <button type="button" class="pagina" disabled>{{ numero }}</button>
+                {% else %}
+                    <a class="pagina{% if numero == pagina.number %} activa{% endif %}"
+                       {% if numero == pagina.number %}aria-current="page"{% endif %}
+                       href="?page={{ numero }}{% if querystring %}&amp;{{ querystring }}{% endif %}"
+                       hx-get="?page={{ numero }}{% if querystring %}&amp;{{ querystring }}{% endif %}"
+                       hx-target="#tabla-logs" hx-swap="outerHTML"
+                       hx-push-url="true" data-sin-carga>{{ numero }}</a>
+                {% endif %}
+            {% endfor %}
+
+            {% if pagina.has_next %}
+                <a class="pagina" aria-label="Pagina siguiente"
+                   href="?page={{ pagina.next_page_number }}{% if querystring %}&amp;{{ querystring }}{% endif %}"
+                   hx-get="?page={{ pagina.next_page_number }}{% if querystring %}&amp;{{ querystring }}{% endif %}"
+                   hx-target="#tabla-logs" hx-swap="outerHTML"
+                   hx-push-url="true" data-sin-carga>&rsaquo;</a>
+            {% else %}
+                <button type="button" class="pagina" disabled aria-label="Pagina siguiente">&rsaquo;</button>
+            {% endif %}
+        </div>
+    </div>
+    {% endif %}
+</div>

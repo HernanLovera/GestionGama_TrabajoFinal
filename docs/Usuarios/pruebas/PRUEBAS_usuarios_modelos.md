@@ -1020,7 +1020,7 @@ Los casos y las decisiones continúan la numeración global (CP-1083 y D-559 en 
 <tr><th align="left">Datos de prueba</th><td colspan="2">Base de prueba con los roles iniciales (Gerente y Empleado). Datos del registro de Juan Pérez: nombre &quot;Juan&quot;, apellido &quot;Pérez&quot;, DNI &quot;30123456&quot;, correo &quot;juan.perez@gmail.com&quot;, teléfono &quot;3874123456&quot;, dirección &quot;Av. Belgrano 1250, Salta&quot; y contraseña &quot;Ferre#2026&quot;. Juan Pérez se registró a las 10:00.</td></tr>
 <tr><th rowspan="3" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>Se crea por otro medio una cuenta activa con el DNI 30123456 (y otro correo); a las 10:30, confirmar con el código del registro de Juan.</td></tr><tr><td>2</td><td>En otra situación inicial, lo mismo, con una cuenta con el correo juan.perez@gmail.com (y otro DNI).</td></tr>
 <tr><th align="left">Resultado esperado</th><td colspan="2">En los dos pasos se rechaza con &quot;El enlace de confirmación no es válido o venció. Regístrese nuevamente.&quot;, el registro de Juan pasa a &quot;Vencido&quot; y la única cuenta es la creada por otro medio.</td></tr>
-<tr><th align="left">Estado de la prueba</th><td colspan="2"></td></tr>
+<tr><th align="left">Estado de la prueba</th><td colspan="2">Aprobada</td></tr>
 </table>
 
 #### CP-1654 — Dos registros con Google al mismo tiempo
@@ -1035,7 +1035,7 @@ Los casos y las decisiones continúan la numeración global (CP-1083 y D-559 en 
 <tr><th align="left">Datos de prueba</th><td colspan="2">Existen los roles Gerente y Empleado. Datos del registro con Google de Juan Pérez: cuenta de Google &quot;google-123&quot;, nombre &quot;Juan&quot;, apellido &quot;Pérez&quot;, DNI &quot;30123456&quot;, correo &quot;juan.perez@gmail.com&quot;, teléfono &quot;3874123456&quot;, dirección &quot;Av. Belgrano 1250, Salta&quot;.</td></tr>
 <tr><th rowspan="3" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>Iniciar el registro con Google de Juan Pérez en una conexión, sin terminar su transacción; en otra, registrar con la misma cuenta de Google, otro DNI (32000000) y otro correo (otro@gmail.com); terminar la primera.</td></tr><tr><td>2</td><td>En otra situación inicial, lo mismo, con otra cuenta de Google (google-456), el mismo DNI y otro correo (otro@gmail.com).</td></tr>
 <tr><th align="left">Resultado esperado</th><td colspan="2">En los dos pasos, el segundo registro espera a que termine el primero y después informa: en el paso 1, &quot;Esa cuenta de Google ya está registrada. Inicie sesión con Google.&quot;; en el paso 2, &quot;Ya existe una cuenta con ese DNI.&quot;. Queda una sola cuenta, la de Juan Pérez.</td></tr>
-<tr><th align="left">Estado de la prueba</th><td colspan="2"></td></tr>
+<tr><th align="left">Estado de la prueba</th><td colspan="2">Aprobada</td></tr>
 </table>
 
 ---

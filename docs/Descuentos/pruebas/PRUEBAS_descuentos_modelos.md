@@ -1467,7 +1467,7 @@ Los casos de esta sección pasaron al documento del modelo de inventario, secci�
 <tr><th align="left">Datos de prueba</th><td colspan="2">Existe el empaquetado TOR001 en el descuento por plazo &quot;Verano&quot; (20 %, del 01/01 al 31/03, activo; para activar, inactivo).</td></tr>
 <tr><th rowspan="4" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>Leer &quot;Verano&quot;; otro usuario lo da de baja; con lo leído, modificarlo a &quot;Verano 2027&quot; y 25 %.</td></tr><tr><td>2</td><td>Lo mismo, activándolo.</td></tr><tr><td>3</td><td>Lo mismo, desactivándolo.</td></tr>
 <tr><th align="left">Resultado esperado</th><td colspan="2">En los tres pasos se rechaza con &quot;El descuento está dado de baja.&quot;. &quot;Verano&quot; sigue dado de baja, con su nombre y su porcentaje.</td></tr>
-<tr><th align="left">Estado de la prueba</th><td colspan="2"></td></tr>
+<tr><th align="left">Estado de la prueba</th><td colspan="2">Aprobada</td></tr>
 </table>
 
 #### CP-1637 — Un descuento por expiración dado de baja mientras tanto
@@ -1482,7 +1482,7 @@ Los casos de esta sección pasaron al documento del modelo de inventario, secci�
 <tr><th align="left">Datos de prueba</th><td colspan="2">Existe el empaquetado expirable LAT004 con su descuento &quot;Vencimiento latex&quot; (25 %, 10 días de anticipación).</td></tr>
 <tr><th rowspan="2" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>Leer &quot;Vencimiento latex&quot;; otro usuario lo da de baja; con lo leído, modificarlo a &quot;Vencimiento latex 2027&quot;, 30 % y 12 días.</td></tr>
 <tr><th align="left">Resultado esperado</th><td colspan="2">Se rechaza con &quot;El descuento está dado de baja.&quot;. El descuento sigue dado de baja, con 25 % y 10 días.</td></tr>
-<tr><th align="left">Estado de la prueba</th><td colspan="2"></td></tr>
+<tr><th align="left">Estado de la prueba</th><td colspan="2">Aprobada</td></tr>
 </table>
 
 #### CP-1638 — La baja conserva lo que otro modificó mientras tanto
@@ -1497,7 +1497,7 @@ Los casos de esta sección pasaron al documento del modelo de inventario, secci�
 <tr><th align="left">Datos de prueba</th><td colspan="2">Existen el descuento por plazo &quot;Verano&quot; (20 %) sobre TOR001 y el descuento por expiración &quot;Vencimiento latex&quot; (25 %, 10 días) de LAT004.</td></tr>
 <tr><th rowspan="3" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>Leer &quot;Verano&quot;; otro usuario lo modifica a &quot;Nuevo nombre&quot; y 30 %; con lo leído, darlo de baja.</td></tr><tr><td>2</td><td>Lo mismo con &quot;Vencimiento latex&quot; (y 12 días).</td></tr>
 <tr><th align="left">Resultado esperado</th><td colspan="2">En los dos, el descuento queda dado de baja con &quot;Nuevo nombre&quot; y 30 %.</td></tr>
-<tr><th align="left">Estado de la prueba</th><td colspan="2"></td></tr>
+<tr><th align="left">Estado de la prueba</th><td colspan="2">Aprobada</td></tr>
 </table>
 
 #### CP-1639 — Una falla al revisar las reservas no corta la tarea
@@ -1512,7 +1512,7 @@ Los casos de esta sección pasaron al documento del modelo de inventario, secci�
 <tr><th align="left">Datos de prueba</th><td colspan="2">Existe LAT004 con su descuento &quot;Vencimiento latex&quot; (25 %, 10 días) y un lote de 30 que vence en 15 días (inactivo).</td></tr>
 <tr><th rowspan="2" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>Ejecutar la tarea diaria a los 5 días (el lote entra en la anticipación).</td></tr>
 <tr><th align="left">Resultado esperado</th><td colspan="2">No se informa ningún error. El descuento queda &quot;Activo&quot; y el registro dice &quot;No se pudieron revisar las reservas.&quot;.</td></tr>
-<tr><th align="left">Estado de la prueba</th><td colspan="2"></td></tr>
+<tr><th align="left">Estado de la prueba</th><td colspan="2">Aprobada</td></tr>
 </table>
 
 ### 33. El reparto con los lotes reservados (D-939)

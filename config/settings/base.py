@@ -52,6 +52,7 @@ INSTALLED_APPS = [
     "apps.pedidos",
     "apps.proveedores",
     "apps.informes",
+    "apps.auditoria",
 ]
 
 AUTH_USER_MODEL = "usuarios.Usuario"

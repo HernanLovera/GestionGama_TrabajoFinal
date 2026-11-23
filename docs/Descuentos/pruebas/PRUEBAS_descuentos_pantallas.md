@@ -2063,7 +2063,7 @@ Los casos de esta sección pasaron al documento de pantallas de inventario, secc
 <tr><th align="left">Datos de prueba</th><td colspan="2">Existen los empaquetados activos TOR001 &quot;Caja de tornillos 6x40&quot; y TOR002 &quot;Caja de tornillos 8x60&quot;. Datos del alta: nombre &quot;Verano&quot;, porcentaje 20, inicio &quot;01/01&quot;, finalización &quot;31/03&quot;, con TOR001 y TOR002.</td></tr>
 <tr><th rowspan="2" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>Confirmar el alta, mientras otro usuario da de baja TOR002 entre la validación del formulario y el registro.</td></tr>
 <tr><th align="left">Resultado esperado</th><td colspan="2">No se recarga la pantalla. El formulario muestra el error en los productos. No se registra el descuento ni se anuncia nada.</td></tr>
-<tr><th align="left">Estado de la prueba</th><td colspan="2"></td></tr>
+<tr><th align="left">Estado de la prueba</th><td colspan="2">Aprobada</td></tr>
 </table>
 
 #### CP-1641 — Al confirmar la modificación de un plazo, el descuento se dio de baja
@@ -2078,7 +2078,7 @@ Los casos de esta sección pasaron al documento de pantallas de inventario, secc
 <tr><th align="left">Datos de prueba</th><td colspan="2">Existe el descuento por plazo &quot;Verano&quot; (20 %) sobre TOR001. Datos nuevos: nombre &quot;Verano 2027&quot;, porcentaje 25.</td></tr>
 <tr><th rowspan="2" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>Confirmar la modificación, mientras otro usuario da de baja &quot;Verano&quot; entre el control de la pantalla y el guardado.</td></tr>
 <tr><th align="left">Resultado esperado</th><td colspan="2">No se recarga la pantalla. El formulario muestra &quot;El descuento está dado de baja.&quot; arriba. &quot;Verano&quot; sigue dado de baja, con su nombre y su porcentaje. No se anuncia nada.</td></tr>
-<tr><th align="left">Estado de la prueba</th><td colspan="2"></td></tr>
+<tr><th align="left">Estado de la prueba</th><td colspan="2">Aprobada</td></tr>
 </table>
 
 #### CP-1642 — Al confirmar la modificación de un descuento por expiración, se dio de baja
@@ -2093,7 +2093,7 @@ Los casos de esta sección pasaron al documento de pantallas de inventario, secc
 <tr><th align="left">Datos de prueba</th><td colspan="2">Existe el empaquetado expirable LAT004 con su descuento &quot;Vencimiento latex&quot; (25 %, 10 días). Datos nuevos: nombre &quot;Vencimiento latex 2027&quot;, porcentaje 30 y 12 días de anticipación.</td></tr>
 <tr><th rowspan="2" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>Confirmar la modificación, mientras otro usuario da de baja &quot;Vencimiento latex&quot; entre el control de la pantalla y el guardado.</td></tr>
 <tr><th align="left">Resultado esperado</th><td colspan="2">No se recarga la pantalla. El formulario muestra &quot;El descuento está dado de baja.&quot; arriba. El descuento sigue dado de baja, con 25 % y 10 días. No se anuncia nada.</td></tr>
-<tr><th align="left">Estado de la prueba</th><td colspan="2"></td></tr>
+<tr><th align="left">Estado de la prueba</th><td colspan="2">Aprobada</td></tr>
 </table>
 
 #### CP-1643 — Activar o desactivar un descuento que se dio de baja en ese instante
@@ -2108,7 +2108,7 @@ Los casos de esta sección pasaron al documento de pantallas de inventario, secc
 <tr><th align="left">Datos de prueba</th><td colspan="2">Existe el descuento por plazo &quot;Verano&quot; (20 %) sobre TOR001: inactivo para el paso 1, activo para el paso 2.</td></tr>
 <tr><th rowspan="3" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>Activar &quot;Verano&quot;, mientras otro usuario lo da de baja entre el control de la pantalla y el guardado.</td></tr><tr><td>2</td><td>Lo mismo, desactivándolo.</td></tr>
 <tr><th align="left">Resultado esperado</th><td colspan="2">En los dos, la pantalla se recarga con &quot;El descuento está dado de baja.&quot; arriba de la lista. &quot;Verano&quot; sigue dado de baja. No se anuncia nada.</td></tr>
-<tr><th align="left">Estado de la prueba</th><td colspan="2"></td></tr>
+<tr><th align="left">Estado de la prueba</th><td colspan="2">Aprobada</td></tr>
 </table>
 
 #### CP-1644 — Al registrar el alta manual, otro le creó un descuento al producto
@@ -2123,7 +2123,7 @@ Los casos de esta sección pasaron al documento de pantallas de inventario, secc
 <tr><th align="left">Datos de prueba</th><td colspan="2">Existe el empaquetado expirable LAT004, sin descuento por expiración. Datos del alta: nombre &quot;Vencimiento latex&quot;, porcentaje 25, 10 días.</td></tr>
 <tr><th rowspan="2" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>Confirmar el alta para LAT004, mientras otro usuario le crea el descuento &quot;Creado mientras tanto&quot; entre la validación y el registro.</td></tr>
 <tr><th align="left">Resultado esperado</th><td colspan="2">No se recarga la pantalla. El formulario muestra el error en el producto. El único descuento de LAT004 es &quot;Creado mientras tanto&quot;. No se anuncia nada.</td></tr>
-<tr><th align="left">Estado de la prueba</th><td colspan="2"></td></tr>
+<tr><th align="left">Estado de la prueba</th><td colspan="2">Aprobada</td></tr>
 </table>
 
 #### CP-1645 — Al registrar el alta automática, otro le creó un descuento al producto
@@ -2138,7 +2138,7 @@ Los casos de esta sección pasaron al documento de pantallas de inventario, secc
 <tr><th align="left">Datos de prueba</th><td colspan="2">Existe el empaquetado expirable LAT004, sin descuento por expiración. Datos: nombre &quot;Vencimiento latex&quot;, porcentaje 25, 10 días.</td></tr>
 <tr><th rowspan="2" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>Confirmar la ventana de LAT004, mientras otro usuario le crea el descuento &quot;Creado mientras tanto&quot; entre la validación y el registro.</td></tr>
 <tr><th align="left">Resultado esperado</th><td colspan="2">No se recarga la pantalla. La ventana muestra el error arriba. El único descuento de LAT004 es &quot;Creado mientras tanto&quot;. No se anuncia nada.</td></tr>
-<tr><th align="left">Estado de la prueba</th><td colspan="2"></td></tr>
+<tr><th align="left">Estado de la prueba</th><td colspan="2">Aprobada</td></tr>
 </table>
 
 #### CP-1646 — Al confirmar la baja de un plazo, apareció una reserva pendiente
@@ -2153,7 +2153,7 @@ Los casos de esta sección pasaron al documento de pantallas de inventario, secc
 <tr><th align="left">Datos de prueba</th><td colspan="2">Existen TOR001 con el descuento por plazo &quot;Verano&quot; (sin reservas pendientes) y el cliente Carlos Benítez.</td></tr>
 <tr><th rowspan="3" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>Pedir la baja de &quot;Verano&quot;.</td></tr><tr><td>2</td><td>Se guarda una reserva pendiente de Carlos con &quot;Verano&quot;; confirmar la baja.</td></tr>
 <tr><th align="left">Resultado esperado</th><td colspan="2">Paso 1: se muestra la confirmación. Paso 2: la pantalla se recarga con &quot;No se puede dar de baja el descuento: está aplicado en una reserva pendiente.&quot;, sin &quot;No se pudo dar de baja&quot;; &quot;Verano&quot; no se da de baja y no se anuncia ninguna falla.</td></tr>
-<tr><th align="left">Estado de la prueba</th><td colspan="2"></td></tr>
+<tr><th align="left">Estado de la prueba</th><td colspan="2">Aprobada</td></tr>
 </table>
 
 #### CP-1647 — Pedir la baja de un descuento por expiración con una reserva pendiente
@@ -2168,7 +2168,7 @@ Los casos de esta sección pasaron al documento de pantallas de inventario, secc
 <tr><th align="left">Datos de prueba</th><td colspan="2">Existe LAT004 con su descuento &quot;Vencimiento latex&quot;, aplicado en reservas pendientes de Carlos Benítez.</td></tr>
 <tr><th rowspan="2" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>Pedir la baja de &quot;Vencimiento latex&quot;.</td></tr>
 <tr><th align="left">Resultado esperado</th><td colspan="2">Se muestra &quot;No se puede dar de baja el descuento: está aplicado en una reserva pendiente.&quot;, sin el botón para confirmar. El descuento no se da de baja.</td></tr>
-<tr><th align="left">Estado de la prueba</th><td colspan="2"></td></tr>
+<tr><th align="left">Estado de la prueba</th><td colspan="2">Aprobada</td></tr>
 </table>
 
 #### CP-1648 — Al confirmar la modificación de un plazo, un dato inválido
@@ -2183,7 +2183,7 @@ Los casos de esta sección pasaron al documento de pantallas de inventario, secc
 <tr><th align="left">Datos de prueba</th><td colspan="2">Existe el descuento por plazo &quot;Verano&quot; (20 %) sobre TOR001.</td></tr>
 <tr><th rowspan="2" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>Confirmar la modificación con nombre &quot;Verano 2027&quot; y porcentaje 100.</td></tr>
 <tr><th align="left">Resultado esperado</th><td colspan="2">No se recarga la pantalla. El formulario muestra el error en el porcentaje. &quot;Verano&quot; sigue con 20 %. No se anuncia nada.</td></tr>
-<tr><th align="left">Estado de la prueba</th><td colspan="2"></td></tr>
+<tr><th align="left">Estado de la prueba</th><td colspan="2">Aprobada</td></tr>
 </table>
 
 #### CP-1649 — Al confirmar la modificación de un descuento por expiración, un dato inválido
@@ -2198,7 +2198,7 @@ Los casos de esta sección pasaron al documento de pantallas de inventario, secc
 <tr><th align="left">Datos de prueba</th><td colspan="2">Existe el empaquetado expirable LAT004 con su descuento &quot;Vencimiento latex&quot; (25 %, 10 días).</td></tr>
 <tr><th rowspan="2" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>Confirmar la modificación con nombre &quot;Vencimiento latex 2027&quot;, porcentaje 100 y 12 días.</td></tr>
 <tr><th align="left">Resultado esperado</th><td colspan="2">No se recarga la pantalla. El formulario muestra el error en el porcentaje. El descuento sigue con 25 % y 10 días. No se anuncia nada.</td></tr>
-<tr><th align="left">Estado de la prueba</th><td colspan="2"></td></tr>
+<tr><th align="left">Estado de la prueba</th><td colspan="2">Aprobada</td></tr>
 </table>
 
 ### 26. Recorrido completo de los casos de uso (D-949)

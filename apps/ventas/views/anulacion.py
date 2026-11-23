@@ -23,6 +23,7 @@ from apps.comun.operaciones import ejecutar_operacion
 from apps.inventario.models import formatear_decimal
 from apps.usuarios.servicios import tiene_permiso
 
+from ..auditoria import de_la_venta
 from ..forms import AnularVentaForm
 from ..models import Venta
 
@@ -157,6 +158,8 @@ def aplicar_anulacion(request, pk):
             venta.anular,
             form.cleaned_data["razon_anulacion"],
             form.cleaned_data["notas_anulacion"],
+            antes=lambda: de_la_venta(venta),
+            despues=lambda _: de_la_venta(venta),
         )
     except ValidationError as error:
         return render(request, PLANTILLA_AVISO, {"aviso": " ".join(error.messages)})

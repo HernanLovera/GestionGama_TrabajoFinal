@@ -1,0 +1,56 @@
+{% comment %}
+  UN REPORTE DE AUDITORIA - Gestion Gama
+  ----------------------------------------------------------------------------
+  El PDF del reporte a la vista, en el visor del navegador, y el boton
+  "Descargar". Si el navegador no puede mostrar el PDF dentro de la pagina
+  (pasa en muchos celulares), en su lugar se ve el texto que pide usar el
+  boton. Al tocar "Descargar" la ventana muestra que se descargo: el sistema
+  no sabe cuando termina la descarga, asi que el aviso aparece al pedirla.
+
+  Si el PDF no esta en la carpeta de los archivos, la ventana solo lo dice.
+{% endcomment %}
+
+<div class="modal-fondo">
+    <div class="modal-caja modal-caja-reporte" role="dialog" aria-modal="true"
+         aria-labelledby="titulo-reporte">
+        <div class="modal-contenido">
+
+            <div class="modal-encabezado">
+                <h2 class="modal-titulo" id="titulo-reporte">Reporte {{ reporte.cod_reporte }}</h2>
+                <button type="button" class="modal-cerrar" onclick="cerrarModal()"
+                        aria-label="Cerrar la ventana">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                         stroke-width="2" aria-hidden="true">
+                        <line x1="18" y1="6" x2="6" y2="18"></line>
+                        <line x1="6" y1="6" x2="18" y2="18"></line>
+                    </svg>
+                </button>
+            </div>
+
+            {% if con_archivo %}
+            <div class="modal-exito" id="aviso-descarga" role="status" hidden>
+                <p>Se descargó el reporte {{ reporte.cod_reporte }}.</p>
+            </div>
+
+            <object class="reporte-visor" type="application/pdf"
+                    data="{% url 'auditoria:pdf_reporte' reporte.pk %}">
+                <p class="reporte-sin-visor">Su navegador no puede mostrar el reporte aquí: use el botón Descargar.</p>
+            </object>
+            {% else %}
+            <div class="modal-error" role="alert">
+                <p>No se encontró el archivo del reporte {{ reporte.cod_reporte }}.</p>
+            </div>
+            {% endif %}
+
+            <div class="modal-acciones">
+                {% if con_archivo %}
+                <a href="{% url 'auditoria:descargar_reporte' reporte.pk %}"
+                   class="btn btn-primario" data-sin-carga
+                   onclick="document.getElementById('aviso-descarga').hidden = false">Descargar</a>
+                {% endif %}
+                <button type="button" class="btn btn-secundario" onclick="cerrarModal()">Cerrar</button>
+            </div>
+
+        </div>
+    </div>
+</div>

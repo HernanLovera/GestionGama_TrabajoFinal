@@ -19,6 +19,7 @@ from apps.comun.operaciones import ejecutar_operacion, operacion_realizada
 from apps.pedidos.servicios import pedidos_pendientes_del_proveedor
 from apps.usuarios.servicios import tiene_permiso
 
+from ..auditoria import del_proveedor
 from ..buzon import revisar_catalogos
 from ..catalogo import leer_catalogo
 from ..forms import (
@@ -496,6 +497,7 @@ def aplicar_agregar_proveedor(request):
             archivo=form.temporal["archivo"] if form.temporal else None,
             responsable=request.user,
             columnas=form.temporal["columnas"] if form.temporal else None,
+            despues=del_proveedor,
         )
     except ValidationError as error:
         form.agregar_errores(error)
@@ -688,6 +690,8 @@ def aplicar_editar_proveedor(request, pk):
             archivo=form.temporal["archivo"] if form.temporal else None,
             responsable=request.user,
             columnas=form.temporal["columnas"] if form.temporal else None,
+            antes=lambda: del_proveedor(proveedor),
+            despues=lambda _: del_proveedor(proveedor),
         )
     except ValidationError as error:
         form.agregar_errores(error)
@@ -773,7 +777,14 @@ def aplicar_baja_proveedor(request, pk):
 
     nombre = proveedor.nombre_proveedor
     try:
-        ejecutar_operacion(request.user, "Baja de proveedor", nombre, proveedor.dar_baja)
+        ejecutar_operacion(
+            request.user,
+            "Baja de proveedor",
+            nombre,
+            proveedor.dar_baja,
+            antes=lambda: del_proveedor(proveedor),
+            despues=lambda _: del_proveedor(proveedor),
+        )
     except ValidationError as error:
         return aviso(request, error.messages[0])
     except Exception:

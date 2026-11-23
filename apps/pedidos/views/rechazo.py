@@ -12,6 +12,7 @@ from apps.comun.operaciones import ejecutar_operacion, operacion_realizada
 from apps.usuarios.models import Usuario
 from apps.usuarios.servicios import es_gerente, tiene_permiso
 
+from ..auditoria import del_pedido
 from ..forms import RechazoPedidoForm
 from ..models import Pedido
 from .crear import aviso
@@ -83,6 +84,8 @@ def aplicar_rechazo(request, pk):
             pedido.rechazar,
             razon,
             form.cleaned_data["aclaracion"],
+            antes=lambda: del_pedido(pedido),
+            despues=lambda _: del_pedido(pedido),
         )
     except ValidationError as error:
         # Otro usuario ya lo confirmó o lo rechazó.

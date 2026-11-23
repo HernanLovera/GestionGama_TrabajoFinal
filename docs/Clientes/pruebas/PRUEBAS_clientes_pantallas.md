@@ -1114,7 +1114,7 @@ Los casos y las decisiones continúan la numeración global (CP-850 y D-434 en a
 <tr><th align="left">Datos de prueba</th><td colspan="2">Datos válidos del alta: nombres &quot;Carlos&quot;, apellido &quot;Benítez&quot;, DNI &quot;28456789&quot;, correo &quot;carlos.benitez@correo.com&quot; y teléfono &quot;3758421100&quot;.</td></tr>
 <tr><th rowspan="2" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>Enviar Confirmar con los datos válidos, mientras otro usuario registra a &quot;López, María&quot; con el DNI 28456789 entre la validación del formulario y el registro.</td></tr>
 <tr><th align="left">Resultado esperado</th><td colspan="2">No se recarga la pantalla. El formulario muestra el error en el DNI: Ya existe un cliente con ese DNI: &quot;López, María&quot;. Carlos Benítez no se registra, no se envía ningún correo y no se anuncia el alta.</td></tr>
-<tr><th align="left">Estado de la prueba</th><td colspan="2"></td></tr>
+<tr><th align="left">Estado de la prueba</th><td colspan="2">Aprobada</td></tr>
 </table>
 
 #### CP-1651 — El registro rechaza la reserva y el enlace tampoco vale
@@ -1129,7 +1129,7 @@ Los casos y las decisiones continúan la numeración global (CP-850 y D-434 en a
 <tr><th align="left">Datos de prueba</th><td colspan="2">Existe el cliente activo &quot;Benítez, Carlos&quot; (DNI 28456789). Existen los empaquetados TOR001 &quot;Caja de tornillos 6x40&quot; (por unidades, precio de venta 2240,00, stock 30) y TOR002 &quot;Caja de tornillos 8x60&quot; (por unidades, precio de venta 1050,32, stock 12), y el plazo activo &quot;Verano&quot; (20 %, del 01/01 al 31/03) con los dos. Existe un enlace de Carlos Benítez para Verano, enviado el 15/02/2026 a las 09:00, sin usar; la prueba conoce su código.</td></tr>
 <tr><th rowspan="2" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>Enviar Aceptar con TOR001 2 y TOR002 3; justo antes del registro, el stock de TOR002 baja a 2, y justo después del rechazo, Carlos Benítez es dado de baja.</td></tr>
 <tr><th align="left">Resultado esperado</th><td colspan="2">La página muestra solo &quot;El enlace no es válido.&quot;, sin la tabla ni un error del servidor. No se registra ninguna reserva, el enlace sigue sin usar y no se anuncia nada.</td></tr>
-<tr><th align="left">Estado de la prueba</th><td colspan="2"></td></tr>
+<tr><th align="left">Estado de la prueba</th><td colspan="2">Aprobada</td></tr>
 </table>
 
 ### 20. El enlace con unidades reservadas (D-944)
@@ -1146,7 +1146,7 @@ Los casos y las decisiones continúan la numeración global (CP-850 y D-434 en a
 <tr><th align="left">Datos de prueba</th><td colspan="2">Existe el cliente activo &quot;Benítez, Carlos&quot; (DNI 28456789, carlos.benitez@correo.com). Existe el empaquetado expirable LAT004 &quot;Latex interior 4 L&quot; (por unidades, precio de venta 2240,00, stock 60) con el descuento por expiración &quot;Vencimiento latex&quot; (25 %, 10 días de anticipación) y lotes de 10 unidades que vencen el 12/11/2026, 20 que vencen el 15/11/2026 y 30 que vencen el 30/12/2026. LAT004 tiene además el plazo &quot;Pinturas&quot; (10 %, del 01/11 al 30/11). Existen las reservas pendientes de Carlos Benítez, del 10/11/2026 a las 09:00: RVA-00000004, de 5 unidades de LAT004 con Vencimiento latex, del lote del 12/11/2026, y RVA-00000005, de 40 unidades de LAT004 con Pinturas (sin lote). Existe un enlace de Carlos Benítez para Vencimiento latex, enviado el 10/11/2026 a las 09:00, sin usar; la prueba conoce su código.</td></tr>
 <tr><th rowspan="2" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>Abrir la página del enlace.</td></tr>
 <tr><th align="left">Resultado esperado</th><td colspan="2">El encabezado muestra &quot;5 unidades de este producto vencerán el 12/11&quot; y &quot;20 unidades de este producto vencerán el 15/11&quot;. LAT004 tiene 15 disponibles (60 en stock menos 45 reservadas).</td></tr>
-<tr><th align="left">Estado de la prueba</th><td colspan="2"></td></tr>
+<tr><th align="left">Estado de la prueba</th><td colspan="2">Aprobada</td></tr>
 </table>
 
 ### 21. Recorrido completo de los casos de uso (D-950)

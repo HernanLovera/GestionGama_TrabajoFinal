@@ -11,8 +11,10 @@ from decimal import Decimal
 from celery import shared_task
 from django.utils import timezone
 
+from apps.auditoria.servicios import agregar_afectado, instancia
 from apps.comun.operaciones import ejecutar_operacion
 
+from .auditoria import datos_del_producto
 from .models import Producto
 
 # El registro va al log de la aplicación y no a print(): la salida del worker
@@ -44,6 +46,7 @@ def revisar_lotes(fecha=None):
         )
         if not vencidas:
             continue
+        fotos = {}
         try:
             ejecutar_operacion(
                 None,
@@ -52,6 +55,39 @@ def revisar_lotes(fecha=None):
                 producto.quitar_lotes_vencidos,
                 fecha,
                 detalle_falla=producto.nombre,
+                antes=lambda: antes_del_vencimiento(producto, fotos),
+                despues=lambda _: despues_del_vencimiento(producto, fotos),
             )
         except Exception:
             registro.exception("No se pudieron quitar los lotes vencidos de %s.", producto.nombre)
+
+
+def descuento_del_producto(producto):
+    """El descuento por expiración activo del producto, o None."""
+    from apps.descuentos.models import DescPorExpiracion
+
+    return DescPorExpiracion.objects.filter(producto_id=producto.pk, baja=False).first()
+
+
+def antes_del_vencimiento(producto, fotos):
+    """Antes de quitar los lotes vencidos: el producto, con sus lotes, y su descuento."""
+    fotos["anterior"] = {"producto": datos_del_producto(producto)}
+    descuento = descuento_del_producto(producto)
+    fotos["descuento"] = None if descuento is None else (descuento, instancia(descuento))
+    return fotos["anterior"]
+
+
+def despues_del_vencimiento(producto, fotos):
+    """Después: el producto y, si cambió de estado, su descuento, como afectado."""
+    posterior = {"producto": datos_del_producto(producto)}
+    if fotos["descuento"] is not None:
+        descuento, antes = fotos["descuento"]
+        agregar_afectado(
+            fotos["anterior"],
+            posterior,
+            "descuento por expiración",
+            antes,
+            instancia(type(descuento).objects.get(pk=descuento.pk)),
+            ("nombre_desc",),
+        )
+    return posterior

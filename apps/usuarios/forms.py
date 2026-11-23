@@ -1,12 +1,19 @@
+import logging
+from datetime import timedelta
+
 from django import forms
 from django.core.cache import cache
 from django.core.exceptions import ValidationError
 from django.core.validators import MaxLengthValidator
+from django.utils import timezone
 
 from apps.comun.operaciones import operacion_realizada
 from apps.roles.models import Rol
 
+from .auditoria import registrar_bloqueo
 from .models import Registro, Usuario
+
+fallas = logging.getLogger(__name__)
 
 
 class LoginForm(forms.Form):
@@ -69,6 +76,16 @@ class LoginForm(forms.Form):
                 # El bloqueo dura 20 segundos desde el quinto fallo.
                 cache.set(clave_bloqueo, True, 20)
                 cache.delete(clave_intentos)
+                # El dispositivo queda bloqueado igual aunque falle el log.
+                try:
+                    registrar_bloqueo(
+                        self.dispositivo, correo, 5, timezone.now() + timedelta(seconds=20)
+                    )
+                except Exception as falla:
+                    fallas.exception("No se pudo registrar el bloqueo de %s.", self.dispositivo)
+                    exito, error = False, str(falla)
+                else:
+                    exito, error = True, None
                 operacion_realizada.send_robust(
                     sender=None,
                     usuario=None,
@@ -77,8 +94,8 @@ class LoginForm(forms.Form):
                         f"5 intentos fallidos desde el dispositivo {self.dispositivo}, "
                         f"con el correo {correo}."
                     ),
-                    exito=True,
-                    error=None,
+                    exito=exito,
+                    error=error,
                     solo_gerente=True,
                 )
             else:

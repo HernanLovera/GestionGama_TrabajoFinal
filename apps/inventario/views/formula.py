@@ -9,6 +9,7 @@ from django.views.decorators.http import require_POST
 from apps.comun.operaciones import ejecutar_operacion
 from apps.usuarios.servicios import tiene_permiso
 
+from ..auditoria import de_la_formula, productos_recalculados
 from ..forms import ConfirmacionContrasenaForm, FormulaForm
 from ..models import FormulaCalculo
 
@@ -148,6 +149,11 @@ def aplicar_formula(request):
             formula.modificar,
             iva,
             ganancia,
+            antes=lambda: de_la_formula(formula),
+            despues=lambda _: {
+                **de_la_formula(formula),
+                "productos recalculados": productos_recalculados(),
+            },
             detalle_falla=(
                 f"Se intentó aplicar IVA {iva} %, ganancia {ganancia} %. "
                 "La fórmula y los precios no cambiaron."

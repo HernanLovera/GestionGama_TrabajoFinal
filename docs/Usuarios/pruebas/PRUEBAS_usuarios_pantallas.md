@@ -2054,7 +2054,7 @@ Los casos y las decisiones continúan la numeración global (CP-1141 y D-583 en 
 <tr><th align="left">Datos de prueba</th><td colspan="2">Existen los roles y permisos iniciales y el usuario gerente &quot;Lovera, Ricardo&quot; (ricardo@gama.com). Datos del registro de Juan Pérez: nombre &quot;Juan&quot;, apellido &quot;Pérez&quot;, DNI &quot;30123456&quot;, teléfono &quot;3874123456&quot;, dirección &quot;Av. Belgrano 1250, Salta&quot;, correo &quot;juan@gama.com&quot; y contraseña &quot;Ferre#2026&quot;.</td></tr>
 <tr><th rowspan="3" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>Presionar Registrar con los datos de Juan Pérez.</td></tr><tr><td>2</td><td>Presionar Aceptar, mientras otra persona (Ana Gómez, ana.gomez@gmail.com) registra el DNI 30123456 entre el control del formulario y el guardado.</td></tr>
 <tr><th align="left">Resultado esperado</th><td colspan="2">Paso 1: se abre la ventana de confirmación. Paso 2: no se lleva al inicio de sesión; vuelve el formulario con &quot;Ya existe una cuenta pendiente de confirmación con ese DNI.&quot;. El único registro sin confirmar es el de Ana Gómez: el de Juan Pérez no se guarda, no sale ningún correo y no se anuncia nada.</td></tr>
-<tr><th align="left">Estado de la prueba</th><td colspan="2"></td></tr>
+<tr><th align="left">Estado de la prueba</th><td colspan="2">Aprobada</td></tr>
 </table>
 
 #### CP-1655 — Aceptar el registro con Google con datos que ya no valen
@@ -2069,7 +2069,7 @@ Los casos y las decisiones continúan la numeración global (CP-1141 y D-583 en 
 <tr><th align="left">Datos de prueba</th><td colspan="2">Existen los roles y permisos iniciales y el usuario gerente &quot;Lovera, Ricardo&quot; (ricardo@gama.com). Datos del formulario: nombre &quot;María José&quot;, apellido &quot;López&quot;, DNI 35987654, teléfono 3758456677 y dirección &quot;Belgrano 1234&quot;.</td></tr>
 <tr><th rowspan="3" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>Presionar Registrar con los datos del formulario.</td></tr><tr><td>2</td><td>Se da de alta otra cuenta con el DNI 35987654; presionar Aceptar.</td></tr>
 <tr><th align="left">Resultado esperado</th><td colspan="2">Paso 1: se abre la ventana de confirmación. Paso 2: no se lleva al inicio de sesión; vuelve la pantalla del registro con Google con &quot;Ya existe una cuenta con ese DNI.&quot;. No se da de alta la cuenta de María con Google, no se anuncia la solicitud y no sale ningún correo.</td></tr>
-<tr><th align="left">Estado de la prueba</th><td colspan="2"></td></tr>
+<tr><th align="left">Estado de la prueba</th><td colspan="2">Aprobada</td></tr>
 </table>
 
 #### CP-1656 — Al dar de alta la cuenta, esa cuenta de Google ya quedó registrada
@@ -2084,7 +2084,7 @@ Los casos y las decisiones continúan la numeración global (CP-1141 y D-583 en 
 <tr><th align="left">Datos de prueba</th><td colspan="2">Existen los roles y permisos iniciales y el usuario gerente &quot;Lovera, Ricardo&quot; (ricardo@gama.com). Datos del formulario: nombre &quot;María José&quot;, apellido &quot;López&quot;, DNI 35987654, teléfono 3758456677 y dirección &quot;Belgrano 1234&quot;.</td></tr>
 <tr><th rowspan="3" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>Presionar Registrar con los datos del formulario.</td></tr><tr><td>2</td><td>Presionar Aceptar, mientras la misma cuenta de Google (google-maria, con el DNI 36000111) queda registrada entre el control del formulario y el alta.</td></tr>
 <tr><th align="left">Resultado esperado</th><td colspan="2">Paso 1: se abre la ventana de confirmación. Paso 2: no se lleva al inicio de sesión; vuelve la pantalla con &quot;Esa cuenta de Google ya está registrada. Inicie sesión con Google.&quot; arriba de los datos. La única cuenta vinculada a google-maria es la del DNI 36000111; no se anuncia la solicitud y no sale ningún correo.</td></tr>
-<tr><th align="left">Estado de la prueba</th><td colspan="2"></td></tr>
+<tr><th align="left">Estado de la prueba</th><td colspan="2">Aprobada</td></tr>
 </table>
 
 ### 20. Recorrido completo de los casos de uso (D-948)

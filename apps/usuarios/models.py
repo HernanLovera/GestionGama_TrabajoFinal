@@ -9,6 +9,7 @@ El registro de una cuenta, mientras el solicitante no confirma su correo: al
 confirmarlo, da de alta la cuenta pendiente, con el rol Empleado.
 """
 
+import logging
 import re
 from datetime import timedelta
 
@@ -28,6 +29,9 @@ from django.db.models import Q
 from django.utils import timezone
 
 from .managers import UsuarioManager
+
+# Las fallas que no se muestran al usuario quedan en el registro del servidor.
+fallas = logging.getLogger(__name__)
 
 
 class Usuario(AbstractBaseUser, PermissionsMixin):
@@ -295,6 +299,8 @@ class Usuario(AbstractBaseUser, PermissionsMixin):
         Si la cuenta de Google ya está registrada, o algún dato es inválido, lo
         informa y no da de alta nada.
         """
+        from .auditoria import vencer_con_log
+
         ya_registrada = "Esa cuenta de Google ya está registrada. Inicie sesión con Google."
         if cls.objects.filter(id_google_usuario=id_google).exists():
             raise ValidationError(ya_registrada)
@@ -309,9 +315,10 @@ class Usuario(AbstractBaseUser, PermissionsMixin):
             with transaction.atomic():
                 usuario.save()
                 usuario.roles.set(empleado)
-                Registro.objects.filter(
+                for registro in Registro.objects.select_for_update().filter(
                     estado=Registro.Estado.SIN_CONFIRMAR, correo_registro=usuario.correo_usuario
-                ).update(estado=Registro.Estado.VENCIDO)
+                ):
+                    vencer_con_log(registro)
         except IntegrityError:
             # Otro registro se guardó mientras tanto: se vuelve a controlar,
             # para informar qué se repitió.
@@ -618,6 +625,10 @@ class Registro(models.Model):
         Vencido), lo rechaza y no da de alta nada. Si mientras tanto se creó
         otra cuenta con su DNI o su correo, también lo rechaza y lo vence.
         """
+        from apps.auditoria.servicios import registrar_log
+
+        from .auditoria import del_registro, del_usuario, vencer_con_log
+
         invalido = "El enlace de confirmación no es válido o venció. Regístrese nuevamente."
         try:
             pk = signing.loads(codigo, salt="usuarios.registro")
@@ -629,6 +640,7 @@ class Registro(models.Model):
             registro = cls.objects.select_for_update().filter(pk=pk).first()
             if registro is None or registro.estado != cls.Estado.SIN_CONFIRMAR:
                 raise ValidationError(invalido)
+            anterior = del_registro(registro)
             if timezone.now() <= registro.fecha_hora_registro + timedelta(hours=1):
                 usuario = Usuario(
                     nombre_usuario=registro.nombre_registro,
@@ -649,16 +661,54 @@ class Registro(models.Model):
                         usuario.roles.set(empleado)
                 except (ValidationError, IntegrityError):
                     usuario = None
-            registro.estado = cls.Estado.VENCIDO if usuario is None else cls.Estado.CONFIRMADO
-            registro.save(update_fields=["estado"])
+            if usuario is None:
+                vencer_con_log(registro)
+            else:
+                # El registro confirmado, la cuenta pendiente y su log, juntos.
+                registro.estado = cls.Estado.CONFIRMADO
+                registro.save(update_fields=["estado"])
+                registrar_log(
+                    "Confirmación de correo",
+                    None,
+                    anterior,
+                    {**del_registro(registro), **del_usuario(usuario)},
+                )
         if usuario is None:
             raise ValidationError(invalido)
         return usuario
 
     @classmethod
     def vencer(cls):
-        """Pasa a Vencido los registros sin confirmar que pasaron su hora."""
-        cls.objects.filter(
+        """
+        Pasa a Vencido los registros sin confirmar que pasaron su hora, de a uno
+        y cada uno con su log. Si uno falla, queda como estaba, la falla queda
+        en el registro del servidor y se sigue con los demás.
+        """
+        from apps.comun.operaciones import operacion_realizada
+
+        from .auditoria import vencer_con_log
+
+        vencidos = cls.objects.filter(
             estado=cls.Estado.SIN_CONFIRMAR,
             fecha_hora_registro__lt=timezone.now() - timedelta(hours=1),
-        ).update(estado=cls.Estado.VENCIDO)
+        ).order_by("pk")
+        for pk, correo in list(vencidos.values_list("pk", "correo_registro")):
+            try:
+                with transaction.atomic():
+                    registro = (
+                        cls.objects.select_for_update()
+                        .filter(pk=pk, estado=cls.Estado.SIN_CONFIRMAR)
+                        .first()
+                    )
+                    if registro is not None:
+                        vencer_con_log(registro)
+            except Exception as falla:
+                fallas.exception("No se pudo vencer el registro %s.", pk)
+                operacion_realizada.send_robust(
+                    sender=None,
+                    usuario=None,
+                    operacion="Vencimiento de registro",
+                    detalle=correo,
+                    exito=False,
+                    error=str(falla),
+                )

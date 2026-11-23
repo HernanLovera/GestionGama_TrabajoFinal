@@ -16,6 +16,7 @@ from django.utils import timezone
 
 from apps.comun.operaciones import operacion_realizada
 
+from .auditoria import registrar_vencida
 from .models import Registro, Usuario
 from .servicios import es_gerente
 
@@ -41,6 +42,22 @@ def avisar_sesiones_vencidas():
         if usuario is not None:
             vencimiento = timezone.localtime(sesion.expire_date)
             ultima_actividad = vencimiento - timedelta(seconds=settings.SESSION_COOKIE_AGE)
+            # Si falla el log, la sesión queda para la corrida siguiente: vencida,
+            # no sirve para entrar.
+            try:
+                registrar_vencida(usuario, ultima_actividad, vencimiento)
+            except Exception as falla:
+                registro.exception("No se pudo registrar la sesión vencida de %s.", usuario)
+                operacion_realizada.send_robust(
+                    sender=None,
+                    usuario=None,
+                    operacion="Sesión vencida",
+                    detalle=f"{usuario}",
+                    exito=False,
+                    error=str(falla),
+                    solo_gerente=True,
+                )
+                continue
             operacion_realizada.send_robust(
                 sender=None,
                 usuario=None,

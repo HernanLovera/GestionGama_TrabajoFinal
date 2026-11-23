@@ -9,6 +9,10 @@ from django.views.decorators.http import require_POST
 
 from apps.comun.operaciones import ejecutar_operacion
 from apps.inventario.models import FormulaCalculo, ProductoEmpaquetado
+from apps.inventario.views.productos import (
+    despues_de_la_modificacion,
+    fotos_de_la_modificacion,
+)
 from apps.usuarios.servicios import tiene_permiso
 
 from ..forms import (
@@ -186,6 +190,8 @@ def aplicar_precio(request):
     )
     if nombre:
         detalle += f"; el nombre pasa a {nombre}"
+    # Como la modificación de un producto: el fraccionado, afectado.
+    fotos = {}
     try:
         ejecutar_operacion(
             request.user,
@@ -194,6 +200,8 @@ def aplicar_precio(request):
             producto.aplicar_precio_compra,
             oferta.precio_compra,
             nombre=nombre,
+            antes=lambda: fotos_de_la_modificacion(producto, fotos),
+            despues=lambda _: despues_de_la_modificacion(producto, fotos),
         )
     except ValidationError as error:
         return aviso(request, error.messages[0])

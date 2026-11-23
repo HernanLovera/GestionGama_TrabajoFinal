@@ -1509,7 +1509,7 @@ Los casos y las decisiones continúan la numeración global (CP-1386 y D-766 en 
 <tr><th align="left">Datos de prueba</th><td colspan="2">Existe el catálogo de Distribuidora Pérez S.R.L., con el item &quot;LT-01/b&quot; (Caja de tornillos 6x40, TOR001, 950,00).</td></tr>
 <tr><th rowspan="8" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>Validar un item sin código del proveedor.</td></tr><tr><td>2</td><td>Validar uno con un código del proveedor de 51 caracteres; después, uno de 50 con símbolos y minúsculas (&quot;tr-9/x ...&quot;).</td></tr><tr><td>3</td><td>Validar y guardar uno con el código del proveedor &quot;LT-02&quot;, sin código del sistema.</td></tr><tr><td>4</td><td>Validar y guardar otro con &quot;LT-03&quot;, sin código del sistema y con el mismo nombre que LT-01/b.</td></tr><tr><td>5</td><td>Validar otro item &quot;LT-01/b&quot; en el mismo catálogo; guardarlo sin validar.</td></tr><tr><td>6</td><td>Guardar sin validar otro item con el código del sistema TOR001 en el mismo catálogo.</td></tr><tr><td>7</td><td>Guardar un item &quot;LT-01/b&quot; con TOR001 en el catálogo de otro proveedor.</td></tr>
 <tr><th align="left">Resultado esperado</th><td colspan="2">Paso 1: se rechaza, con el error en el código del proveedor. Paso 2: el de 51 se rechaza; el de 50 se acepta, tal como viene. Pasos 3 y 4: se aceptan (dos items sin código del sistema y con el nombre repetido). Paso 5: se rechaza, al validar y al guardar. Paso 6: la base lo rechaza. Paso 7: se acepta.</td></tr>
-<tr><th align="left">Estado de la prueba</th><td colspan="2"></td></tr>
+<tr><th align="left">Estado de la prueba</th><td colspan="2">Aprobada</td></tr>
 </table>
 
 #### CP-1711 — El código del archivo es el del proveedor
@@ -1524,7 +1524,7 @@ Los casos y las decisiones continúan la numeración global (CP-1386 y D-766 en 
 <tr><th align="left">Datos de prueba</th><td colspan="2">Un .xlsx con las filas: &quot; LT-01/b &quot;, Caja de tornillos 6x40, 950; &quot;lt 02&quot;, Bolsa de cemento 25 kg, 8200; &quot;LT-01/b&quot;, Caja de tornillos 6x40, 950; &quot;LT-03&quot;, Caja de tornillos 6x40, 990. Otro con un código de 51 caracteres.</td></tr>
 <tr><th rowspan="3" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>Leer el primero.</td></tr><tr><td>2</td><td>Leer el segundo.</td></tr>
 <tr><th align="left">Resultado esperado</th><td colspan="2">Paso 1: se leen las cuatro filas, en orden, con los códigos &quot;LT-01/b&quot; (sin los espacios de los extremos), &quot;lt 02&quot; (en minúsculas y con el espacio del medio), &quot;LT-01/b&quot; y &quot;LT-03&quot;. Paso 2: se rechaza con El catálogo tiene 1 problema: / Fila 2: el código no puede superar los 50 caracteres.</td></tr>
-<tr><th align="left">Estado de la prueba</th><td colspan="2"></td></tr>
+<tr><th align="left">Estado de la prueba</th><td colspan="2">Aprobada</td></tr>
 </table>
 
 #### CP-1712 — El primer catálogo y el código del sistema
@@ -1539,7 +1539,7 @@ Los casos y las decisiones continúan la numeración global (CP-1386 y D-766 en 
 <tr><th align="left">Datos de prueba</th><td colspan="2">Existe el proveedor activo Distribuidora Pérez S.R.L. (ventas@perez.com) y el gerente activo gerente@gama.com. En el inventario: TOR001 &quot;Caja de tornillos 6x40&quot; y CEM001 &quot;Bolsa de cemento 25 kg&quot;, activos; TOR002 &quot;Caja de tornillos 8x60&quot;, dado de baja; y dos productos activos llamados &quot;Rodillo&quot; (ROD001 y ROD002).</td></tr>
 <tr><th rowspan="2" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>Cargar a Pérez (sin catálogo) un catálogo con: LT-01, &quot;caja  de TORNILLOS 6x40&quot;, 950; LT-02, &quot;Bolsa de cemento 25 kg&quot;, 8200; LT-03, &quot;Caja de tornillos 8x60&quot;, 700 (su producto está dado de baja); LT-04, &quot;Pincel 2 pulgadas&quot;, 300 (no está en el inventario); LT-05, &quot;Rodillo&quot;, 450 (dos productos activos con ese nombre).</td></tr>
 <tr><th align="left">Resultado esperado</th><td colspan="2">El catálogo queda con cinco filas: LT-01 con TOR001 y LT-02 con CEM001; LT-03, LT-04 y LT-05 sin código del sistema. Se anuncia &quot;Actualización de catálogo&quot;. Se avisa al gerente, con la notificación &quot;Catálogo con observaciones&quot; solo para él y un correo con el asunto &quot;Observaciones del catálogo de Distribuidora Pérez S.R.L.&quot;, nombrando LT-03 y LT-04 (ningún producto activo con ese nombre) y LT-05 (más de un producto activo con ese nombre).</td></tr>
-<tr><th align="left">Estado de la prueba</th><td colspan="2"></td></tr>
+<tr><th align="left">Estado de la prueba</th><td colspan="2">Aprobada</td></tr>
 </table>
 
 #### CP-1713 — Un catálogo nuevo se compara por el código del proveedor
@@ -1554,7 +1554,7 @@ Los casos y las decisiones continúan la numeración global (CP-1386 y D-766 en 
 <tr><th align="left">Datos de prueba</th><td colspan="2">Existe el proveedor activo Distribuidora Pérez S.R.L. (ventas@perez.com) y el gerente activo gerente@gama.com. En el inventario: TOR001 &quot;Caja de tornillos 6x40&quot; y CEM001 &quot;Bolsa de cemento 25 kg&quot;, activos; TOR002 &quot;Caja de tornillos 8x60&quot;, dado de baja; y dos productos activos llamados &quot;Rodillo&quot; (ROD001 y ROD002). Pérez tiene el catálogo: LT-01 (Caja de tornillos 6x40, TOR001, 950), LT-02 (Bolsa de cemento 25 kg, CEM001, 8200) y LT-04 (Pincel 2 pulgadas, sin código del sistema, 300).</td></tr>
 <tr><th rowspan="3" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>Dar de alta en el inventario PIN002 &quot;Pincel 2 pulgadas&quot;.</td></tr><tr><td>2</td><td>Cargar a Pérez: LT-01, &quot;Caja de tornillos 6x40 (caja x100)&quot;, 990; LT-04, &quot;Pincel 2 pulgadas&quot;, 300; LT-06, &quot;Bolsa de cal 20 kg&quot;, 500.</td></tr>
 <tr><th align="left">Resultado esperado</th><td colspan="2">LT-01 queda con el precio nuevo, conserva su nombre (D-969) y conserva TOR001; LT-02 se conserva como estaba (no vino en el archivo); LT-04 se vincula a PIN002; LT-06 se agrega, sin código del sistema. Se anuncia &quot;Actualización de catálogo&quot;. Se avisa al gerente por LT-06 (ningún producto activo con ese nombre).</td></tr>
-<tr><th align="left">Estado de la prueba</th><td colspan="2"></td></tr>
+<tr><th align="left">Estado de la prueba</th><td colspan="2">Aprobada</td></tr>
 </table>
 
 #### CP-1714 — Las filas repetidas en el archivo
@@ -1569,7 +1569,7 @@ Los casos y las decisiones continúan la numeración global (CP-1386 y D-766 en 
 <tr><th align="left">Datos de prueba</th><td colspan="2">Existe el proveedor activo Distribuidora Pérez S.R.L. (ventas@perez.com) y el gerente activo gerente@gama.com. En el inventario: TOR001 &quot;Caja de tornillos 6x40&quot; y CEM001 &quot;Bolsa de cemento 25 kg&quot;, activos; TOR002 &quot;Caja de tornillos 8x60&quot;, dado de baja; y dos productos activos llamados &quot;Rodillo&quot; (ROD001 y ROD002).</td></tr>
 <tr><th rowspan="2" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>Cargar a Pérez (sin catálogo): LT-01, Caja de tornillos 6x40, 950 (dos veces, idénticas); LT-07, Bolsa de cemento 25 kg, 8200 y LT-07, Bolsa de cemento 25 kg, 8500; LT-08, Caja de tornillos 8x60 x50, 600 y LT-09, Caja de tornillos 8x60 x50, 650.</td></tr>
 <tr><th align="left">Resultado esperado</th><td colspan="2">El catálogo queda con LT-01 una sola vez (con TOR001), LT-08 y LT-09 sin código del sistema, y sin LT-07. Se avisa al gerente: LT-07 no se cargó (el código está repetido con otros datos) y LT-08 y LT-09 quedaron sin código del sistema (el nombre está repetido).</td></tr>
-<tr><th align="left">Estado de la prueba</th><td colspan="2"></td></tr>
+<tr><th align="left">Estado de la prueba</th><td colspan="2">Aprobada</td></tr>
 </table>
 
 #### CP-1715 — Un nombre que ya está en el catálogo
@@ -1584,7 +1584,7 @@ Los casos y las decisiones continúan la numeración global (CP-1386 y D-766 en 
 <tr><th align="left">Datos de prueba</th><td colspan="2">Existe el proveedor activo Distribuidora Pérez S.R.L. (ventas@perez.com) y el gerente activo gerente@gama.com. En el inventario: TOR001 &quot;Caja de tornillos 6x40&quot; y CEM001 &quot;Bolsa de cemento 25 kg&quot;, activos; TOR002 &quot;Caja de tornillos 8x60&quot;, dado de baja; y dos productos activos llamados &quot;Rodillo&quot; (ROD001 y ROD002). Pérez tiene el catálogo: LT-01 (Caja de tornillos 6x40, TOR001, 950).</td></tr>
 <tr><th rowspan="2" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>Cargar a Pérez un catálogo con solo LT-10, Caja de tornillos 6x40, 940 (LT-01 no viene y sigue en el catálogo).</td></tr>
 <tr><th align="left">Resultado esperado</th><td colspan="2">LT-01 conserva TOR001; LT-10 se agrega sin código del sistema. Se avisa al gerente por LT-10 (otra fila del catálogo tiene el mismo nombre).</td></tr>
-<tr><th align="left">Estado de la prueba</th><td colspan="2"></td></tr>
+<tr><th align="left">Estado de la prueba</th><td colspan="2">Aprobada</td></tr>
 </table>
 
 #### CP-1716 — Un archivo sin cambios
@@ -1599,7 +1599,7 @@ Los casos y las decisiones continúan la numeración global (CP-1386 y D-766 en 
 <tr><th align="left">Datos de prueba</th><td colspan="2">Existe el proveedor activo Distribuidora Pérez S.R.L. (ventas@perez.com) y el gerente activo gerente@gama.com. En el inventario: TOR001 &quot;Caja de tornillos 6x40&quot; y CEM001 &quot;Bolsa de cemento 25 kg&quot;, activos; TOR002 &quot;Caja de tornillos 8x60&quot;, dado de baja; y dos productos activos llamados &quot;Rodillo&quot; (ROD001 y ROD002). Pérez tiene el catálogo cargado con lista.xlsx: LT-01 (Caja de tornillos 6x40, TOR001, 950) y LT-04 (Pincel 2 pulgadas, sin código del sistema, 300).</td></tr>
 <tr><th rowspan="3" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>Cargar otra vez el mismo contenido (copia.xlsx).</td></tr><tr><td>2</td><td>Dar de alta PIN002 &quot;Pincel 2 pulgadas&quot; en el inventario y cargar otra vez el mismo contenido (copia2.xlsx).</td></tr>
 <tr><th align="left">Resultado esperado</th><td colspan="2">Paso 1: no tiene cambios: el catálogo y los archivos no cambian y no se anuncia la actualización; se avisa al gerente por LT-04. Paso 2: LT-04 se vincula a PIN002: copia2.xlsx queda como el más reciente, se anuncia la actualización y no se avisa al gerente.</td></tr>
-<tr><th align="left">Estado de la prueba</th><td colspan="2"></td></tr>
+<tr><th align="left">Estado de la prueba</th><td colspan="2">Aprobada</td></tr>
 </table>
 
 #### CP-1717 — El alta y la modificación con el catálogo
@@ -1614,7 +1614,7 @@ Los casos y las decisiones continúan la numeración global (CP-1386 y D-766 en 
 <tr><th align="left">Datos de prueba</th><td colspan="2">Existe el gerente activo gerente@gama.com. En el inventario: TOR001 &quot;Caja de tornillos 6x40&quot; y CEM001 &quot;Bolsa de cemento 25 kg&quot;, activos; TOR002 &quot;Caja de tornillos 8x60&quot;, dado de baja; y dos productos activos llamados &quot;Rodillo&quot; (ROD001 y ROD002).</td></tr>
 <tr><th rowspan="3" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>Dar de alta, como el gerente, el proveedor Pinturas del Sur (ventas@pinturas.com) con un catálogo: LT-01, Caja de tornillos 6x40, 950; LT-04, Pincel 2 pulgadas, 300.</td></tr><tr><td>2</td><td>Modificarlo con un catálogo: LT-01, Caja de tornillos 6x40, 990.</td></tr>
 <tr><th align="left">Resultado esperado</th><td colspan="2">Paso 1: el catálogo queda con LT-01 (TOR001) y LT-04 (sin código del sistema); se avisa al gerente por LT-04, con el gerente como quien subió el archivo. Paso 2: LT-01 a 990, LT-04 se conserva; se avisa otra vez por LT-04.</td></tr>
-<tr><th align="left">Estado de la prueba</th><td colspan="2"></td></tr>
+<tr><th align="left">Estado de la prueba</th><td colspan="2">Aprobada</td></tr>
 </table>
 
 #### CP-1718 — Un catálogo por correo con observaciones
@@ -1629,7 +1629,7 @@ Los casos y las decisiones continúan la numeración global (CP-1386 y D-766 en 
 <tr><th align="left">Datos de prueba</th><td colspan="2">Existe el proveedor activo López Herramientas (contacto@lopez.com), sin catálogo, y el gerente activo gerente@gama.com. En el inventario: TOR001 &quot;Caja de tornillos 6x40&quot; y CEM001 &quot;Bolsa de cemento 25 kg&quot;, activos; TOR002 &quot;Caja de tornillos 8x60&quot;, dado de baja; y dos productos activos llamados &quot;Rodillo&quot; (ROD001 y ROD002).</td></tr>
 <tr><th rowspan="2" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>Llega de contacto@lopez.com un correo con lista.xlsx: LT-01, Caja de tornillos 6x40, 950; LT-04, Pincel 2 pulgadas, 300. Revisar la casilla.</td></tr>
 <tr><th align="left">Resultado esperado</th><td colspan="2">El catálogo de López queda con LT-01 (TOR001) y LT-04 (sin código del sistema); se anuncia la actualización sin usuario; se avisa al gerente por LT-04.</td></tr>
-<tr><th align="left">Estado de la prueba</th><td colspan="2"></td></tr>
+<tr><th align="left">Estado de la prueba</th><td colspan="2">Aprobada</td></tr>
 </table>
 
 #### CP-1721 — Un producto ya vinculado a otra fila
@@ -1644,7 +1644,7 @@ Los casos y las decisiones continúan la numeración global (CP-1386 y D-766 en 
 <tr><th align="left">Datos de prueba</th><td colspan="2">Existe el proveedor activo Distribuidora Pérez S.R.L. En el inventario, TOR001 &quot;Caja de tornillos 6x40&quot;, activo.</td></tr>
 <tr><th rowspan="4" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>Cargar a Pérez: LT-01, Caja de tornillos 6x40, 950.</td></tr><tr><td>2</td><td>Modificar LT-01 a mano con el nombre Caja tornillos 6x40 x100 (D-969: un catálogo nuevo ya no cambia el nombre; antes, se cargaba un catálogo con ese nombre).</td></tr><tr><td>3</td><td>Cargar a Pérez: LT-20, Caja de tornillos 6x40, 940.</td></tr>
 <tr><th align="left">Resultado esperado</th><td colspan="2">Paso 1: LT-01 queda vinculada a TOR001. Paso 2: LT-01 cambia el nombre y conserva TOR001. Paso 3: LT-20 se agrega sin código del sistema y se avisa al gerente por LT-20 (otra fila del catálogo ya está vinculada a ese producto); LT-01 sigue con TOR001.</td></tr>
-<tr><th align="left">Estado de la prueba</th><td colspan="2"></td></tr>
+<tr><th align="left">Estado de la prueba</th><td colspan="2">Aprobada</td></tr>
 </table>
 
 #### CP-1719 — La migración vacía los datos del módulo
@@ -1659,7 +1659,7 @@ Los casos y las decisiones continúan la numeración global (CP-1386 y D-766 en 
 <tr><th align="left">Datos de prueba</th><td colspan="2">Existen un proveedor con su catálogo, un item, un archivo y una consulta con su respuesta y un item.</td></tr>
 <tr><th rowspan="2" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>Aplicar la migración proveedores 0006.</td></tr>
 <tr><th align="left">Resultado esperado</th><td colspan="2">No queda ningún proveedor, catálogo, item del catálogo, archivo, consulta, respuesta ni item de la consulta; el resto de la base no cambia.</td></tr>
-<tr><th align="left">Estado de la prueba</th><td colspan="2"></td></tr>
+<tr><th align="left">Estado de la prueba</th><td colspan="2">Aprobada</td></tr>
 </table>
 
 ### 18. La respuesta del proveedor (paso 8)

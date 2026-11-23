@@ -17,6 +17,10 @@ from django.db.models import Q
 from django.utils import timezone
 from django.utils.formats import number_format
 
+from apps.auditoria.servicios import instancia
+
+from .auditoria import registrar_pedido
+
 
 class Pedido(models.Model):
     """
@@ -250,6 +254,8 @@ class Pedido(models.Model):
                     "-Gama",
                 ]
             )
+            # El log antes del correo: si falla, no sale el correo.
+            registrar_pedido(usuario, pedido)
             send_mail(
                 f"Pedido de mercancía {pedido.cod_pedido}",
                 cuerpo,
@@ -381,6 +387,7 @@ class Pedido(models.Model):
                     f"$ {number_format(precio_total, 2, force_grouping=True)}"
                 )
 
+            antes_de_la_consulta = instancia(consulta)
             consulta.estado = Consulta.Estado.FINALIZADA
             consulta.save(update_fields=["estado"])
 
@@ -397,6 +404,8 @@ class Pedido(models.Model):
                     "-Gama",
                 ]
             )
+            # El log antes del correo: si falla, no sale el correo.
+            registrar_pedido(usuario, pedido, consulta, antes_de_la_consulta)
             send_mail(
                 f"Pedido de mercancía {pedido.cod_pedido}",
                 cuerpo,

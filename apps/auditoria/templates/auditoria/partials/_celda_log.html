@@ -1,0 +1,26 @@
+{% comment %}
+  UN VALOR DE UN LOG - Gestion Gama
+  ----------------------------------------------------------------------------
+  Lo que muestra una celda de la ventana del log: una lista de objetos (por
+  ejemplo, los items de una venta), como una tabla con una columna por dato;
+  una lista de valores sueltos (por ejemplo, los roles de un usuario), un
+  valor por renglon; o un texto, ya con su formato.
+{% endcomment %}
+{% if valor.encabezados %}
+<table class="subtabla">
+    <thead>
+        <tr>{% for encabezado in valor.encabezados %}<th>{{ encabezado }}</th>{% endfor %}</tr>
+    </thead>
+    <tbody>
+        {% for fila in valor.filas %}
+        <tr>{% for dato in fila %}<td>{{ dato }}</td>{% endfor %}</tr>
+        {% endfor %}
+    </tbody>
+</table>
+{% elif valor.renglones %}
+<ul class="log-renglones">
+    {% for renglon in valor.renglones %}<li>{{ renglon }}</li>{% endfor %}
+</ul>
+{% else %}
+{{ valor.texto }}
+{% endif %}

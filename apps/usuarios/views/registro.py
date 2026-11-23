@@ -8,6 +8,8 @@ alta la cuenta pendiente y avisa al gerente). Los controles de los datos están
 en RegistroForm y en el modelo Registro.
 """
 
+import logging
+
 from django.conf import settings
 from django.contrib import messages
 from django.core.exceptions import ValidationError
@@ -18,12 +20,16 @@ from django.urls import reverse
 from django.views.decorators.http import require_GET, require_POST
 from django_htmx.http import HttpResponseClientRedirect
 
+from apps.auditoria.servicios import registrar_log
 from apps.comun.operaciones import operacion_realizada
 
+from ..auditoria import del_registro
 from ..forms import RegistroForm
 from ..models import Registro
 from ..servicios import primera_pantalla
 from ..tasks import avisar_registro
+
+fallas = logging.getLogger(__name__)
 
 PLANTILLA_REGISTRO = "usuarios/registro.html"
 
@@ -94,6 +100,9 @@ def aplicar_registro(request):
     form = RegistroForm(request.POST)
     if form.is_valid():
         datos = form.cleaned_data
+        # El registro y su log se guardan antes del correo: si lo que falla es
+        # el correo, el aviso es el de siempre.
+        guardado = False
         try:
             with transaction.atomic():
                 registro = Registro.registrar(
@@ -105,6 +114,8 @@ def aplicar_registro(request):
                     datos["direccion_usuario"],
                     datos["contrasena_usuario"],
                 )
+                registrar_log("Solicitud de registro", None, None, del_registro(registro))
+                guardado = True
                 enlace = settings.URL_DEL_SISTEMA + reverse(
                     "usuarios:confirmar_correo", args=[registro.codigo()]
                 )
@@ -124,8 +135,18 @@ def aplicar_registro(request):
             form = RegistroForm(request.POST)
             form.is_valid()
         except Exception:
-            # El correo no salió: el registro se deshizo con la transacción.
-            form.add_error(None, "No se pudo enviar el correo de confirmación. Intente nuevamente.")
+            # El registro se deshizo con la transacción.
+            if guardado:
+                form.add_error(
+                    None, "No se pudo enviar el correo de confirmación. Intente nuevamente."
+                )
+            else:
+                fallas.exception("No se pudo registrar la solicitud de registro.")
+                form.add_error(
+                    None,
+                    "Hubo un problema y su solicitud de registro no pudo procesarse. "
+                    "Intente nuevamente.",
+                )
         else:
             messages.success(
                 request,
@@ -154,6 +175,14 @@ def confirmar_correo(request, codigo):
         usuario = Registro.confirmar(codigo)
     except ValidationError as error:
         return render(request, "usuarios/confirmacion_correo.html", {"mensaje": error.messages[0]})
+    except Exception:
+        # No quedó nada: el registro sigue sin confirmar.
+        fallas.exception("No se pudo confirmar el correo de un registro.")
+        return render(
+            request,
+            "usuarios/confirmacion_correo.html",
+            {"mensaje": "No se pudo confirmar el correo. Intente nuevamente."},
+        )
     operacion_realizada.send_robust(
         sender=None,
         usuario=None,

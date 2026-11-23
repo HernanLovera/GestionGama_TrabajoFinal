@@ -776,7 +776,7 @@ Los casos y las decisiones continúan la numeración global (CP-1069 y D-550 en 
 <tr><th align="left">Datos de prueba</th><td colspan="2">Roles, además de Gerente y Empleado: &quot;Cajero&quot; (activo) y &quot;Repositor&quot; (dado de baja). Datos del alta: nombre &quot;Supervisor&quot;, descripción &quot;Controla el local.&quot; y dos permisos.</td></tr>
 <tr><th rowspan="3" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>Presionar Aceptar en la ventana con los datos del alta.</td></tr><tr><td>2</td><td>Presionar Aceptar en la confirmación, mientras otro registra un rol &quot;Supervisor&quot; entre el control del formulario y el alta.</td></tr>
 <tr><th align="left">Resultado esperado</th><td colspan="2">Paso 1: se pide la confirmación. Paso 2: no se recarga la pantalla; vuelve la ventana con &quot;Ya existe un rol con ese nombre.&quot;. Queda un solo rol &quot;Supervisor&quot;, el del otro, y no se anuncia nada.</td></tr>
-<tr><th align="left">Estado de la prueba</th><td colspan="2"></td></tr>
+<tr><th align="left">Estado de la prueba</th><td colspan="2">Aprobada</td></tr>
 </table>
 
 #### CP-1658 — Al modificar el rol, otro tomó el nombre o lo dio de baja
@@ -791,7 +791,7 @@ Los casos y las decisiones continúan la numeración global (CP-1069 y D-550 en 
 <tr><th align="left">Datos de prueba</th><td colspan="2">Roles, además de Gerente y Empleado: &quot;Cajero&quot; (&quot;Registra y cobra ventas.&quot;, activo, con los permisos de ver y de registrar ventas) y &quot;Repositor&quot; (dado de baja). Datos de la modificación: nombre &quot;Vendedor&quot;, descripción &quot;Atiende el mostrador.&quot; y los permisos de Cajero.</td></tr>
 <tr><th rowspan="3" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>Pedir la confirmación de la modificación de Cajero con los datos de la modificación y presionar Aceptar, mientras otro rol toma el nombre &quot;Vendedor&quot; entre el control del formulario y la modificación.</td></tr><tr><td>2</td><td>En otra situación inicial, lo mismo con el nombre &quot;Encargado&quot;, mientras Cajero se da de baja en ese instante.</td></tr>
 <tr><th align="left">Resultado esperado</th><td colspan="2">Paso 1: no se recarga la pantalla; vuelve la ventana con &quot;Ya existe un rol con ese nombre.&quot;. Paso 2: la ventana de aviso informa &quot;No se puede modificar: el rol está dado de baja.&quot;. En ninguno cambian el nombre, la descripción ni los permisos de Cajero, y no se anuncia nada.</td></tr>
-<tr><th align="left">Estado de la prueba</th><td colspan="2"></td></tr>
+<tr><th align="left">Estado de la prueba</th><td colspan="2">Aprobada</td></tr>
 </table>
 
 #### CP-1659 — Al dar de baja el rol, otro ya lo había dado de baja
@@ -806,7 +806,7 @@ Los casos y las decisiones continúan la numeración global (CP-1069 y D-550 en 
 <tr><th align="left">Datos de prueba</th><td colspan="2">Roles, además de Gerente y Empleado: &quot;Cajero&quot; (activo, con el permiso de ver las ventas), &quot;Encargado de depósito&quot; (activo, sin usuarios) y &quot;Repositor&quot; (dado de baja).</td></tr>
 <tr><th rowspan="3" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>Pedir la confirmación de la baja de Cajero.</td></tr><tr><td>2</td><td>Presionar Aceptar, mientras otro da de baja Cajero entre el control de la vista y la baja.</td></tr>
 <tr><th align="left">Resultado esperado</th><td colspan="2">Paso 1: se pide la confirmación. Paso 2: no se recarga la pantalla; la ventana de aviso informa &quot;El rol ya está dado de baja.&quot;. Cajero queda dado de baja (por el otro) y no se anuncia ninguna baja.</td></tr>
-<tr><th align="left">Estado de la prueba</th><td colspan="2"></td></tr>
+<tr><th align="left">Estado de la prueba</th><td colspan="2">Aprobada</td></tr>
 </table>
 
 ---

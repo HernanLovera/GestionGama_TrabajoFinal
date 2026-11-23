@@ -17,6 +17,7 @@ from django.views.decorators.http import require_GET, require_POST
 
 from apps.comun.operaciones import ejecutar_operacion
 
+from ..auditoria import del_usuario
 from ..forms import DatosPropiosForm
 
 PLANTILLA_MI_CUENTA = "usuarios/partials/_modal_mi_cuenta.html"
@@ -124,6 +125,8 @@ def aplicar_mi_cuenta(request):
             datos["apellido_usuario"],
             datos["telefono_usuario"],
             datos["direccion_usuario"],
+            antes=lambda: del_usuario(request.user),
+            despues=lambda _: del_usuario(request.user),
         )
     except ValidationError as error:
         return render(request, PLANTILLA_AVISO, {"aviso": error.messages[0]})

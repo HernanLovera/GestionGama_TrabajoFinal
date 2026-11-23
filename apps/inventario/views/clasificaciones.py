@@ -5,6 +5,7 @@ from django.shortcuts import render
 from django.urls import reverse
 from django.views.decorators.http import require_GET, require_POST
 
+from apps.auditoria.servicios import instancia
 from apps.comun.operaciones import ejecutar_operacion
 from apps.usuarios.servicios import tiene_permiso
 
@@ -155,6 +156,7 @@ def crear_clasificacion(request, tipo):
                 nombre,
                 clasificacion["modelo"].objects.create,
                 **form.cleaned_data,
+                despues=lambda creada: {clasificacion["singular"]: instancia(creada)},
             )
         except ValidationError as error:
             # El modelo rechazó los datos (por ejemplo, un nombre repetido):
@@ -293,6 +295,10 @@ def confirmar_baja_clasificacion(request, tipo, pk):
             f"Baja de {clasificacion['singular']}",
             item.nombre,
             item.dar_baja,
+            antes=lambda: {clasificacion["singular"]: instancia(item)},
+            despues=lambda _: {
+                clasificacion["singular"]: instancia(type(item).objects.get(pk=item.pk))
+            },
         )
     except ValidationError:
         # dar_baja() la rechazó porque algo la usa: se muestra qué.

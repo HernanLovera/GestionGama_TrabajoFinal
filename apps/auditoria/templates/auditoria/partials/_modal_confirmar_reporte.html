@@ -1,0 +1,40 @@
+{% comment %}
+  GENERAR REPORTE: LA CONFIRMACION - Gestion Gama
+  ----------------------------------------------------------------------------
+  Pregunta si se genera el reporte del rango y avisa que no podra borrarse.
+  Las fechas, ya validadas, viajan ocultas: "Confirmar" pide la generacion y
+  "Cancelar" vuelve a la ventana del rango con las fechas elegidas. No tiene
+  la X: se sale con uno de los dos botones.
+{% endcomment %}
+
+<div class="modal-fondo">
+    <div class="modal-caja modal-caja-angosta" role="dialog" aria-modal="true"
+         aria-labelledby="titulo-confirmar-reporte">
+        <div class="modal-contenido">
+
+            <div class="modal-encabezado">
+                <h2 class="modal-titulo" id="titulo-confirmar-reporte">Generar reporte</h2>
+            </div>
+
+            <p class="rango-pregunta">¿Está seguro que desea generar un reporte de auditoría desde el {{ form.cleaned_data.fecha_inicio|date:"d/m/Y" }} hasta el {{ form.cleaned_data.fecha_finalizacion|date:"d/m/Y" }}? Una vez creado, el reporte no podrá ser borrado.</p>
+
+            <form id="form-confirmar-reporte"
+                  hx-target="#modal-contenedor"
+                  hx-swap="innerHTML">
+                {% csrf_token %}
+                <input type="hidden" name="fecha_inicio" value="{{ form.fecha_inicio.value }}">
+                <input type="hidden" name="fecha_finalizacion" value="{{ form.fecha_finalizacion.value }}">
+
+                <div class="modal-acciones">
+                    <button type="button" class="btn btn-primario"
+                            hx-post="{% url 'auditoria:aplicar_reporte' %}"
+                            hx-include="#form-confirmar-reporte">Confirmar</button>
+                    <button type="button" class="btn btn-secundario"
+                            hx-post="{% url 'auditoria:volver_reporte' %}"
+                            hx-include="#form-confirmar-reporte">Cancelar</button>
+                </div>
+            </form>
+
+        </div>
+    </div>
+</div>

@@ -1,0 +1,114 @@
+{% comment %}
+  TABLA DE REPORTES DE AUDITORIA - Gestion Gama
+  ----------------------------------------------------------------------------
+  Cada reporte con su codigo, su periodo ("16/11/2026 al 22/11/2026"), el dia
+  y la hora de creacion, quien lo pidio y el boton "Ver", que abre la ventana
+  del reporte. La descarga esta en esa ventana, no en la lista.
+
+  El id "tabla-reportes" es el destino de los intercambios de HTMX. Al buscar
+  o filtrar, la respuesta trae tambien el contador del encabezado, marcado
+  para reemplazar al de la pantalla.
+{% endcomment %}
+
+{% if request.htmx %}
+<span class="contador" id="contador-reportes" hx-swap-oob="true">
+    {{ total_resultados }} reporte{{ total_resultados|pluralize }}
+</span>
+{% endif %}
+
+<div class="panel" id="tabla-reportes">
+    <div class="tabla-envoltorio">
+        <table class="tabla tabla-reportes">
+            <thead>
+                <tr>
+                    <th>Código</th>
+                    <th>Período</th>
+                    <th>Fecha de creación</th>
+                    <th>Hora de creación</th>
+                    <th>Generado por</th>
+                    <th class="centro">Acciones</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for reporte in reportes %}
+                <tr>
+                    <td class="mono">{{ reporte.cod_reporte }}</td>
+                    <td>{{ reporte.periodo_desde|date:"d/m/Y" }} al {{ reporte.periodo_hasta|date:"d/m/Y" }}</td>
+                    <td>{{ reporte.fecha_hora_creacion|date:"d/m/Y" }}</td>
+                    <td>{{ reporte.fecha_hora_creacion|date:"H:i" }}</td>
+                    <td>{{ reporte.usuario.nombre_usuario }} {{ reporte.usuario.apellido_usuario }}</td>
+                    <td class="centro">
+                        <button type="button" class="btn-lista-productos"
+                                hx-get="{% url 'auditoria:ver_reporte' reporte.pk %}"
+                                hx-target="#modal-contenedor" hx-swap="innerHTML"
+                                data-sin-carga>
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                                 stroke-width="1.6" aria-hidden="true">
+                                <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path>
+                                <circle cx="12" cy="12" r="3"></circle>
+                            </svg>
+                            Ver
+                        </button>
+                    </td>
+                </tr>
+                {% empty %}
+                <tr>
+                    <td colspan="6">
+                        <div class="estado-vacio">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                                 stroke-width="1.5" aria-hidden="true">
+                                <path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"></path>
+                                <path d="M14 2v6h6M16 13H8M16 17H8M10 9H8"></path>
+                            </svg>
+                            {% if hay_reportes %}
+                            <p>No se encontraron reportes.</p>
+                            {% else %}
+                            <p>Todavía no hay reportes.</p>
+                            {% endif %}
+                        </div>
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+
+    {% if pagina.paginator.num_pages > 1 %}
+    <div class="tabla-pie">
+        <div class="paginacion">
+            {% if pagina.has_previous %}
+                <a class="pagina" aria-label="Pagina anterior"
+                   href="?page={{ pagina.previous_page_number }}{% if querystring %}&amp;{{ querystring }}{% endif %}"
+                   hx-get="?page={{ pagina.previous_page_number }}{% if querystring %}&amp;{{ querystring }}{% endif %}"
+                   hx-target="#tabla-reportes" hx-swap="outerHTML"
+                   hx-push-url="true" data-sin-carga>&lsaquo;</a>
+            {% else %}
+                <button type="button" class="pagina" disabled aria-label="Pagina anterior">&lsaquo;</button>
+            {% endif %}
+
+            {% for numero in rango_paginas %}
+                {% if numero == elipsis %}
+                    <button type="button" class="pagina" disabled>{{ numero }}</button>
+                {% else %}
+                    <a class="pagina{% if numero == pagina.number %} activa{% endif %}"
+                       {% if numero == pagina.number %}aria-current="page"{% endif %}
+                       href="?page={{ numero }}{% if querystring %}&amp;{{ querystring }}{% endif %}"
+                       hx-get="?page={{ numero }}{% if querystring %}&amp;{{ querystring }}{% endif %}"
+                       hx-target="#tabla-reportes" hx-swap="outerHTML"
+                       hx-push-url="true" data-sin-carga>{{ numero }}</a>
+                {% endif %}
+            {% endfor %}
+
+            {% if pagina.has_next %}
+                <a class="pagina" aria-label="Pagina siguiente"
+                   href="?page={{ pagina.next_page_number }}{% if querystring %}&amp;{{ querystring }}{% endif %}"
+                   hx-get="?page={{ pagina.next_page_number }}{% if querystring %}&amp;{{ querystring }}{% endif %}"
+                   hx-target="#tabla-reportes" hx-swap="outerHTML"
+                   hx-push-url="true" data-sin-carga>&rsaquo;</a>
+            {% else %}
+                <button type="button" class="pagina" disabled aria-label="Pagina siguiente">&rsaquo;</button>
+            {% endif %}
+        </div>
+    </div>
+    {% endif %}
+</div>

@@ -9,10 +9,13 @@ import logging
 from datetime import timedelta
 
 from celery import shared_task
+from django.db import transaction
 from django.utils import timezone
 
+from apps.auditoria.servicios import registrar_log
 from apps.comun.operaciones import operacion_realizada
 
+from .auditoria import del_descuento
 from .models import (
     DescPorExpiracion,
     DescPorPlazo,
@@ -40,19 +43,40 @@ def revisar_expiracion(descuento, fecha):
     """
     Recalcula el estado del descuento con la fecha: un lote de fecha pasada ya
     no cuenta, aunque todavía no se haya quitado (lo hace la tarea de los lotes
-    de inventario, más tarde). Anuncia el inicio o el fin del descuento, si su
-    estado cambió. Si al pasar el día entró un lote en la anticipación, pide la
-    notificación de la promoción.
+    de inventario, más tarde). Si su estado cambió, registra el log del inicio
+    o el fin del descuento, junto con el cambio (si el log falla, el descuento
+    queda como estaba), y lo anuncia. Si al pasar el día entró un lote en la
+    anticipación, pide la notificación de la promoción.
     """
     estado_anterior = descuento.estado_desc
     antes = descuento.lotes_en_anticipacion(fecha - timedelta(days=1))
-    descuento.actualizar_estado(fecha)
+    operacion = None
+    try:
+        with transaction.atomic():
+            anterior = del_descuento(descuento)
+            descuento.actualizar_estado(fecha)
+            if descuento.estado_desc != estado_anterior:
+                operacion = (
+                    "Inicio de descuento por expiración"
+                    if descuento.estado_desc == DescPorExpiracion.EstadoDescuento.ACTIVO
+                    else "Fin de descuento por expiración"
+                )
+                registrar_log(operacion, None, anterior, del_descuento(descuento))
+    except Exception as falla:
+        # El descuento quedó como estaba: se anuncia como no realizado.
+        if operacion is not None:
+            operacion_realizada.send_robust(
+                sender=None,
+                usuario=None,
+                operacion=operacion,
+                detalle=descuento.nombre_desc,
+                exito=False,
+                error=str(falla),
+            )
+        raise
 
-    if descuento.estado_desc != estado_anterior:
-        if descuento.estado_desc == DescPorExpiracion.EstadoDescuento.ACTIVO:
-            anunciar("Inicio de descuento por expiración", descuento.nombre_desc)
-        else:
-            anunciar("Fin de descuento por expiración", descuento.nombre_desc)
+    if operacion is not None:
+        anunciar(operacion, descuento.nombre_desc)
     descuento.pedir_notificacion_si_suma(antes, fecha)
 
 

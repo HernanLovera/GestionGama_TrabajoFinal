@@ -15,11 +15,13 @@ from django.urls import reverse
 from django.utils import timezone
 from django.views.decorators.http import require_GET, require_POST
 
+from apps.auditoria.servicios import instancia
 from apps.comun.operaciones import ejecutar_operacion, operacion_realizada
 from apps.descuentos.models import DescPorPlazo
 from apps.inventario.models import formatear_decimal
 from apps.usuarios.servicios import tiene_permiso
 
+from ..auditoria import del_cliente
 from ..forms import (
     ClienteAltaForm,
     ClienteModificacionForm,
@@ -276,6 +278,7 @@ def aplicar_agregar_cliente(request):
             datos["dni_cliente"],
             datos["correo_cliente"],
             datos["telefono_cliente"],
+            despues=lambda creado: {"cliente": instancia(creado)},
         )
     except ValidationError as error:
         form.agregar_errores(error)
@@ -414,6 +417,8 @@ def aplicar_editar_cliente(request, pk):
             datos["apellido_cliente"],
             datos["correo_cliente"],
             datos["telefono_cliente"],
+            antes=lambda: del_cliente(cliente),
+            despues=lambda _: del_cliente(cliente),
         )
     except ValidationError as error:
         form.agregar_errores(error)
@@ -482,7 +487,14 @@ def aplicar_baja_cliente(request, pk):
 
     nombre = f"{cliente.nombre_cliente} {cliente.apellido_cliente}"
     try:
-        ejecutar_operacion(request.user, "Baja de cliente", nombre, cliente.dar_baja)
+        ejecutar_operacion(
+            request.user,
+            "Baja de cliente",
+            nombre,
+            cliente.dar_baja,
+            antes=lambda: del_cliente(cliente),
+            despues=lambda _: del_cliente(cliente),
+        )
     except ValidationError as error:
         return aviso(request, error.messages[0])
     except Exception:
@@ -565,7 +577,14 @@ def aplicar_reactivar_cliente(request, pk):
 
     nombre = f"{cliente.nombre_cliente} {cliente.apellido_cliente}"
     try:
-        ejecutar_operacion(request.user, "Reactivación de cliente", nombre, cliente.reactivar)
+        ejecutar_operacion(
+            request.user,
+            "Reactivación de cliente",
+            nombre,
+            cliente.reactivar,
+            antes=lambda: del_cliente(cliente),
+            despues=lambda _: del_cliente(cliente),
+        )
     except ValidationError as error:
         return aviso(request, error.messages[0])
     except Exception:

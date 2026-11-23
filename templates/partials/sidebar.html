@@ -182,7 +182,7 @@
             <span class="etiqueta">Informes</span>
         </a>
 
-        <a href="#" class="sidebar-item" data-etiqueta="Auditoria">
+        <a href="{% url 'auditoria:logs' %}" class="sidebar-item {% if request.resolver_match.app_name == 'auditoria' %}activo{% endif %}" data-etiqueta="Auditoria" data-sin-carga>
             <span class="icono-caja">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
                      stroke-width="1.5" aria-hidden="true">

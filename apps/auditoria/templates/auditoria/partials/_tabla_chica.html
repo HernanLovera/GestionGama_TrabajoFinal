@@ -1,0 +1,8 @@
+{% comment %}
+  UNA LISTA DEL REPORTE DE AUDITORIA - Gestion Gama
+  ----------------------------------------------------------------------------
+  Una lista de objetos del detalle de un log (por ejemplo, los items de una
+  venta o los lotes de un producto), como una tabla chica con una columna por
+  dato. Si de un lado no hay lista, un guion.
+{% endcomment %}
+{% if valor.encabezados %}<table class="chica"><tr>{% for encabezado in valor.encabezados %}<th>{{ encabezado }}</th>{% endfor %}</tr>{% for fila in valor.filas %}<tr>{% for dato in fila %}<td>{{ dato }}</td>{% endfor %}</tr>{% endfor %}</table>{% else %}{{ valor.texto|default:"—" }}{% endif %}

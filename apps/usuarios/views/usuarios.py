@@ -24,6 +24,7 @@ from django.views.decorators.http import require_GET, require_POST
 from apps.comun.operaciones import ejecutar_operacion
 from apps.roles.models import Rol
 
+from ..auditoria import del_usuario
 from ..forms import ConfirmacionContrasenaForm, FiltroUsuariosForm, RolesUsuarioForm
 from ..models import Usuario
 from ..servicios import cerrar_sesiones, es_gerente
@@ -206,7 +207,14 @@ def aplicar_confirmar_solicitud(request, pk):
 
     nombre = f"{usuario.nombre_usuario} {usuario.apellido_usuario}"
     try:
-        ejecutar_operacion(request.user, "Alta de usuario", nombre, usuario.confirmar_registro)
+        ejecutar_operacion(
+            request.user,
+            "Alta de usuario",
+            nombre,
+            usuario.confirmar_registro,
+            antes=lambda: del_usuario(usuario),
+            despues=lambda _: del_usuario(usuario),
+        )
     except ValidationError as error:
         return render(request, PLANTILLA_AVISO, {"aviso": error.messages[0]})
     except Exception:
@@ -282,7 +290,14 @@ def aplicar_rechazar_solicitud(request, pk):
     primer_nombre = usuario.nombre_usuario
     correo = usuario.correo_usuario
     try:
-        ejecutar_operacion(request.user, "Rechazo de registro", nombre, usuario.rechazar_registro)
+        # La cuenta se borra: el log la guarda solo antes.
+        ejecutar_operacion(
+            request.user,
+            "Rechazo de registro",
+            nombre,
+            usuario.rechazar_registro,
+            antes=lambda: del_usuario(usuario),
+        )
     except ValidationError as error:
         return render(request, PLANTILLA_AVISO, {"aviso": error.messages[0]})
     except Exception:
@@ -471,6 +486,8 @@ def aplicar_roles(request, pk):
             nombre,
             usuario.modificar_roles,
             form.cleaned_data["roles"],
+            antes=lambda: del_usuario(usuario),
+            despues=lambda _: del_usuario(usuario),
         )
     except ValidationError:
         usuario, aviso = usuario_a_modificar_roles(request, pk)
@@ -576,7 +593,14 @@ def aplicar_baja_usuario(request, pk):
 
     nombre = f"{usuario.nombre_usuario} {usuario.apellido_usuario}"
     try:
-        ejecutar_operacion(request.user, "Baja de usuario", nombre, usuario.dar_baja)
+        ejecutar_operacion(
+            request.user,
+            "Baja de usuario",
+            nombre,
+            usuario.dar_baja,
+            antes=lambda: del_usuario(usuario),
+            despues=lambda _: del_usuario(usuario),
+        )
     except ValidationError as error:
         return render(request, PLANTILLA_AVISO, {"aviso": error.messages[0]})
     except Exception:
@@ -678,7 +702,14 @@ def aplicar_reactivar_usuario(request, pk):
 
     nombre = f"{usuario.nombre_usuario} {usuario.apellido_usuario}"
     try:
-        ejecutar_operacion(request.user, "Reactivación de usuario", nombre, usuario.reactivar)
+        ejecutar_operacion(
+            request.user,
+            "Reactivación de usuario",
+            nombre,
+            usuario.reactivar,
+            antes=lambda: del_usuario(usuario),
+            despues=lambda _: del_usuario(usuario),
+        )
     except ValidationError as error:
         return render(request, PLANTILLA_AVISO, {"aviso": error.messages[0]})
     except Exception:

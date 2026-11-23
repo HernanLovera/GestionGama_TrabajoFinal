@@ -121,6 +121,7 @@ class InformeVenta(models.Model):
 
         from apps.ventas.models import siguiente_codigo
 
+        from .auditoria import registrar_informe
         from .graficos import graficos_del_informe
         from .pdf import html_del_informe
         from .servicios import datos_del_informe
@@ -150,6 +151,8 @@ class InformeVenta(models.Model):
                     InformeVenReserva(informe=informe, reserva=reserva)
                     for reserva in datos["reservas"]
                 )
+                # El log, junto con el informe: si falla, no queda nada.
+                registrar_informe(informe)
             except Exception:
                 # Lo que no quedó en la base no deja su archivo.
                 informe.archivo.delete(save=False)

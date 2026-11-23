@@ -1,0 +1,137 @@
+/*
+ * AUDITORIA - Gestion Gama
+ * ----------------------------------------------------------------------------
+ * Lo propio de la pantalla de auditoria: la ventana de cada log, con sus
+ * datos y una tabla por instancia (lo de antes y lo de despues), con las filas
+ * que cambiaron resaltadas; y la ventana de cada reporte, con el visor del PDF
+ * del navegador.
+ */
+
+/* La ventana del reporte, mas ancha que las otras, como la del informe. */
+.modal-caja-reporte {
+    max-width: 920px;
+}
+
+.reporte-visor {
+    display: block;
+    width: 100%;
+    height: 70vh;
+    margin-bottom: 16px;
+    border: 1px solid var(--card-border);
+}
+
+.reporte-sin-visor {
+    margin: 0;
+    padding: 12px;
+    font-size: 0.75rem;
+}
+
+/* "Generar reporte", a la derecha de la busqueda y la fecha. */
+.acciones-reportes {
+    display: flex;
+    gap: 10px;
+    margin-left: auto;
+    align-self: flex-end;
+}
+
+/* La ventana del rango del reporte y su confirmacion, como las del informe. */
+.modal-caja-rango {
+    max-width: 520px;
+}
+
+.rango-campos {
+    padding: 16px 20px;
+    margin-bottom: 16px;
+    border: 1px solid var(--card-border);
+}
+
+.rango-fila {
+    justify-content: space-between;
+}
+
+.rango-fila input {
+    width: 170px;
+}
+
+.rango-pregunta {
+    margin: 0 0 16px;
+    font-size: 0.8rem;
+}
+
+/* La ventana del log, mas ancha que las otras y con desplazamiento propio:
+   una venta con muchos items o un rol con todos sus permisos es larga. */
+.modal-caja-log {
+    max-width: 900px;
+    max-height: 88vh;
+    overflow-y: auto;
+}
+
+/* Los datos del log, en tres columnas. */
+.log-datos {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 10px 24px;
+    margin: 4px 0 18px;
+    font-size: 0.85rem;
+}
+
+.log-datos span {
+    display: block;
+    font-size: 0.7rem;
+    color: var(--texto-secundario);
+}
+
+.log-instancia {
+    margin-bottom: 16px;
+}
+
+.log-instancia-titulo {
+    margin: 0 0 6px;
+    font-size: 0.85rem;
+    font-weight: 600;
+}
+
+.tabla-log td {
+    vertical-align: top;
+}
+
+.tabla-log td:first-child {
+    width: 28%;
+}
+
+/* La fila que cambio: el antes y el despues, con el color de acento suave. */
+.tabla-log tr.cambiado td:not(:first-child) {
+    background: rgba(var(--acento-rgb), 0.14);
+    font-weight: 600;
+}
+
+/* Las listas de objetos (items, lotes), como una tabla chica en la celda. */
+.subtabla {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.75rem;
+}
+
+.subtabla th,
+.subtabla td {
+    padding: 3px 6px;
+    text-align: left;
+    border-bottom: 1px solid var(--card-border);
+}
+
+.subtabla th {
+    font-weight: 500;
+    color: var(--texto-secundario);
+}
+
+/* Las listas de valores sueltos (roles, permisos), un valor por renglon. */
+.log-renglones {
+    margin: 0;
+    padding-left: 16px;
+}
+
+@media (max-width: 700px) {
+    .log-datos {
+        grid-template-columns: 1fr 1fr;
+    }
+}

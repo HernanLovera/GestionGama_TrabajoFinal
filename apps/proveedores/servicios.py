@@ -6,6 +6,10 @@ docs/Inventario/pruebas/Dependencias_externas_inventario.md): si un producto
 está en una consulta de disponibilidad pendiente y la reposición automática.
 """
 
+import logging
+
+registro = logging.getLogger(__name__)
+
 
 def producto_en_consulta_pendiente(producto):
     """
@@ -50,6 +54,21 @@ def iniciar_reposicion_automatica(producto):
     Recibe: el producto empaquetado.
     Devuelve: nada.
     """
+    from apps.comun.operaciones import operacion_realizada
+
     from .models import Consulta
 
-    Consulta.consulta_automatica(producto)
+    # Corre aparte de la operación que bajó el stock: si falla, esa operación
+    # queda hecha, la falla queda en el registro del servidor y se anuncia.
+    try:
+        Consulta.consulta_automatica(producto)
+    except Exception as falla:
+        registro.exception("No se pudo iniciar la reposición de %s.", producto.cod_producto)
+        operacion_realizada.send_robust(
+            sender=None,
+            usuario=None,
+            operacion="Reposición automática",
+            detalle=f"{producto.nombre} ({producto.cod_producto})",
+            exito=False,
+            error=str(falla),
+        )
