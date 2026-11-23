@@ -35,6 +35,7 @@ from apps.comun.operaciones import ejecutar_operacion, operacion_realizada
 from apps.inventario.models import formatear_decimal
 from apps.usuarios.servicios import tiene_permiso
 
+from ..auditoria import codigos, confirmar_con_logs, de_la_reserva, de_los_productos
 from ..forms import ConfirmarReservaForm, OrdenCajeroForm, SimularPagoForm
 from ..models import OrdenPago, Reserva, Venta
 from ..pasarela import firmar_aviso
@@ -115,6 +116,8 @@ def aplicar_cancelacion_reserva(request, pk):
             "Cancelación de reserva",
             reserva.cod_reserva,
             reserva.cancelar,
+            antes=lambda: de_la_reserva(reserva),
+            despues=lambda _: de_la_reserva(reserva),
         )
     except ValidationError as error:
         return render(request, PLANTILLA_AVISO, {"aviso": " ".join(error.messages)})
@@ -330,8 +333,15 @@ def aplicar_confirmacion_reserva(request, pk):
             return ventana_de_confirmacion(request, reserva, form)
         return ventana_de_confirmacion(request, reserva, form, con_cobro=True)
 
+    metodo_de_pago = form.cleaned_data["metodo_de_pago"]
     try:
-        venta = reserva.confirmar(request.user, form.cleaned_data["metodo_de_pago"])
+        # La confirmación y la venta dejan su log, juntos.
+        venta = confirmar_con_logs(
+            request.user,
+            reserva,
+            lambda: reserva.confirmar(request.user, metodo_de_pago),
+            lambda: de_los_productos(codigos(reserva)),
+        )
     except ValidationError as error:
         return render(request, PLANTILLA_AVISO, {"aviso": " ".join(error.messages)})
     except Exception as falla:

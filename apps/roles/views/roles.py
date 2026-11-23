@@ -22,6 +22,7 @@ from apps.comun.operaciones import ejecutar_operacion
 from apps.usuarios.models import Usuario
 from apps.usuarios.servicios import es_gerente
 
+from ..auditoria import del_rol, despues_de_la_baja, fotos_de_la_baja
 from ..forms import FiltroRolesForm, RolAltaForm
 from ..models import Permiso, Rol
 
@@ -215,6 +216,7 @@ def aplicar_agregar_rol(request):
             datos["nombre_rol"],
             datos["descripcion"],
             datos["permisos"],
+            despues=del_rol,
         )
     except ValidationError:
         # Otro rol con el mismo nombre se registró justo antes: al volver a
@@ -348,6 +350,8 @@ def aplicar_editar_rol(request, pk):
             datos["nombre_rol"],
             datos["descripcion"],
             datos["permisos"],
+            antes=lambda: del_rol(rol),
+            despues=lambda _: del_rol(rol),
         )
     except ValidationError:
         # Algo cambió justo antes (el rol se dio de baja u otro tomó el
@@ -506,7 +510,15 @@ def aplicar_baja_rol(request, pk):
         return aviso_rol
 
     try:
-        ejecutar_operacion(request.user, "Baja de rol", rol.nombre_rol, rol.dar_baja)
+        fotos = {}
+        ejecutar_operacion(
+            request.user,
+            "Baja de rol",
+            rol.nombre_rol,
+            rol.dar_baja,
+            antes=lambda: fotos_de_la_baja(rol, fotos),
+            despues=lambda _: despues_de_la_baja(rol, fotos),
+        )
     except ValidationError as error:
         return aviso(request, error.messages[0])
     except Exception:

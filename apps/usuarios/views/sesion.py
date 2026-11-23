@@ -6,6 +6,8 @@ ventana que confirma el cierre y el cierre. Los controles de las credenciales
 y del bloqueo del dispositivo están en LoginForm.
 """
 
+import logging
+
 from django.conf import settings
 from django.contrib.auth import login, logout
 from django.contrib.auth.decorators import login_required
@@ -16,8 +18,11 @@ from django_htmx.http import HttpResponseClientRedirect
 
 from apps.comun.operaciones import operacion_realizada
 
+from ..auditoria import registrar_cierre, registrar_inicio
 from ..forms import AvisosLoginForm, LoginForm
 from ..servicios import primera_pantalla
+
+fallas = logging.getLogger(__name__)
 
 
 def direccion_del_dispositivo(request):
@@ -56,6 +61,13 @@ def login_vista(request):
         form = LoginForm(request.POST, dispositivo=dispositivo)
         if form.is_valid():
             usuario = form.usuario
+            # Primero el log: sin él, no se inicia la sesión.
+            try:
+                registrar_inicio(usuario, "Correo y contraseña", dispositivo)
+            except Exception:
+                fallas.exception("No se pudo registrar el inicio de sesión de %s.", usuario)
+                aviso = "No se pudo iniciar sesión. Intente nuevamente."
+                return render(request, "usuarios/login.html", {"form": form, "aviso": aviso})
             # login() guarda el usuario en la sesión y cambia su identificador,
             # para que no sirva uno conocido de antes.
             login(request, usuario)
@@ -126,13 +138,21 @@ def cerrar_sesion(request):
     # logout() borra los datos de la sesión y cambia su identificador: la
     # sesión anterior queda inutilizable aunque alguien la hubiera copiado.
     logout(request)
+    # La sesión se cierra igual aunque falle su log: el usuario pidió salir.
+    try:
+        registrar_cierre(usuario)
+    except Exception as falla:
+        fallas.exception("No se pudo registrar el cierre de sesión de %s.", usuario)
+        exito, error = False, str(falla)
+    else:
+        exito, error = True, None
     operacion_realizada.send_robust(
         sender=None,
         usuario=usuario,
         operacion="Cierre de sesión",
         detalle=f"{usuario} cerró la sesión.",
-        exito=True,
-        error=None,
+        exito=exito,
+        error=error,
         solo_gerente=True,
     )
     return HttpResponseClientRedirect(reverse("usuarios:login"))

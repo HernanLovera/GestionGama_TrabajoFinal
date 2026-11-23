@@ -1934,7 +1934,7 @@ Los casos y las decisiones continúan la numeración global (CP-657 y D-351 en a
 <tr><th align="left">Datos de prueba</th><td colspan="2">Existe el cliente activo &quot;Benítez, Carlos&quot; (DNI 28456789, carlos.benitez@correo.com). Existe CEM001 &quot;Bolsa de cemento 25 kg&quot; (empaquetado, por peso, fraccionable, 12 bolsas en stock, umbral mínimo 5) con el plazo &quot;Obra&quot; (10 %, del 01/11 al 30/11) sobre CEM001. Existen las reservas pendientes de Carlos Benítez de 2 bolsas de CEM001 con Obra RVA-00000004, del 08/11/2026 a las 09:00, y RVA-00000005, del 10/11/2026 a las 09:00.</td></tr>
 <tr><th rowspan="2" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>Abrir la pestaña de reservas.</td></tr>
 <tr><th align="left">Resultado esperado</th><td colspan="2">La lista muestra RVA-00000004 Anulada y RVA-00000005 Pendiente. Se anuncia &quot;Cancelación automática de reserva&quot;, detalle &quot;RVA-00000004 (pasaron 48 horas)&quot;, y sale el correo de la cancelación a Carlos Benítez.</td></tr>
-<tr><th align="left">Estado de la prueba</th><td colspan="2"></td></tr>
+<tr><th align="left">Estado de la prueba</th><td colspan="2">Aprobada</td></tr>
 </table>
 
 #### CP-1696 — Confirmar o cancelar una reserva que venció con la pestaña abierta
@@ -1949,7 +1949,7 @@ Los casos y las decisiones continúan la numeración global (CP-657 y D-351 en a
 <tr><th align="left">Datos de prueba</th><td colspan="2">Existe el cliente activo &quot;Benítez, Carlos&quot; (DNI 28456789, carlos.benitez@correo.com). Existe CEM001 &quot;Bolsa de cemento 25 kg&quot; (empaquetado, por peso, fraccionable, 12 bolsas en stock, umbral mínimo 5) con el plazo &quot;Obra&quot; (10 %, del 01/11 al 30/11) sobre CEM001. Existen las reservas pendientes de Carlos Benítez de 2 bolsas de CEM001 con Obra RVA-00000004, del 08/11/2026 a las 09:00, y RVA-00000005, del 08/11/2026 a las 09:40.</td></tr>
 <tr><th rowspan="3" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>El 10/11/2026 a las 09:30, tocar Confirmar en RVA-00000004.</td></tr><tr><td>2</td><td>El 10/11/2026 a las 09:45, tocar Cancelar en RVA-00000005.</td></tr>
 <tr><th align="left">Resultado esperado</th><td colspan="2">Paso 1: la ventana de aviso dice &quot;La reserva RVA-00000004 se canceló: pasaron 48 horas desde que se hizo.&quot;; RVA-00000004 queda Anulada y RVA-00000005 sigue pendiente (todavía no venció). Paso 2: la ventana de aviso dice &quot;La reserva RVA-00000005 se canceló: pasaron 48 horas desde que se hizo.&quot;; RVA-00000005 queda Anulada.</td></tr>
-<tr><th align="left">Estado de la prueba</th><td colspan="2"></td></tr>
+<tr><th align="left">Estado de la prueba</th><td colspan="2">Aprobada</td></tr>
 </table>
 
 #### CP-1703 — Recorrido completo del registro de una venta

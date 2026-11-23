@@ -11,6 +11,7 @@ from django.views.decorators.http import require_POST
 from apps.comun.operaciones import ejecutar_operacion
 from apps.usuarios.servicios import tiene_permiso
 
+from ..auditoria import del_descuento
 from ..forms import (
     AgregarProductoPlazoForm,
     BuscarProductoForm,
@@ -213,6 +214,7 @@ def aplicar_plazo(request):
             mes_inicio=datos["fecha_inicio"][1],
             dia_finalizacion=datos["fecha_finalizacion"][0],
             mes_finalizacion=datos["fecha_finalizacion"][1],
+            despues=del_descuento,
         )
     except ValidationError as error:
         form.agregar_errores(error)
@@ -356,6 +358,8 @@ def aplicar_editar_plazo(request, pk):
             nombre,
             descuento.modificar,
             **form.cleaned_data,
+            antes=lambda: del_descuento(descuento),
+            despues=lambda _: del_descuento(descuento),
         )
     except ValidationError as error:
         form.agregar_errores(error)
@@ -443,7 +447,14 @@ def aplicar_baja_plazo(request, pk):
 
     nombre = descuento.nombre_desc
     try:
-        ejecutar_operacion(request.user, "Baja de descuento por plazo", nombre, descuento.dar_baja)
+        ejecutar_operacion(
+            request.user,
+            "Baja de descuento por plazo",
+            nombre,
+            descuento.dar_baja,
+            antes=lambda: del_descuento(descuento),
+            despues=lambda _: del_descuento(descuento),
+        )
     except ValidationError as error:
         # Un rechazo, no una falla: por ejemplo, mientras tanto se hizo una
         # reserva con el descuento.
@@ -489,6 +500,8 @@ def cambiar_estado_plazo(request, pk, activar):
                     ),
                     descuento.nombre_desc,
                     descuento.activar if activar else descuento.desactivar,
+                    antes=lambda: del_descuento(descuento),
+                    despues=lambda _: del_descuento(descuento),
                 )
             except ValidationError as error:
                 # Por ejemplo, ya estaba activo (desde una pantalla desactualizada).

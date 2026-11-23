@@ -363,13 +363,17 @@ class EnlaceReserva(models.Model):
         mostrado ya no es lo actual (o un producto ya no se ofrece) o si no
         alcanzan las unidades, no registra nada y el enlace no se gasta.
         """
+        from apps.auditoria.servicios import instancia
         from apps.ventas.models import ItemReserva, Reserva, siguiente_codigo
+
+        from .auditoria import registrar_nueva_reserva
 
         fecha_hora = fecha_hora or timezone.now()
         vencer_cobros_pendientes()
         cancelar_reservas_vencidas(fecha_hora)
         with transaction.atomic():
             enlace, descuento, oferta = cls.abrir(codigo, fecha_hora, bloquear=True)
+            enlace_antes = instancia(enlace)
             por_codigo = {fila["producto"].cod_producto: fila for fila in oferta}
             if not cantidades:
                 raise ValidationError("Seleccioná al menos un producto.")
@@ -443,6 +447,8 @@ class EnlaceReserva(models.Model):
 
             enlace.fecha_hora_uso = fecha_hora
             enlace.save(update_fields=["fecha_hora_uso"])
+            # El log, junto con la reserva: si falla, no se registra nada.
+            registrar_nueva_reserva(reserva, enlace, enlace_antes)
         return reserva
 
 

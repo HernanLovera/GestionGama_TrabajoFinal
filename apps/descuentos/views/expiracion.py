@@ -11,6 +11,7 @@ from apps.inventario.models import Producto
 from apps.inventario.servicios import solicitar_carga_de_lotes
 from apps.usuarios.servicios import tiene_permiso
 
+from ..auditoria import del_descuento
 from ..forms import DescPorExpiracionForm, DescPorExpiracionManualForm
 from ..models import DescPorExpiracion
 
@@ -72,6 +73,7 @@ def aplicar_expiracion(request):
             nombre,
             DescPorExpiracion.crear,
             **form.cleaned_data,
+            despues=del_descuento,
         )
     except ValidationError as error:
         form.agregar_errores(error)
@@ -223,6 +225,8 @@ def aplicar_editar_expiracion(request, pk):
             nombre,
             descuento.modificar,
             **form.cleaned_data,
+            antes=lambda: del_descuento(descuento),
+            despues=lambda _: del_descuento(descuento),
         )
     except ValidationError as error:
         form.agregar_errores(error)
@@ -310,7 +314,12 @@ def aplicar_baja_expiracion(request, pk):
     nombre = descuento.nombre_desc
     try:
         ejecutar_operacion(
-            request.user, "Baja de descuento por expiración", nombre, descuento.dar_baja
+            request.user,
+            "Baja de descuento por expiración",
+            nombre,
+            descuento.dar_baja,
+            antes=lambda: del_descuento(descuento),
+            despues=lambda _: del_descuento(descuento),
         )
     except ValidationError as error:
         # Un rechazo, no una falla: por ejemplo, mientras tanto se hizo una
@@ -424,6 +433,7 @@ def aplicar_alta_automatica_expiracion(request, pk):
             DescPorExpiracion.crear,
             producto=producto,
             **form.cleaned_data,
+            despues=del_descuento,
         )
     except ValidationError as error:
         form.agregar_errores(error)

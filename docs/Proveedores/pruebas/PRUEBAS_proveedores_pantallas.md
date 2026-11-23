@@ -2365,7 +2365,7 @@ Los casos y las decisiones continúan la numeración global (CP-1439 y D-798 en 
 <tr><th align="left">Datos de prueba</th><td colspan="2">Distribuidora Pérez S.R.L. tiene el catálogo: LT-02 (Bolsa de cemento 25 kg, CEM001, 8200,00), LT-01 (Caja de tornillos 6x40, TOR001, 950,00) y LT-04 (Pincel 2 pulgadas, sin código del sistema, 300,00).</td></tr>
 <tr><th rowspan="2" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>Abrir &quot;Ver catálogo&quot; de Pérez.</td></tr>
 <tr><th align="left">Resultado esperado</th><td colspan="2">La tabla tiene las columnas del código del proveedor, el código del sistema, el nombre y el precio, y las filas en orden por nombre: Bolsa de cemento 25 kg (LT-02, CEM001), Caja de tornillos 6x40 (LT-01, TOR001), Pincel 2 pulgadas (LT-04, &quot;—&quot;).</td></tr>
-<tr><th align="left">Estado de la prueba</th><td colspan="2"></td></tr>
+<tr><th align="left">Estado de la prueba</th><td colspan="2">Aprobada</td></tr>
 </table>
 
 ### 29. La página del enlace

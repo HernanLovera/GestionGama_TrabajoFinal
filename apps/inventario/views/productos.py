@@ -6,6 +6,7 @@ from django.shortcuts import redirect, render
 from django.urls import reverse
 from django.views.decorators.http import require_POST
 
+from apps.auditoria.servicios import agregar_afectado, instancia
 from apps.comun.operaciones import ejecutar_operacion
 from apps.descuentos.servicios import descuentos_del_producto, solicitar_descuento_expiracion
 from apps.pedidos.servicios import producto_en_pedido_pendiente
@@ -13,6 +14,7 @@ from apps.proveedores.servicios import producto_en_consulta_pendiente
 from apps.usuarios.servicios import tiene_permiso
 from apps.ventas.servicios import producto_en_reserva_pendiente
 
+from ..auditoria import datos_del_producto, del_producto
 from ..forms import FraccionarForm, ProductoEmpaquetadoAltaForm, datos_ocultos
 from ..models import ProductoEmpaquetado, ProductoFraccionado, formatear_decimal
 from ..servicios import solicitar_carga_de_lotes
@@ -147,6 +149,7 @@ def aplicar_agregar(request):
             " y ".join(nombres),
             ProductoEmpaquetado.crear,
             **form.cleaned_data,
+            despues=del_producto,
         )
     except ValidationError as error:
         form.agregar_errores(error)
@@ -315,6 +318,7 @@ def aplicar_edicion_producto(request, pk):
         return render(request, config["plantilla"], contexto_producto(producto, form))
 
     nombre = form.cleaned_data["nombre"]
+    fotos = {}
     try:
         ejecutar_operacion(
             request.user,
@@ -322,6 +326,8 @@ def aplicar_edicion_producto(request, pk):
             nombre,
             producto.modificar,
             **form.cleaned_data,
+            antes=lambda: fotos_de_la_modificacion(producto, fotos),
+            despues=lambda _: despues_de_la_modificacion(producto, fotos),
         )
     except ValidationError as error:
         # Lo que informe el modelo al guardar, en su campo si lo tiene.
@@ -433,8 +439,16 @@ def aplicar_eliminar(request, pk):
 
     fraccionado = getattr(paquete, "producto_fraccionado", None)
     nombres = [paquete.nombre] + ([fraccionado.nombre] if fraccionado else [])
+    fotos = {}
     try:
-        ejecutar_operacion(request.user, "Baja de producto", " y ".join(nombres), paquete.dar_baja)
+        ejecutar_operacion(
+            request.user,
+            "Baja de producto",
+            " y ".join(nombres),
+            paquete.dar_baja,
+            antes=lambda: fotos_de_la_baja(paquete, fotos),
+            despues=lambda _: despues_de_la_baja(paquete, fotos),
+        )
     except ValidationError as error:
         return render(request, PLANTILLA_AVISO, {"aviso": " ".join(error.messages)})
     except Exception:
@@ -593,6 +607,8 @@ def aplicar_fraccionar(request, pk):
             f'{paquetes} de "{paquete.nombre}" → {obtenido} de "{fraccionado.nombre}"',
             paquete.fraccionar,
             cantidad,
+            antes=lambda: del_producto(paquete),
+            despues=lambda _: del_producto(paquete),
             detalle_falla=(
                 f'Se intentó fraccionar {paquetes} de "{paquete.nombre}". El stock no cambió.'
             ),
@@ -634,3 +650,68 @@ def aplicar_fraccionar(request, pk):
     respuesta = HttpResponse()
     respuesta["HX-Refresh"] = "true"
     return respuesta
+
+
+# ---------------------------------------------------------------------------- auditoría
+
+
+def fotos_de_la_modificacion(producto, fotos):
+    """
+    Antes de la modificación: el producto y, si es un paquete con fraccionado,
+    el fraccionado (afectado: toma del paquete su nombre, sus clasificaciones y
+    su precio).
+    """
+    fotos["anterior"] = {"producto": datos_del_producto(producto)}
+    fraccionado = getattr(producto, "producto_fraccionado", None)
+    fotos["fraccionado"] = None if fraccionado is None else datos_del_producto(fraccionado)
+    return fotos["anterior"]
+
+
+def despues_de_la_modificacion(producto, fotos):
+    """Después de la modificación: el producto y lo que le cambió al fraccionado."""
+    posterior = {"producto": datos_del_producto(producto)}
+    if fotos["fraccionado"] is not None:
+        agregar_afectado(
+            fotos["anterior"],
+            posterior,
+            "fraccionado",
+            fotos["fraccionado"],
+            datos_del_producto(producto.producto_fraccionado),
+            ("cod_producto", "nombre"),
+        )
+    return posterior
+
+
+def descuentos_por_expiracion(paquete):
+    """Los descuentos por expiración que se dan de baja con el paquete y su fraccionado."""
+    from apps.descuentos.models import DescPorExpiracion
+
+    productos = [paquete.pk]
+    fraccionado = getattr(paquete, "producto_fraccionado", None)
+    if fraccionado is not None:
+        productos.append(fraccionado.pk)
+    return list(DescPorExpiracion.objects.filter(producto_id__in=productos, baja=False))
+
+
+def fotos_de_la_baja(paquete, fotos):
+    """Antes de la baja: el paquete con su fraccionado y sus descuentos por expiración."""
+    fotos["anterior"] = del_producto(paquete)
+    fotos["descuentos"] = [
+        (descuento, instancia(descuento)) for descuento in descuentos_por_expiracion(paquete)
+    ]
+    return fotos["anterior"]
+
+
+def despues_de_la_baja(paquete, fotos):
+    """Después de la baja: los productos dados de baja y sus descuentos, como afectados."""
+    posterior = del_producto(paquete)
+    for numero, (descuento, antes) in enumerate(fotos["descuentos"]):
+        agregar_afectado(
+            fotos["anterior"],
+            posterior,
+            "descuento por expiración" + ("" if numero == 0 else f" {numero + 1}"),
+            antes,
+            instancia(type(descuento).objects.get(pk=descuento.pk)),
+            ("nombre_desc",),
+        )
+    return posterior

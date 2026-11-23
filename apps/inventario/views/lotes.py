@@ -27,6 +27,7 @@ from django.views.decorators.http import require_POST
 from apps.comun.operaciones import ejecutar_operacion
 from apps.usuarios.servicios import tiene_permiso
 
+from ..auditoria import datos_del_producto
 from ..forms import CargaDeLotesForm, LoteForm, QuitarLoteForm, unidades_por_cargar
 from ..models import Producto
 
@@ -346,14 +347,20 @@ def aplicar_lotes(request, pk):
     if not form.is_valid():
         return ventana(request, producto, lotes, error=form.non_field_errors()[0])
 
-    al_terminar = request.session[clave_de_sesion(producto)].get("al_terminar")
+    anotado = request.session[clave_de_sesion(producto)]
+    al_terminar = anotado.get("al_terminar")
+    # La carga que pide el sistema y la modificación que abre el usuario se
+    # registran y se anuncian con su nombre.
+    operacion = "Carga de lotes" if anotado.get("automatica") else "Modificación de lotes"
     try:
         ejecutar_operacion(
             request.user,
-            "Carga de lotes",
+            operacion,
             producto.nombre,
             producto.cargar_lotes,
             [(lote["cantidad"], lote["fecha"]) for lote in lotes],
+            antes=lambda: {"producto": datos_del_producto(producto)},
+            despues=lambda _: {"producto": datos_del_producto(producto)},
         )
     except ValidationError as error:
         return ventana(request, producto, lotes, error=" ".join(error.messages))

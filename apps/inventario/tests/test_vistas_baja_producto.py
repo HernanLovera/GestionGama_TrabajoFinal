@@ -37,6 +37,7 @@ Puntos de contacto simulados (D-43: solo en las fronteras), donde los usa cada p
   - notificaciones: un oyente de prueba anotado en la señal operacion_realizada.
 """
 
+import re
 from decimal import Decimal
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -388,18 +389,43 @@ class TestBajaProducto:
 
 
 # ############################################################################
-# 19. INTEGRACIÓN CON PEDIDOS, PROVEEDORES, RESERVAS Y DESCUENTOS (omitida hasta
-#     implementarlos) — D-52
+# 19. INTEGRACIÓN CON PEDIDOS, PROVEEDORES, RESERVAS Y DESCUENTOS — D-52
 # ############################################################################
 
 
 class TestIntegracionBajaProducto:
-    @pytest.mark.skip(reason="Pendiente: módulos de pedidos, proveedores, ventas y descuentos.")
     def test_baja_con_los_modulos_reales(self, cliente, fraccionado):
         """[CP-281]"""
-        # Precondición: el paquete tiene un descuento por plazo activo y no participa de
-        # pedidos, consultas ni reservas pendientes.
-        pedir_baja(cliente, fraccionado.producto_origen)
-        confirmar_baja(cliente, fraccionado.producto_origen)
-        # Verificación: la confirmación nombró el descuento; el paquete y su fraccionado
-        # quedan dados de baja y tachados del descuento (CU-03 postcondición, CU-93).
+        from apps.descuentos.models import DescPorPlazo
+
+        # Precondición: el paquete y su fraccionado tienen un descuento por plazo
+        # activo y no participan de pedidos, consultas ni reservas pendientes. Sin
+        # simuladores: la baja consulta a los módulos reales.
+        paquete = fraccionado.producto_origen
+        liquidacion = DescPorPlazo.crear(
+            [paquete, fraccionado], "Liquidación de invierno", 15, 1, 1, 31, 12
+        )
+
+        # Paso 1: la confirmación nombra el descuento que dejará de aplicarse.
+        confirmacion = pagina(pedir_baja(cliente, paquete))
+        assert "dejarán de aplicarse los descuentos: liquidación de invierno." in confirmacion
+
+        # Paso 2: el paquete y su fraccionado quedan dados de baja (CU-03, CU-06).
+        confirmar_baja(cliente, paquete)
+        assert dado_de_baja(paquete)
+        assert dado_de_baja(fraccionado)
+
+        # Y siguen en el descuento, tachados y con la aclaración (CU-93).
+        ventana = cliente.get(
+            reverse("descuentos:ver_productos_plazo", args=[liquidacion.pk]),
+            HTTP_HX_REQUEST="true",
+        ).content.decode()
+        for producto in (paquete, fraccionado):
+            fila = re.search(
+                rf"<tr\b[^>]*>(?:(?!</tr>).)*{producto.cod_producto}(?:(?!</tr>).)*</tr>",
+                ventana,
+                re.S,
+            )
+            assert fila is not None, producto.cod_producto
+            assert 'class="tachado"' in fila.group(0)
+            assert "dado de baja" in fila.group(0)

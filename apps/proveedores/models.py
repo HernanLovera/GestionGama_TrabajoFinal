@@ -13,6 +13,7 @@ Nada de esto se borra si otro dato lo usa: la baja siempre es lógica.
 """
 
 import hashlib
+import logging
 import os
 import secrets
 from collections import Counter
@@ -33,11 +34,15 @@ from django.db.models import F, Q
 from django.db.models.functions import Lower
 from django.utils import timezone
 
+from apps.auditoria.servicios import registrar_log
 from apps.comun.operaciones import operacion_realizada
 from apps.inventario.models import validar_codigo
 from apps.pedidos.servicios import pedidos_pendientes_del_proveedor, producto_en_pedido_pendiente
 
+from .auditoria import de_la_consulta, de_la_respuesta, del_catalogo, filas_del_catalogo
 from .catalogo import leer_catalogo, sin_tildes
+
+registro = logging.getLogger(__name__)
 
 # Lo que dura una consulta de disponibilidad: a las 48 horas de creada vence.
 PLAZO_DE_LA_CONSULTA = timedelta(hours=48)
@@ -341,6 +346,7 @@ class Proveedor(models.Model):
         with transaction.atomic():
             resumen = self.resumen_catalogo(filas)
             if not resumen["sin_cambios"]:
+                antes = filas_del_catalogo(self)
                 catalogo, _ = CatalogoPrecios.objects.get_or_create(proveedor=self)
                 guardados = {item.cod_prod_prov: item for item in catalogo.items.all()}
                 actualizados, nuevos = [], []
@@ -378,6 +384,12 @@ class Proveedor(models.Model):
                     hash_sha256=hashlib.sha256(contenido).hexdigest(),
                     fecha_subida=timezone.now(),
                     mas_reciente=True,
+                )
+                # Del sistema si llegó por correo (sin responsable).
+                registrar_log(
+                    "Actualización de catálogo",
+                    responsable,
+                    *del_catalogo(self, antes, filas_del_catalogo(self), nombre_archivo[:100]),
                 )
         if not resumen["sin_cambios"]:
             operacion_realizada.send_robust(
@@ -632,6 +644,7 @@ class Consulta(models.Model):
                     )
                     item.full_clean()
                     item.save()
+            registrar_log("Consulta de disponibilidad", usuario, None, de_la_consulta(consulta))
             # robust: si no se puede pedir la tarea (el intermediario no
             # responde), la consulta queda registrada y el error, en el log.
             transaction.on_commit(
@@ -711,6 +724,7 @@ class Consulta(models.Model):
                     )
                     item.full_clean()
                     item.save()
+                registrar_log("Reposición automática", None, None, de_la_consulta(consulta))
                 # robust: si no se puede pedir la tarea, la consulta queda
                 # registrada y el error, en el log.
                 transaction.on_commit(
@@ -827,10 +841,12 @@ class Consulta(models.Model):
             if faltan and ahora <= consulta.fecha_hora_expiracion:
                 return False
             analisis = consulta.analisis()
+            anterior = de_la_consulta(consulta)
             consulta.estado = (
                 Consulta.Estado.RESPONDIDA if analisis["ofertas"] else Consulta.Estado.FINALIZADA
             )
             consulta.save(update_fields=["estado"])
+            registrar_log("Cierre de consulta", None, anterior, de_la_consulta(consulta))
             # robust: si no se puede pedir el correo, la consulta queda cerrada y
             # el error, en el log.
             transaction.on_commit(
@@ -890,7 +906,26 @@ class Consulta(models.Model):
             estado=cls.Estado.PENDIENTE, fecha_hora_expiracion__lt=ahora
         ).order_by("pk")
         for consulta in vencidas:
-            consulta.cerrar(ahora)
+            consulta.cerrar_o_avisar(ahora)
+
+    def cerrar_o_avisar(self, ahora=None):
+        """
+        Cierra la consulta (cerrar). Si falla, queda pendiente (la cierra la
+        próxima revisión), la falla queda en el registro del servidor y se
+        anuncia como no realizada.
+        """
+        try:
+            self.cerrar(ahora)
+        except Exception as falla:
+            registro.exception("No se pudo cerrar la consulta %s.", self.cod_consulta)
+            operacion_realizada.send_robust(
+                sender=None,
+                usuario=None,
+                operacion="Cierre de consulta",
+                detalle=self.cod_consulta,
+                exito=False,
+                error=str(falla),
+            )
 
     def finalizar(self, usuario):
         """
@@ -902,8 +937,10 @@ class Consulta(models.Model):
             consulta = Consulta.objects.select_for_update().get(pk=self.pk)
             if consulta.estado != Consulta.Estado.RESPONDIDA:
                 raise ValidationError("La consulta ya no se puede finalizar: no está respondida.")
+            anterior = de_la_consulta(consulta)
             consulta.estado = Consulta.Estado.FINALIZADA
             consulta.save(update_fields=["estado"])
+            registrar_log("Consulta finalizada", usuario, anterior, de_la_consulta(consulta))
         self.refresh_from_db()
         operacion_realizada.send_robust(
             sender=None,
@@ -1079,6 +1116,7 @@ class RespuestaProveedor(models.Model):
         """
         with transaction.atomic():
             respuesta = cls.abrir(codigo, bloquear=True)
+            anterior = de_la_respuesta(respuesta)
             productos = list(respuesta.items.select_related("producto").order_by("pk"))
 
             errores = {}
@@ -1115,8 +1153,10 @@ class RespuestaProveedor(models.Model):
             respuesta.fecha_hora_respuesta = timezone.now()
             respuesta.full_clean()
             respuesta.save()
-        # Si era la última que faltaba, la consulta se cierra.
-        respuesta.consulta.cerrar()
+            registrar_log("Respuesta de consulta", None, anterior, de_la_respuesta(respuesta))
+        # Si era la última que faltaba, la consulta se cierra; si el cierre
+        # falla, la respuesta ya quedó registrada.
+        respuesta.consulta.cerrar_o_avisar()
         return respuesta
 
 
@@ -1338,6 +1378,7 @@ class CatalogoPrecios(models.Model):
         with transaction.atomic():
             list(CatalogoPrecios.objects.select_for_update().filter(pk=self.pk))
             nuevos = self.revisar_cambios(cambios, mostrados)
+            antes = filas_del_catalogo(self.proveedor)
             filas = {
                 item.cod_prod_prov: item for item in self.items.filter(cod_prod_prov__in=nuevos)
             }
@@ -1356,6 +1397,11 @@ class CatalogoPrecios(models.Model):
                 )
                 item.full_clean()
                 item.save()
+            registrar_log(
+                "Modificación manual de catálogo",
+                responsable,
+                *del_catalogo(self.proveedor, antes, filas_del_catalogo(self.proveedor)),
+            )
         operacion_realizada.send_robust(
             sender=None,
             usuario=responsable,

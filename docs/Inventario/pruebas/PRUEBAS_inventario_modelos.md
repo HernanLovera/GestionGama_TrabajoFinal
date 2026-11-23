@@ -3300,7 +3300,7 @@ Cada caso pertenece a una sección temática (ver 6.2). Los casos agregados desp
 <tr><th align="left">Datos de prueba</th><td colspan="2">El cliente activo &quot;Benítez, Carlos&quot; y el gerente activo gerente@gama.com. CEM001 &quot;Bolsa de cemento 25 kg&quot; (empaquetado, por peso, fraccionable, 12 bolsas en stock, umbral mínimo 5) con su fraccionado CEM001F; el plazo &quot;Obra&quot; (10 %, del 01/11 al 30/11) sobre CEM001; y la reserva pendiente RVA-00000004 de Carlos Benítez del 10/11/2026 a las 09:00, de 2 bolsas de CEM001 con Obra.</td></tr>
 <tr><th rowspan="3" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>Fraccionar 10 bolsas de CEM001.</td></tr><tr><td>2</td><td>En otra situación inicial, fraccionar 11 bolsas.</td></tr>
 <tr><th align="left">Resultado esperado</th><td colspan="2">Paso 1: se fraccionan; CEM001 queda con 2 bolsas (las reservadas) y CEM001F suma 250 kg; RVA-00000004 sigue pendiente. Paso 2: se rechaza con &quot;La cantidad a fraccionar supera el stock disponible.&quot;; CEM001 sigue con 12 y CEM001F sin cambios.</td></tr>
-<tr><th align="left">Estado de la prueba</th><td colspan="2"></td></tr>
+<tr><th align="left">Estado de la prueba</th><td colspan="2">Aprobada</td></tr>
 </table>
 
 #### CP-1682 — Fraccionar cancela antes las reservas vencidas
@@ -3315,7 +3315,7 @@ Cada caso pertenece a una sección temática (ver 6.2). Los casos agregados desp
 <tr><th align="left">Datos de prueba</th><td colspan="2">El cliente activo &quot;Benítez, Carlos&quot; y el gerente activo gerente@gama.com. CEM001 &quot;Bolsa de cemento 25 kg&quot; (empaquetado, por peso, fraccionable, 12 bolsas en stock, umbral mínimo 5) con su fraccionado CEM001F; el plazo &quot;Obra&quot; (10 %, del 01/11 al 30/11) sobre CEM001; y la reserva pendiente RVA-00000004 de Carlos Benítez del 10/11/2026 a las 09:00, de 2 bolsas de CEM001 con Obra.</td></tr>
 <tr><th rowspan="2" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>El 12/11/2026 a las 09:00, fraccionar las 12 bolsas de CEM001.</td></tr>
 <tr><th align="left">Resultado esperado</th><td colspan="2">Se fraccionan las 12; RVA-00000004 queda &quot;Anulada&quot;, con el anuncio &quot;Cancelación automática de reserva&quot; (&quot;RVA-00000004 (pasaron 48 horas)&quot;) y su correo.</td></tr>
-<tr><th align="left">Estado de la prueba</th><td colspan="2"></td></tr>
+<tr><th align="left">Estado de la prueba</th><td colspan="2">Aprobada</td></tr>
 </table>
 
 ### 31. Aumentar el stock de un empaquetado (D-1000)

@@ -934,7 +934,7 @@ Los casos y las decisiones continúan la numeración global (CP-825 y D-422 en a
 <tr><th align="left">Datos de prueba</th><td colspan="2">Existe el cliente activo &quot;Benítez, Carlos&quot; (DNI 28456789, carlos.benitez@correo.com). Existe CEM001 &quot;Bolsa de cemento 25 kg&quot; (empaquetado, por peso, fraccionable, 12 bolsas en stock, umbral mínimo 5) con el plazo &quot;Obra&quot; (10 %, del 01/11 al 30/11) sobre CEM001. Existe la reserva pendiente RVA-00000004 de Carlos Benítez, del 10/11/2026 a las 09:00, de 2 bolsas de CEM001 con Obra. Existe un enlace de Carlos Benítez para Obra, enviado el 10/11/2026 a las 09:00, sin usar; la prueba conoce su código.</td></tr>
 <tr><th rowspan="4" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>Abrir el enlace.</td></tr><tr><td>2</td><td>Reservar con el enlace: CEM001, 11.</td></tr><tr><td>3</td><td>Reservar con el enlace: CEM001, 10.</td></tr>
 <tr><th align="left">Resultado esperado</th><td colspan="2">Paso 1: la oferta tiene CEM001 con 10 disponibles. Paso 2: &quot;No hay unidades suficientes: hay 10.&quot; en la cantidad de CEM001; no se registra nada y el enlace sigue sin usar. Paso 3: se registra RVA-00000005 con un item de 10 bolsas de CEM001 con Obra y el enlace queda usado. RVA-00000004 sigue pendiente; el stock de CEM001 sigue en 12.</td></tr>
-<tr><th align="left">Estado de la prueba</th><td colspan="2"></td></tr>
+<tr><th align="left">Estado de la prueba</th><td colspan="2">Aprobada</td></tr>
 </table>
 
 #### CP-1687 — Todas las unidades reservadas
@@ -949,7 +949,7 @@ Los casos y las decisiones continúan la numeración global (CP-825 y D-422 en a
 <tr><th align="left">Datos de prueba</th><td colspan="2">Existe el cliente activo &quot;Benítez, Carlos&quot; (DNI 28456789, carlos.benitez@correo.com). Existe CEM001 &quot;Bolsa de cemento 25 kg&quot; (empaquetado, por peso, fraccionable, 12 bolsas en stock, umbral mínimo 5) con el plazo &quot;Obra&quot; (10 %, del 01/11 al 30/11) sobre CEM001. Existe la reserva pendiente RVA-00000004 de Carlos Benítez, del 10/11/2026 a las 09:00, de 12 bolsas de CEM001 con Obra. Existe un enlace de Carlos Benítez para Obra, enviado el 10/11/2026 a las 09:00, sin usar; la prueba conoce su código.</td></tr>
 <tr><th rowspan="2" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>Abrir el enlace.</td></tr>
 <tr><th align="left">Resultado esperado</th><td colspan="2">&quot;La promoción ya no está disponible.&quot;.</td></tr>
-<tr><th align="left">Estado de la prueba</th><td colspan="2"></td></tr>
+<tr><th align="left">Estado de la prueba</th><td colspan="2">Aprobada</td></tr>
 </table>
 
 #### CP-1688 — Lo disponible en una expiración, por lote
@@ -964,7 +964,7 @@ Los casos y las decisiones continúan la numeración global (CP-825 y D-422 en a
 <tr><th align="left">Datos de prueba</th><td colspan="2">Existe el cliente activo &quot;Benítez, Carlos&quot; (DNI 28456789, carlos.benitez@correo.com). Existe el empaquetado expirable LAT004 &quot;Latex interior 4 L&quot; (por unidades, precio de venta 2240,00, stock 60) con el descuento por expiración &quot;Vencimiento latex&quot; (25 %, 10 días de anticipación) y lotes de 10 unidades que vencen el 12/11/2026, 20 que vencen el 15/11/2026 y 30 que vencen el 30/12/2026. Existe la reserva pendiente RVA-00000004 de Carlos Benítez, del 10/11/2026 a las 09:00, de 10 unidades de LAT004 con Vencimiento latex, del lote del 12/11/2026. Existe un enlace de Carlos Benítez para Vencimiento latex, enviado el 10/11/2026 a las 09:00, sin usar; la prueba conoce su código.</td></tr>
 <tr><th rowspan="3" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>Abrir el enlace.</td></tr><tr><td>2</td><td>Reservar con el enlace: LAT004, 20.</td></tr>
 <tr><th align="left">Resultado esperado</th><td colspan="2">Paso 1: la oferta tiene LAT004 con 20 disponibles y un solo lote: 20 unidades que vencen el 15/11/2026 (el del 12/11/2026 está reservado entero). Paso 2: se registra RVA-00000005 con un item de 20 unidades de LAT004 con Vencimiento latex, del lote del 15/11/2026.</td></tr>
-<tr><th align="left">Estado de la prueba</th><td colspan="2"></td></tr>
+<tr><th align="left">Estado de la prueba</th><td colspan="2">Aprobada</td></tr>
 </table>
 
 #### CP-1689 — El tope del stock en una expiración
@@ -979,7 +979,7 @@ Los casos y las decisiones continúan la numeración global (CP-825 y D-422 en a
 <tr><th align="left">Datos de prueba</th><td colspan="2">Existe el cliente activo &quot;Benítez, Carlos&quot; (DNI 28456789, carlos.benitez@correo.com). Existe el empaquetado expirable LAT004 &quot;Latex interior 4 L&quot; (por unidades, precio de venta 2240,00, stock 60) con el descuento por expiración &quot;Vencimiento latex&quot; (25 %, 10 días de anticipación) y lotes de 10 unidades que vencen el 12/11/2026, 20 que vencen el 15/11/2026 y 30 que vencen el 30/12/2026. LAT004 tiene además el plazo &quot;Pinturas&quot; (10 %, del 01/11 al 30/11). Existe la reserva pendiente RVA-00000004 de Carlos Benítez, del 10/11/2026 a las 09:00, de 45 unidades de LAT004 con Pinturas (sin lote). Existe un enlace de Carlos Benítez para Vencimiento latex, enviado el 10/11/2026 a las 09:00, sin usar; la prueba conoce su código.</td></tr>
 <tr><th rowspan="4" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>Abrir el enlace.</td></tr><tr><td>2</td><td>Reservar con el enlace: LAT004, 16.</td></tr><tr><td>3</td><td>Reservar con el enlace: LAT004, 15.</td></tr>
 <tr><th align="left">Resultado esperado</th><td colspan="2">Paso 1: la oferta tiene LAT004 con 15 disponibles (60 en stock menos 45 reservadas), con los lotes de 10 unidades del 12/11/2026 y 20 del 15/11/2026. Paso 2: &quot;No hay unidades suficientes: hay 15.&quot;; no se registra nada. Paso 3: se registra RVA-00000005 con dos items de LAT004 con Vencimiento latex: 10 unidades del lote del 12/11/2026 y 5 del lote del 15/11/2026.</td></tr>
-<tr><th align="left">Estado de la prueba</th><td colspan="2"></td></tr>
+<tr><th align="left">Estado de la prueba</th><td colspan="2">Aprobada</td></tr>
 </table>
 
 #### CP-1690 — Reservar cancela antes las reservas vencidas
@@ -994,7 +994,7 @@ Los casos y las decisiones continúan la numeración global (CP-825 y D-422 en a
 <tr><th align="left">Datos de prueba</th><td colspan="2">Existe el cliente activo &quot;Benítez, Carlos&quot; (DNI 28456789, carlos.benitez@correo.com). Existe CEM001 &quot;Bolsa de cemento 25 kg&quot; (empaquetado, por peso, fraccionable, 12 bolsas en stock, umbral mínimo 5) con el plazo &quot;Obra&quot; (10 %, del 01/11 al 30/11) sobre CEM001. Existe la reserva pendiente RVA-00000004 de Carlos Benítez, del 08/11/2026 a las 09:00, de 2 bolsas de CEM001 con Obra (ya pasaron 48 horas). Existe un enlace de Carlos Benítez para Obra, enviado el 10/11/2026 a las 09:00, sin usar; la prueba conoce su código.</td></tr>
 <tr><th rowspan="3" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>Abrir el enlace.</td></tr><tr><td>2</td><td>Reservar con el enlace: CEM001, 12.</td></tr>
 <tr><th align="left">Resultado esperado</th><td colspan="2">Paso 1: la oferta tiene CEM001 con 12 disponibles (la reserva vencida no cuenta). Paso 2: RVA-00000004 queda Anulada, con el anuncio &quot;Cancelación automática de reserva&quot;, detalle &quot;RVA-00000004 (pasaron 48 horas)&quot;, y el correo de la cancelación a Carlos Benítez; se registra RVA-00000005 con 12 bolsas de CEM001.</td></tr>
-<tr><th align="left">Estado de la prueba</th><td colspan="2"></td></tr>
+<tr><th align="left">Estado de la prueba</th><td colspan="2">Aprobada</td></tr>
 </table>
 
 #### CP-1697 — Reservar vence antes los cobros pasados de plazo
@@ -1009,7 +1009,7 @@ Los casos y las decisiones continúan la numeración global (CP-825 y D-422 en a
 <tr><th align="left">Datos de prueba</th><td colspan="2">Existe el cliente activo &quot;Benítez, Carlos&quot; (DNI 28456789, carlos.benitez@correo.com). Existe CEM001 &quot;Bolsa de cemento 25 kg&quot; (empaquetado, por peso, fraccionable, 12 bolsas en stock, umbral mínimo 5) con el plazo &quot;Obra&quot; (10 %, del 01/11 al 30/11) sobre CEM001. Existe la reserva pendiente RVA-00000004 de Carlos Benítez, del 08/11/2026 a las 09:00, de 2 bolsas de CEM001 con Obra, con una orden de Mercado Pago creada el 10/11/2026 a las 08:58 (apartó las 2 bolsas y venció a las 09:03 sin pagarse; sigue pendiente en la base). Existe un enlace de Carlos Benítez para Obra, enviado el 10/11/2026 a las 09:00, sin usar; la prueba conoce su código.</td></tr>
 <tr><th rowspan="2" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>Reservar con el enlace: CEM001, 12.</td></tr>
 <tr><th align="left">Resultado esperado</th><td colspan="2">La orden queda vencida y las 2 bolsas vuelven al stock (12). RVA-00000004 queda Anulada, con el anuncio &quot;Cancelación automática de reserva&quot;, detalle &quot;RVA-00000004 (pasaron 48 horas)&quot;, y el correo de la cancelación a Carlos Benítez. Se registra RVA-00000005 con 12 bolsas de CEM001 con Obra.</td></tr>
-<tr><th align="left">Estado de la prueba</th><td colspan="2"></td></tr>
+<tr><th align="left">Estado de la prueba</th><td colspan="2">Aprobada</td></tr>
 </table>
 
 ---

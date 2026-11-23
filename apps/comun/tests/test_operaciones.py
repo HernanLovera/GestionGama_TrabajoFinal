@@ -5,6 +5,10 @@ Construidas a partir de RNF-10 (notificar al usuario si su operación se realiz�
 no con éxito) y de la decisión del autor D-79. El módulo de
 notificaciones todavía no existe: en su lugar, cada prueba anota un oyente propio
 en la señal.
+
+Desde el paso 2a de auditoría (D-1144), ejecutar_operacion también guarda el
+log de la operación en la base, en la misma transacción: las pruebas usan la
+base y, donde la operación se realiza, un usuario real.
 """
 
 import logging
@@ -14,6 +18,9 @@ import pytest
 from django.core.exceptions import ValidationError
 
 from apps.comun.operaciones import ejecutar_operacion, operacion_realizada
+from apps.usuarios.tests.ayudantes import crear_usuario
+
+pytestmark = pytest.mark.django_db
 
 
 @pytest.fixture
@@ -44,7 +51,7 @@ def oyente_que_falla():
 class TestEjecutarOperacion:
     def test_exito_devuelve_el_resultado_y_lo_anuncia(self, anuncios):
         """[CP-128]"""
-        usuario = Mock(name="usuario")
+        usuario = crear_usuario()
 
         resultado = ejecutar_operacion(
             usuario, "Alta de marca", "Bosch", lambda nombre: f"marca {nombre}", nombre="Bosch"
@@ -93,7 +100,7 @@ class TestEjecutarOperacion:
 
     def test_si_el_oyente_falla_la_operacion_no_se_afecta(self, oyente_que_falla):
         """[CP-131]"""
-        assert ejecutar_operacion(Mock(), "Alta de marca", "Bosch", lambda: "ok") == "ok"
+        assert ejecutar_operacion(crear_usuario(), "Alta de marca", "Bosch", lambda: "ok") == "ok"
 
         falla = ValueError("falla de la operación")
         with pytest.raises(ValueError) as excinfo:

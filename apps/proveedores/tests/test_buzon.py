@@ -534,9 +534,20 @@ class TestLasFallas:
         assert simulada.sin_leer() == []
         assert archivos(perez) == antes
         assert archivos(lopez) == []
-        assert [(a["operacion"], a["detalle"], a["solo_gerente"]) for a in anuncios] == [
-            ("Catálogo rechazado", f"Distribuidora Pérez S.R.L. (lista.xlsx): {INESPERADO}", True),
-            ("Catálogo rechazado", f"López Herramientas (lopez.xlsx): {INESPERADO}", True),
+        # Cada falla: el aviso al gerente y el anuncio de la actualización
+        # fallida (D-1174).
+        assert [
+            (a["operacion"], a["detalle"], a.get("solo_gerente"), a["exito"]) for a in anuncios
+        ] == [
+            (
+                "Catálogo rechazado",
+                f"Distribuidora Pérez S.R.L. (lista.xlsx): {INESPERADO}",
+                True,
+                True,
+            ),
+            ("Actualización de catálogo", "Distribuidora Pérez S.R.L. (lista.xlsx)", None, False),
+            ("Catálogo rechazado", f"López Herramientas (lopez.xlsx): {INESPERADO}", True, True),
+            ("Actualización de catálogo", "López Herramientas (lopez.xlsx)", None, False),
         ]
         assert [c.subject for c in mail.outbox] == [
             "Catálogo rechazado: Distribuidora Pérez S.R.L.",

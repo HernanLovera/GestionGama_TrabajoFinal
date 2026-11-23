@@ -1,0 +1,64 @@
+{% comment %}
+  UN LOG DE AUDITORIA - Gestion Gama
+  ----------------------------------------------------------------------------
+  Los datos del log y, debajo, una tabla por cada instancia guardada (el
+  objeto de la operacion y los que afecto), con lo de antes y lo de despues
+  de cada dato. Las filas que cambiaron se resaltan. Un log sin instancias
+  (por ejemplo, un cierre de sesion) muestra solo sus datos.
+{% endcomment %}
+
+<div class="modal-fondo">
+    <div class="modal-caja modal-caja-log" role="dialog" aria-modal="true"
+         aria-labelledby="titulo-log">
+        <div class="modal-contenido">
+
+            <div class="modal-encabezado">
+                <h2 class="modal-titulo" id="titulo-log">Log {{ log.pk }}</h2>
+                <button type="button" class="modal-cerrar" onclick="cerrarModal()"
+                        aria-label="Cerrar la ventana">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                         stroke-width="2" aria-hidden="true">
+                        <line x1="18" y1="6" x2="6" y2="18"></line>
+                        <line x1="6" y1="6" x2="18" y2="18"></line>
+                    </svg>
+                </button>
+            </div>
+
+            <div class="log-datos">
+                <div><span>ID del log</span> {{ log.pk }}</div>
+                <div><span>Fecha y hora</span> {{ log.fecha_hora|date:"d/m/Y H:i:s" }}</div>
+                <div><span>Tipo de operación</span> {{ log.tipo_operacion }}</div>
+                <div><span>Operación</span> {{ log.operacion }}</div>
+                <div><span>Módulo</span> {{ log.modulo }}</div>
+                <div><span>Usuario</span> {{ log.nombre_usuario }}</div>
+            </div>
+
+            {% for instancia in instancias %}
+            <section class="log-instancia">
+                <h3 class="log-instancia-titulo">{{ instancia.nombre }}</h3>
+                <div class="tabla-envoltorio">
+                    <table class="tabla tabla-log">
+                        <thead>
+                            <tr><th>Dato</th><th>Antes</th><th>Después</th></tr>
+                        </thead>
+                        <tbody>
+                            {% for fila in instancia.filas %}
+                            <tr{% if fila.cambiado %} class="cambiado"{% endif %}>
+                                <td>{{ fila.dato }}</td>
+                                <td>{% include "auditoria/partials/_celda_log.html" with valor=fila.antes %}</td>
+                                <td>{% include "auditoria/partials/_celda_log.html" with valor=fila.despues %}</td>
+                            </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            </section>
+            {% endfor %}
+
+            <div class="modal-acciones">
+                <button type="button" class="btn btn-secundario" onclick="cerrarModal()">Cerrar</button>
+            </div>
+
+        </div>
+    </div>
+</div>

@@ -9,6 +9,7 @@ from apps.comun.operaciones import ejecutar_operacion
 from apps.inventario.servicios import solicitar_carga_de_lotes
 from apps.usuarios.servicios import tiene_permiso
 
+from ..auditoria import despues_de_la_llegada, fotos_de_la_llegada
 from ..models import Pedido
 from .crear import aviso
 
@@ -56,12 +57,15 @@ def aplicar_llegada(request, pk):
 
     items = list(pedido.items.select_related("producto").order_by("pk"))
     cantidad = f"{len(items)} producto{'s' if len(items) != 1 else ''}"
+    fotos = {}
     try:
         ejecutar_operacion(
             request.user,
             "Llegada de pedido",
             f"{pedido.cod_pedido} de {pedido.proveedor.nombre_proveedor}: {cantidad}",
             pedido.recibir,
+            antes=lambda: fotos_de_la_llegada(pedido, fotos),
+            despues=lambda _: despues_de_la_llegada(pedido, fotos),
         )
     except ValidationError as error:
         # Otro usuario ya lo confirmó o lo rechazó.

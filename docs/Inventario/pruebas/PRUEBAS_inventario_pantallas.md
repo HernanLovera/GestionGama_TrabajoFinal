@@ -2499,11 +2499,11 @@ Los casos continúan la numeración del documento del modelo (CP-128 en adelante
 <tr><th align="left">Descripción</th><td colspan="2">Verifica, sin simuladores, que la confirmación nombre los descuentos reales del producto y que, al confirmar, el paquete y su fraccionado queden dados de baja y tachados de sus descuentos.</td></tr>
 <tr><th align="left">Tipo de prueba</th><td colspan="2">Integración (pantalla y módulos de pedidos, proveedores, ventas y descuentos), caja negra</td></tr>
 <tr><th align="left">Referencias</th><td colspan="2">CU-03; CU-06; CU-93; DEP-01 a DEP-04, DEP-10; D-52</td></tr>
-<tr><th align="left">Precondición</th><td colspan="2">Hay una sesión iniciada con un usuario empleado activo (tiene los permisos de ver el inventario y de dar de baja productos). Módulos reales (pendientes de implementar).</td></tr>
-<tr><th align="left">Datos de prueba</th><td colspan="2">Existe el empaquetado fraccionable CLV001 &quot;Caja de clavos 2 pulgadas&quot; (stock 40) con su fraccionado CLV001F &quot;Caja de clavos 2 pulgadas - a granel&quot;. El paquete tiene un descuento por plazo activo y no participa de pedidos, consultas ni reservas pendientes.</td></tr>
+<tr><th align="left">Precondición</th><td colspan="2">Hay una sesión iniciada con un usuario empleado activo (tiene los permisos de ver el inventario y de dar de baja productos). Módulos reales, sin simuladores (respuesta del autor 1080, 23/11/2026).</td></tr>
+<tr><th align="left">Datos de prueba</th><td colspan="2">Existe el empaquetado fraccionable CLV001 &quot;Caja de clavos 2 pulgadas&quot; (stock 40) con su fraccionado CLV001F &quot;Caja de clavos 2 pulgadas - a granel&quot;. El paquete y su fraccionado tienen el descuento por plazo &quot;Liquidación de invierno&quot; (15 %, del 01/01 al 31/12, activo) y no participan de pedidos, consultas ni reservas pendientes.</td></tr>
 <tr><th rowspan="3" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>Pedir la baja de CLV001.</td></tr><tr><td>2</td><td>Enviar &quot;Confirmar&quot;.</td></tr>
-<tr><th align="left">Resultado esperado</th><td colspan="2">La confirmación nombra el descuento; CLV001 y CLV001F quedan dados de baja y tachados del descuento.</td></tr>
-<tr><th align="left">Estado de la prueba</th><td colspan="2">Pendiente</td></tr>
+<tr><th align="left">Resultado esperado</th><td colspan="2">Paso 1: la confirmación dice &quot;Dejarán de aplicarse los descuentos: Liquidación de invierno.&quot;. Paso 2: CLV001 y CLV001F quedan dados de baja; en la ventana de productos del descuento siguen en la lista, con la fila tachada y la aclaración &quot;dado de baja&quot;.</td></tr>
+<tr><th align="left">Estado de la prueba</th><td colspan="2">Aprobada</td></tr>
 </table>
 
 ### 21. Historial de un producto
@@ -3424,7 +3424,7 @@ Los casos que pasaron del documento de pantallas de descuentos conservan su núm
 <tr><th align="left">Datos de prueba</th><td colspan="2">El cliente activo &quot;Benítez, Carlos&quot; y el gerente activo gerente@gama.com. CEM001 &quot;Bolsa de cemento 25 kg&quot; (empaquetado, por peso, fraccionable, 12 bolsas en stock, umbral mínimo 5) con su fraccionado CEM001F; el plazo &quot;Obra&quot; (10 %, del 01/11 al 30/11) sobre CEM001; y la reserva pendiente RVA-00000004 de Carlos Benítez del 10/11/2026 a las 09:00, de 2 bolsas de CEM001 con Obra.</td></tr>
 <tr><th rowspan="4" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>Pedir la ventana del fraccionamiento de CEM001.</td></tr><tr><td>2</td><td>Cancelar RVA-00000004 y pedirla otra vez.</td></tr><tr><td>3</td><td>Registrar la reserva pendiente RVA-00000005 de Carlos Benítez, del 10/11/2026 a las 10:00, de 11 bolsas de CEM001 con Obra, y pedir la ventana otra vez.</td></tr>
 <tr><th align="left">Resultado esperado</th><td colspan="2">Paso 1: el recuadro dice que &quot;Bolsa de cemento 25 kg&quot; posee 10 paquetes disponibles para fraccionar (2 en reserva). Paso 2: posee 12 paquetes disponibles para fraccionar, sin el paréntesis. Paso 3: posee 1 paquete disponible para fraccionar (11 en reserva), en singular.</td></tr>
-<tr><th align="left">Estado de la prueba</th><td colspan="2"></td></tr>
+<tr><th align="left">Estado de la prueba</th><td colspan="2">Aprobada</td></tr>
 </table>
 
 #### CP-1684 — El error de la cantidad con paquetes reservados
@@ -3439,7 +3439,7 @@ Los casos que pasaron del documento de pantallas de descuentos conservan su núm
 <tr><th align="left">Datos de prueba</th><td colspan="2">El cliente activo &quot;Benítez, Carlos&quot; y el gerente activo gerente@gama.com. CEM001 &quot;Bolsa de cemento 25 kg&quot; (empaquetado, por peso, fraccionable, 12 bolsas en stock, umbral mínimo 5) con su fraccionado CEM001F; el plazo &quot;Obra&quot; (10 %, del 01/11 al 30/11) sobre CEM001; y la reserva pendiente RVA-00000004 de Carlos Benítez del 10/11/2026 a las 09:00, de 2 bolsas de CEM001 con Obra. Para el paso 2, la reserva es de 11 bolsas.</td></tr>
 <tr><th rowspan="3" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>Presionar Guardar con 11 paquetes.</td></tr><tr><td>2</td><td>En otra situación inicial, presionar Guardar con 2 paquetes.</td></tr>
 <tr><th align="left">Resultado esperado</th><td colspan="2">Paso 1: en la cantidad, &quot;La cantidad a fraccionar supera el stock disponible. (Hay 10 paquetes disponibles y 2 en reserva).&quot; Paso 2: &quot;La cantidad a fraccionar supera el stock disponible. (Hay 1 paquete disponible y 11 en reserva).&quot; En los dos no se pide la confirmación ni se fracciona nada.</td></tr>
-<tr><th align="left">Estado de la prueba</th><td colspan="2"></td></tr>
+<tr><th align="left">Estado de la prueba</th><td colspan="2">Aprobada</td></tr>
 </table>
 
 #### CP-1685 — Todos los paquetes reservados
@@ -3454,7 +3454,7 @@ Los casos que pasaron del documento de pantallas de descuentos conservan su núm
 <tr><th align="left">Datos de prueba</th><td colspan="2">El cliente activo &quot;Benítez, Carlos&quot; y el gerente activo gerente@gama.com. CEM001 &quot;Bolsa de cemento 25 kg&quot; (empaquetado, por peso, fraccionable, 12 bolsas en stock, umbral mínimo 5) con su fraccionado CEM001F; el plazo &quot;Obra&quot; (10 %, del 01/11 al 30/11) sobre CEM001; y la reserva pendiente RVA-00000004 de Carlos Benítez del 10/11/2026 a las 09:00, de 12 bolsas de CEM001 con Obra.</td></tr>
 <tr><th rowspan="2" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>Pedir la ventana del fraccionamiento de CEM001.</td></tr>
 <tr><th align="left">Resultado esperado</th><td colspan="2">No se muestra el formulario: el aviso dice &quot;No hay paquetes disponibles para fraccionar (12 en reserva).&quot;</td></tr>
-<tr><th align="left">Estado de la prueba</th><td colspan="2"></td></tr>
+<tr><th align="left">Estado de la prueba</th><td colspan="2">Aprobada</td></tr>
 </table>
 
 ### 29. Recorrido completo de los casos de uso (D-947)

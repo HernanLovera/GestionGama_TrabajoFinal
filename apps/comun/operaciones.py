@@ -9,12 +9,18 @@ exista, escuchará esa señal y decidirá a quién avisar y qué decirle.
 
 Una señal de Django funciona como un canal de anuncios: quien la envía no sabe
 quién la escucha, y si nadie la escucha, el anuncio simplemente se pierde.
+
+Además, cada operación que se realiza deja su log de auditoría, guardado en su
+misma transacción: si el log no se puede guardar, la operación se deshace.
 """
 
 import logging
 
 from django.core.exceptions import ValidationError
+from django.db import transaction
 from django.dispatch import Signal
+
+from apps.auditoria.servicios import registrar_log
 
 logger = logging.getLogger(__name__)
 
@@ -27,7 +33,17 @@ logger = logging.getLogger(__name__)
 operacion_realizada = Signal()
 
 
-def ejecutar_operacion(usuario, operacion, detalle, funcion, *args, detalle_falla=None, **kwargs):
+def ejecutar_operacion(
+    usuario,
+    operacion,
+    detalle,
+    funcion,
+    *args,
+    detalle_falla=None,
+    antes=None,
+    despues=None,
+    **kwargs,
+):
     """
     Ejecuta `funcion(*args, **kwargs)` (la operación en sí) y anuncia cómo
     terminó. Distingue tres casos:
@@ -43,14 +59,30 @@ def ejecutar_operacion(usuario, operacion, detalle, funcion, *args, detalle_fall
     Si la falla necesita otro detalle (por ejemplo, porque el del éxito dice
     lo que se cambió), se indica en `detalle_falla`; si no, se usa `detalle`.
 
+    La operación y su log de auditoría se guardan en una misma transacción: si
+    el log falla, la operación se deshace y se anuncia como no realizada. Las
+    instancias del log las indica quien llama: `antes()` da la anterior, antes
+    de la operación, y `despues(resultado)` la posterior; sin ellas, el log
+    queda sin instancias.
+
     Se usa send_robust y no send: si quien escucha falla (por ejemplo, el
     módulo de notificaciones), su error se descarta y la operación no se ve
     afectada.
     """
+    rechazo = None
     try:
-        resultado = funcion(*args, **kwargs)
-    except ValidationError:
-        raise
+        with transaction.atomic():
+            anterior = antes() if antes else None
+            try:
+                resultado = funcion(*args, **kwargs)
+            except ValidationError as error:
+                # Un rechazo no deshace lo que la operación haya dejado guardado
+                # a propósito antes de rechazarse (por ejemplo, la orden de pago
+                # que vence): sale de la transacción sin deshacerla, y sin log.
+                rechazo = error
+            else:
+                posterior = despues(resultado) if despues else None
+                registrar_log(operacion, usuario, anterior, posterior)
     except Exception as falla:
         logger.exception("Falló la operación %s (%s).", operacion, detalle)
         operacion_realizada.send_robust(
@@ -62,6 +94,8 @@ def ejecutar_operacion(usuario, operacion, detalle, funcion, *args, detalle_fall
             error=str(falla),
         )
         raise
+    if rechazo is not None:
+        raise rechazo
     operacion_realizada.send_robust(
         sender=None,
         usuario=usuario,

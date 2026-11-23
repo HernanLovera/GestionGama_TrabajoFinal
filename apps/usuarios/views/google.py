@@ -13,6 +13,7 @@ Google de quien se registra también quedan en la sesión, nunca en el
 formulario, para que el correo y la cuenta de Google no se puedan alterar.
 """
 
+import logging
 import secrets
 
 from django.contrib import messages
@@ -25,13 +26,17 @@ from django.urls import reverse
 from django.views.decorators.http import require_GET, require_POST
 from django_htmx.http import HttpResponseClientRedirect
 
+from apps.auditoria.servicios import registrar_log
 from apps.comun.operaciones import ejecutar_operacion, operacion_realizada
 
+from ..auditoria import del_usuario, registrar_inicio
 from ..forms import RegistroConGoogleForm, VueltaDeGoogleForm
 from ..google import datos_de_google, url_de_google
 from ..models import Usuario
 from ..servicios import primera_pantalla
 from ..tasks import avisar_registro
+
+fallas = logging.getLogger(__name__)
 
 
 @require_GET
@@ -97,6 +102,15 @@ def vuelta_de_google(request):
         elif not vinculada.is_active:
             messages.error(request, "Su cuenta ya no está activa.")
         else:
+            # Primero el log: sin él, no se inicia la sesión.
+            from .sesion import direccion_del_dispositivo
+
+            try:
+                registrar_inicio(vinculada, "Google", direccion_del_dispositivo(request))
+            except Exception:
+                fallas.exception("No se pudo registrar el inicio de sesión de %s.", vinculada)
+                messages.error(request, "No se pudo iniciar sesión. Intente nuevamente.")
+                return redirect("usuarios:login")
             # login() guarda el usuario en la sesión y cambia su identificador.
             login(request, vinculada)
             operacion_realizada.send_robust(
@@ -195,35 +209,52 @@ def aplicar_registro_con_google(request):
     form = RegistroConGoogleForm(request.POST, correo=datos["correo"])
     if form.is_valid():
         valores = form.cleaned_data
+        rechazo = None
         try:
-            usuario = Usuario.registrar_con_google(
-                datos["id"],
-                valores["nombre_usuario"],
-                valores["apellido_usuario"],
-                datos["correo"],
-                valores["dni_usuario"],
-                valores["telefono_usuario"],
-                valores["direccion_usuario"],
+            # La cuenta pendiente y su log, juntos. Un rechazo sale de la
+            # transacción sin deshacer lo que otra operación dejó guardado.
+            with transaction.atomic():
+                try:
+                    usuario = Usuario.registrar_con_google(
+                        datos["id"],
+                        valores["nombre_usuario"],
+                        valores["apellido_usuario"],
+                        datos["correo"],
+                        valores["dni_usuario"],
+                        valores["telefono_usuario"],
+                        valores["direccion_usuario"],
+                    )
+                except ValidationError as error:
+                    rechazo = error
+                else:
+                    registrar_log("Solicitud de registro", None, None, del_usuario(usuario))
+        except Exception:
+            fallas.exception("No se pudo registrar la solicitud de registro con Google.")
+            form.add_error(
+                None,
+                "Hubo un problema y su solicitud de registro no pudo procesarse. "
+                "Intente nuevamente.",
             )
-        except ValidationError as error:
-            # Algo cambió desde la confirmación: se informa arriba.
-            for mensaje in error.messages:
-                form.add_error(None, mensaje)
         else:
-            del request.session["google_datos"]
-            operacion_realizada.send_robust(
-                sender=None,
-                usuario=None,
-                operacion="Solicitud de registro",
-                detalle=f"{usuario} ({usuario.correo_usuario}) solicitó registrarse.",
-                exito=True,
-                error=None,
-                solo_gerente=True,
-            )
-            # El correo al gerente sale aparte, cuando la cuenta ya quedó
-            # guardada: el solicitante no espera a que se envíe.
-            transaction.on_commit(lambda: avisar_registro.delay(usuario.pk), robust=True)
-            return HttpResponseClientRedirect(reverse("usuarios:login") + "?registro=pendiente")
+            if rechazo is not None:
+                # Algo cambió desde la confirmación: se informa arriba.
+                for mensaje in rechazo.messages:
+                    form.add_error(None, mensaje)
+            else:
+                del request.session["google_datos"]
+                operacion_realizada.send_robust(
+                    sender=None,
+                    usuario=None,
+                    operacion="Solicitud de registro",
+                    detalle=f"{usuario} ({usuario.correo_usuario}) solicitó registrarse.",
+                    exito=True,
+                    error=None,
+                    solo_gerente=True,
+                )
+                # El correo al gerente sale aparte, cuando la cuenta ya quedó
+                # guardada: el solicitante no espera a que se envíe.
+                transaction.on_commit(lambda: avisar_registro.delay(usuario.pk), robust=True)
+                return HttpResponseClientRedirect(reverse("usuarios:login") + "?registro=pendiente")
     # Los errores: la pantalla entera, y HTMX reemplaza solo la tarjeta y cierra la ventana.
     respuesta = render(
         request,
@@ -332,6 +363,8 @@ def aplicar_vincular_google(request):
             usuario.vincular_google,
             datos["id"],
             datos["correo"],
+            antes=lambda: del_usuario(usuario),
+            despues=lambda _: del_usuario(usuario),
         )
     except ValidationError as error:
         messages.error(request, error.messages[0])

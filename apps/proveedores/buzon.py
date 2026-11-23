@@ -22,6 +22,8 @@ from django.core.cache import cache
 from django.core.exceptions import ValidationError
 from django.core.files.base import ContentFile
 
+from apps.comun.operaciones import operacion_realizada
+
 from .models import Proveedor
 from .tasks import avisar_rechazo_del_catalogo
 
@@ -80,11 +82,19 @@ def procesar_correo(contenido):
         proveedor.cargar_catalogo(ContentFile(datos, name=nombre))
     except ValidationError as error:
         avisar_rechazo_del_catalogo(proveedor.nombre_proveedor, nombre, error.messages)
-    except Exception:
+    except Exception as falla:
         # Una falla del sistema (la base, el disco): el catálogo no se cargó y
         # el gerente tiene que saberlo para pedirlo de nuevo.
         registro.exception("No se pudo procesar el catálogo %s de %s.", nombre, remitente)
         avisar_rechazo_del_catalogo(proveedor.nombre_proveedor, nombre, [INESPERADO])
+        operacion_realizada.send_robust(
+            sender=None,
+            usuario=None,
+            operacion="Actualización de catálogo",
+            detalle=f"{proveedor.nombre_proveedor} ({nombre})",
+            exito=False,
+            error=str(falla),
+        )
 
 
 def revisar_catalogos():

@@ -12,6 +12,7 @@ from apps.comun.operaciones import ejecutar_operacion
 from apps.proveedores.servicios import iniciar_reposicion_automatica
 from apps.usuarios.servicios import tiene_permiso
 
+from ..auditoria import datos_del_producto
 from ..forms import UmbralForm
 from .comunes import obtener_producto
 
@@ -127,6 +128,8 @@ def aplicar_umbral(request, pk):
             producto.nombre,
             producto.modificar_umbral,
             form.cleaned_data["umbral_minimo"],
+            antes=lambda: {"producto": datos_del_producto(producto)},
+            despues=lambda _: {"producto": datos_del_producto(producto)},
         )
     except ValidationError as error:
         # Lo que informe el modelo al guardar, en su campo si lo tiene.

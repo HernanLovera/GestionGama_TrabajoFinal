@@ -2,12 +2,15 @@
 Servicios que el módulo de ventas ofrece a otros módulos.
 """
 
+import logging
 from datetime import date
 from decimal import Decimal
 
 from django.db import transaction
 from django.db.models import Sum
 from django.utils import timezone
+
+registro = logging.getLogger(__name__)
 
 
 def producto_en_reserva_pendiente(producto):
@@ -153,8 +156,10 @@ def cancelar_reservas_vencidas(ahora=None):
     Recibe: el momento.
     Devuelve: las reservas canceladas.
     """
+    from apps.auditoria.servicios import registrar_log
     from apps.clientes.servicios import notificar_cancelacion_reserva
     from apps.comun.operaciones import operacion_realizada
+    from apps.ventas.auditoria import de_la_reserva
     from apps.ventas.models import Reserva
 
     ahora = ahora or timezone.now()
@@ -163,14 +168,35 @@ def cancelar_reservas_vencidas(ahora=None):
     ).order_by("pk")
     canceladas = []
     for reserva in vencidas:
-        with transaction.atomic():
-            bloqueada = Reserva.objects.select_for_update().get(pk=reserva.pk)
-            pendiente = bloqueada.estado == Reserva.Estado.PENDIENTE
-            if not pendiente or bloqueada.orden_pendiente() is not None:
-                continue
-            bloqueada.estado = Reserva.Estado.ANULADA
-            bloqueada.fecha_hora_finalizacion = timezone.now()
-            bloqueada.save(update_fields=["estado", "fecha_hora_finalizacion"])
+        try:
+            # La cancelación y su log, juntos: si el log falla, la reserva
+            # sigue pendiente y se sigue con las demás.
+            with transaction.atomic():
+                bloqueada = Reserva.objects.select_for_update().get(pk=reserva.pk)
+                pendiente = bloqueada.estado == Reserva.Estado.PENDIENTE
+                if not pendiente or bloqueada.orden_pendiente() is not None:
+                    continue
+                anterior = de_la_reserva(bloqueada)
+                bloqueada.estado = Reserva.Estado.ANULADA
+                bloqueada.fecha_hora_finalizacion = timezone.now()
+                bloqueada.save(update_fields=["estado", "fecha_hora_finalizacion"])
+                registrar_log(
+                    "Cancelación automática de reserva",
+                    None,
+                    anterior,
+                    de_la_reserva(bloqueada),
+                )
+        except Exception as falla:
+            registro.exception("No se pudo cancelar la reserva %s.", reserva.cod_reserva)
+            operacion_realizada.send_robust(
+                sender=None,
+                usuario=None,
+                operacion="Cancelación automática de reserva",
+                detalle=reserva.cod_reserva,
+                exito=False,
+                error=str(falla),
+            )
+            continue
         operacion_realizada.send_robust(
             sender=None,
             usuario=None,
@@ -251,8 +277,10 @@ def cancelar_reservas_obsoletas(fecha=None):
     Recibe: la fecha.
     Devuelve: las reservas canceladas.
     """
+    from apps.auditoria.servicios import registrar_log
     from apps.clientes.servicios import notificar_cancelacion_reserva
     from apps.comun.operaciones import operacion_realizada
+    from apps.ventas.auditoria import de_la_reserva
     from apps.ventas.models import Reserva
 
     fecha = fecha or timezone.localdate()
@@ -265,14 +293,35 @@ def cancelar_reservas_obsoletas(fecha=None):
         descuento = descuento_obsoleto(reserva, fecha, apartados)
         if descuento is None:
             continue
-        with transaction.atomic():
-            bloqueada = Reserva.objects.select_for_update().get(pk=reserva.pk)
-            pendiente = bloqueada.estado == Reserva.Estado.PENDIENTE
-            if not pendiente or bloqueada.orden_pendiente() is not None:
-                continue
-            bloqueada.estado = Reserva.Estado.ANULADA
-            bloqueada.fecha_hora_finalizacion = timezone.now()
-            bloqueada.save(update_fields=["estado", "fecha_hora_finalizacion"])
+        try:
+            # La cancelación y su log, juntos: si el log falla, la reserva
+            # sigue pendiente y se sigue con las demás.
+            with transaction.atomic():
+                bloqueada = Reserva.objects.select_for_update().get(pk=reserva.pk)
+                pendiente = bloqueada.estado == Reserva.Estado.PENDIENTE
+                if not pendiente or bloqueada.orden_pendiente() is not None:
+                    continue
+                anterior = de_la_reserva(bloqueada)
+                bloqueada.estado = Reserva.Estado.ANULADA
+                bloqueada.fecha_hora_finalizacion = timezone.now()
+                bloqueada.save(update_fields=["estado", "fecha_hora_finalizacion"])
+                registrar_log(
+                    "Cancelación automática de reserva",
+                    None,
+                    anterior,
+                    de_la_reserva(bloqueada),
+                )
+        except Exception as falla:
+            registro.exception("No se pudo cancelar la reserva %s.", reserva.cod_reserva)
+            operacion_realizada.send_robust(
+                sender=None,
+                usuario=None,
+                operacion="Cancelación automática de reserva",
+                detalle=reserva.cod_reserva,
+                exito=False,
+                error=str(falla),
+            )
+            continue
         operacion_realizada.send_robust(
             sender=None,
             usuario=None,

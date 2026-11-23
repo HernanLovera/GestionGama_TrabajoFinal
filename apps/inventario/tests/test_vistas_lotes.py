@@ -545,7 +545,7 @@ class TestModificarLotes:
         assert anuncios == [
             {
                 "usuario": usuario,
-                "operacion": "Carga de lotes",
+                "operacion": "Modificación de lotes",
                 "detalle": "Latex interior 4 L",
                 "exito": True,
                 "error": None,
@@ -598,7 +598,7 @@ class TestModificarLotes:
         assert anuncios == [
             {
                 "usuario": usuario,
-                "operacion": "Carga de lotes",
+                "operacion": "Modificación de lotes",
                 "detalle": "Latex interior 4 L",
                 "exito": False,
                 "error": "conexión perdida",
@@ -630,7 +630,7 @@ class TestModificarLotes:
 
         assert "vuelva a abrir" in pagina(respuesta)
         assert guardados(con_lotes) == [(Decimal("10"), en(5)), (Decimal("20"), en(60))]
-        assert [anuncio["operacion"] for anuncio in anuncios] == ["Carga de lotes"]
+        assert [anuncio["operacion"] for anuncio in anuncios] == ["Modificación de lotes"]
 
     def test_sin_la_lista_con_la_carga_pedida(self, cliente, usuario, con_lotes, anuncios):
         """[CP-466]"""
