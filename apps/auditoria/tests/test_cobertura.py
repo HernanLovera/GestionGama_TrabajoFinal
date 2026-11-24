@@ -37,6 +37,7 @@ CASOS = {
     "Modificación de lotes": "CP-2066",
     "Vencimiento de lotes": "CP-2067",
     "Modificación de fórmula de cálculo": "CP-2068",
+    "Modificación de precio en masa": "CP-2259",
     # Descuentos (paso 2b)
     "Alta de descuento por plazo": "CP-2070",
     "Modificación de descuento por plazo": "CP-2071",

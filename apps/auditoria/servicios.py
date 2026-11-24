@@ -45,6 +45,7 @@ OPERACIONES = {
     "Modificación de lotes": (MODIFICACION, M.INVENTARIO),
     "Vencimiento de lotes": (BAJA, M.INVENTARIO),
     "Modificación de fórmula de cálculo": (MODIFICACION, M.INVENTARIO),
+    "Modificación de precio en masa": (MODIFICACION, M.INVENTARIO),
     # Descuentos
     "Alta de descuento por plazo": (ALTA, M.DESCUENTOS),
     "Alta de descuento por expiración": (ALTA, M.DESCUENTOS),

@@ -126,10 +126,21 @@
         mostrar(origen ? origen.dataset.mensajeCarga : null);
     });
 
-    document.body.addEventListener("htmx:afterRequest", ocultar);
-    document.body.addEventListener("htmx:responseError", ocultar);
-    document.body.addEventListener("htmx:sendError", ocultar);
-    document.body.addEventListener("htmx:timeout", ocultar);
+    // Solo la oculta el final de un pedido que la mostró. Los marcados con
+    // data-sin-carga (como la consulta del punto de las notificaciones, cada
+    // 10 segundos) no la muestran ni la ocultan: si no, su respuesta la
+    // ocultaría mientras otra operación sigue en curso (por ejemplo, el
+    // recálculo de los precios al modificar la fórmula).
+    function ocultarAlTerminar(evento) {
+        const origen = evento.detail ? evento.detail.elt : null;
+        if (origen && origen.hasAttribute("data-sin-carga")) return;
+        ocultar();
+    }
+
+    document.body.addEventListener("htmx:afterRequest", ocultarAlTerminar);
+    document.body.addEventListener("htmx:responseError", ocultarAlTerminar);
+    document.body.addEventListener("htmx:sendError", ocultarAlTerminar);
+    document.body.addEventListener("htmx:timeout", ocultarAlTerminar);
 
     // ------------------------------------------------------------------
     // 4. Ocultado al llegar a la página siguiente

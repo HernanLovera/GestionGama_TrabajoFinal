@@ -790,3 +790,42 @@ class TestDatosAlteradosAlAceptar:
         assert not recarga(telefono_invalido)
         assert set(errores(telefono_invalido)) == {"telefono_proveedor"}
         assert guardado(perez)[3] == "3874123456"
+
+
+# ############################################################################
+# 7. EL RECORRIDO COMPLETO DE CU-28 — D-1298
+# ############################################################################
+
+
+class TestElRecorridoCompletoDelAlta:
+    def test_recorrido_completo_del_alta_de_un_proveedor(self, cliente, gerente, anuncios):
+        """[CP-2265]"""
+        # 1. El botón de la pantalla abre la ventana del alta, vacía.
+        assert reverse(URL_AGREGAR) in pagina(cliente.get(reverse(URL_PROVEEDORES)))
+        ventana = pedir(cliente, URL_AGREGAR)
+        assert "agregar proveedor" in texto(ventana)
+        form = ventana.context["form"]
+        assert all(not form[campo].value() for campo in form.fields)
+
+        # 2. Cargar los datos y "Aceptar": la confirmación, sin registrar nada.
+        confirmacion = enviar(cliente, URL_CONFIRMAR_ALTA, DATOS_VALIDOS)
+        assert CONFIRMA_ALTA in texto(confirmacion)
+        assert not Proveedor.objects.exists()
+        assert anuncios == []
+
+        # 3. "Aceptar" en la confirmación: queda registrado, se recarga la
+        # pantalla con el mensaje y se anuncia.
+        respuesta = enviar(cliente, URL_APLICAR_ALTA, ocultos(confirmacion))
+        assert recarga(respuesta)
+        perez = Proveedor.objects.get()
+        assert guardado(perez) == tuple(DATOS_VALIDOS.values()) + (False,)
+        assert [(a["usuario"], a["operacion"], a["detalle"], a["exito"]) for a in anuncios] == [
+            (gerente, "Alta de proveedor", "Distribuidora Pérez S.R.L.", True)
+        ]
+        pantalla = lista(cliente)
+        assert 'proveedor "distribuidora pérez s.r.l." registrado con éxito.' in pantalla
+        assert "ventas@perez.com.ar" in pantalla
+
+        # La postcondición: queda disponible para las consultas de disponibilidad.
+        consulta = texto(pedir(cliente, "proveedores:nueva_consulta"))
+        assert "distribuidora pérez s.r.l." in consulta

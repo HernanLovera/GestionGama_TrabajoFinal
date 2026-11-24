@@ -213,49 +213,128 @@ class TestLaInstancia:
         assert "1234567890" not in guardado
         assert despues["correo_usuario"] == "cajero1@gama.com"
 
-    def test_los_otros_datos_que_nunca_se_guardan(self):
+    def test_los_otros_datos_que_nunca_se_guardan(self, cajero):
         """[CP-2053]"""
-        # La contraseña de un registro, la clave de cobro de una orden y los
-        # códigos de los enlaces, también dentro de los renglones (respuesta 911).
-        clave_vieja = "6f1c2d3e-0000-4000-8000-000000000001"
-        clave_nueva = "6f1c2d3e-0000-4000-8000-000000000002"
-        anterior = {
-            "registro": {
-                "correo_registro": "nuevo@gama.com",
-                "contrasena_registro": "pbkdf2$cifrada",
-            },
-            "orden": {"estado": "Pendiente", "clave_cobro": clave_vieja},
-            "enlaces": [{"cliente": "Juan Pérez", "codigo_enlace": "huella-juan"}],
+        # La contraseña de un registro, la clave de cobro de una venta y el
+        # código del enlace de una respuesta (respuesta 911), en los logs de las
+        # operaciones que los guardan, con su forma (respuesta 1187).
+        clave = "6f1c2d3e-0000-4000-8000-000000000001"
+        registro = {
+            "nombre_registro": "Lucía",
+            "apellido_registro": "Fernández",
+            "dni_registro": "33111222",
+            "correo_registro": "lucia@gmail.com",
+            "telefono_registro": "3874000000",
+            "direccion_registro": "Calle de Prueba 100, Salta",
+            "contrasena_registro": "pbkdf2$cifrada",
+            "fecha_hora_registro": "2026-11-22T09:30:00-03:00",
+            "estado": "Sin confirmar",
         }
-        posterior = {
-            "registro": {
-                "correo_registro": "nuevo@gama.com",
-                "contrasena_registro": "pbkdf2$cifrada",
+        registrar_log(
+            "Vencimiento de registro",
+            None,
+            {"registro": registro},
+            {"registro": dict(registro, estado="Vencido")},
+        )
+        item = {
+            "item_reserva": None,
+            "producto": "TOR001 — Caja de tornillos 6x40",
+            "descuento": None,
+            "cantidad": "5.00",
+            "precio_unit": "2240.00",
+            "porcentaje_desc": 0,
+            "sub_total": "11200.00",
+            "descuento_monto": "0.00",
+            "precio_total": "11200.00",
+            "nombre_producto": "Caja de tornillos 6x40",
+            "cod_producto": "TOR001",
+            "tipo_producto": "Empaquetado",
+        }
+        registrar_log(
+            "Registro de venta",
+            cajero,
+            {
+                "producto": {
+                    "cod_producto": "TOR001",
+                    "nombre": "Caja de tornillos 6x40",
+                    "cant_stock": "40.00",
+                }
             },
-            "orden": {"estado": "Vencida", "clave_cobro": clave_nueva},
-            "enlaces": [
-                {"cliente": "Juan Pérez", "codigo_enlace": "huella-juan"},
-                {"cliente": "Ana Gómez", "codigo_enlace": "huella-ana"},
+            {
+                "venta": {
+                    "cod_venta": "VTA-00000001",
+                    "cliente": None,
+                    "usuario": "Ana Prueba",
+                    "precio_total": "11200.00",
+                    "metodo_de_pago": "Mercado Pago",
+                    "clave_cobro": clave,
+                    "estado": "Exitosa",
+                    "items": [item],
+                },
+                "producto": {
+                    "cod_producto": "TOR001",
+                    "nombre": "Caja de tornillos 6x40",
+                    "cant_stock": "35.00",
+                },
+            },
+        )
+        respuesta = {
+            "proveedor": "Distribuidora Pérez S.R.L.",
+            "consulta": "CON-00000001",
+            "precio_total_consulta": None,
+            "estado": "Pendiente",
+            "codigo_enlace": "huella-perez",
+            "enviado": True,
+            "fecha_hora_respuesta": None,
+            "productos": [
+                {
+                    "cod_producto": "TOR001",
+                    "hay_disponible": None,
+                    "precio_unit": None,
+                    "precio_total": None,
+                }
             ],
         }
+        registrar_log(
+            "Respuesta de consulta",
+            None,
+            {"respuesta": respuesta},
+            {
+                "respuesta": dict(
+                    respuesta,
+                    precio_total_consulta="19000.00",
+                    estado="Respondida",
+                    fecha_hora_respuesta="2026-11-22T10:00:00-03:00",
+                    productos=[
+                        {
+                            "cod_producto": "TOR001",
+                            "hay_disponible": True,
+                            "precio_unit": "950.00",
+                            "precio_total": "19000.00",
+                        }
+                    ],
+                )
+            },
+        )
 
-        registrar_log("Cancelación automática de reserva", None, anterior, posterior)
-
-        log = LogAuditoria.objects.get()
-        antes, despues = log.instancia_anterior, log.instancia_posterior
+        vencimiento, venta, respondida = LogAuditoria.objects.order_by("pk")
+        antes, despues = vencimiento.instancia_anterior, vencimiento.instancia_posterior
         assert antes["registro"]["contrasena_registro"] == "(dato protegido)"
         assert despues["registro"]["contrasena_registro"] == "(dato protegido)"
-        assert antes["orden"]["clave_cobro"] == "(dato protegido)"
-        assert despues["orden"]["clave_cobro"] == "(dato cambiado)"
-        assert antes["enlaces"] == [{"cliente": "Juan Pérez", "codigo_enlace": "(dato protegido)"}]
-        assert despues["enlaces"] == [
-            {"cliente": "Juan Pérez", "codigo_enlace": "(dato protegido)"},
-            {"cliente": "Ana Gómez", "codigo_enlace": "(dato protegido)"},
-        ]
-        guardado = json.dumps([antes, despues])
-        for secreto in ("pbkdf2$cifrada", clave_vieja, clave_nueva, "huella-juan", "huella-ana"):
+        assert despues["registro"]["estado"] == "Vencido"
+        assert venta.instancia_posterior["venta"]["clave_cobro"] == "(dato protegido)"
+        assert venta.instancia_posterior["venta"]["items"] == [item]
+        antes, despues = respondida.instancia_anterior, respondida.instancia_posterior
+        assert antes["respuesta"]["codigo_enlace"] == "(dato protegido)"
+        assert despues["respuesta"]["codigo_enlace"] == "(dato protegido)"
+        assert despues["respuesta"]["estado"] == "Respondida"
+        assert despues["respuesta"]["productos"][0]["precio_unit"] == "950.00"
+        guardado = json.dumps(
+            [log.instancia_anterior for log in (vencimiento, venta, respondida)]
+            + [log.instancia_posterior for log in (vencimiento, venta, respondida)]
+        )
+        for secreto in ("pbkdf2$cifrada", clave, "huella-perez"):
             assert secreto not in guardado
-        assert despues["orden"]["estado"] == "Vencida"
 
     def test_las_fechas_y_los_archivos(self, gerente, cajero):
         """[CP-2052]"""

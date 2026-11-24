@@ -275,6 +275,29 @@
             {% include "inventario/partials/_filtro_atributos.html" %}
 
         </div>
+
+        {% comment %}
+          Modificar el precio de compra en masa, abajo a la derecha de los
+          filtros: solo con el permiso, que por defecto tiene el gerente. La
+          ventana tiene sus propios filtros, que no dependen de los de la lista.
+
+          El boton esta dentro del formulario de los filtros y heredaria su
+          hx-push-url: sin hx-push-url="false", abrir la ventana cambiaria la
+          direccion del navegador por la de la ventana, y la recarga posterior
+          al confirmar mostraria solo la ventana.
+        {% endcomment %}
+        {% if user|tiene_permiso:"inventario.modificar_precio_en_masa" %}
+        <div class="filtros-pie">
+            <button type="button" class="btn btn-secundario"
+                    hx-get="{% url 'inventario:mostrar_precio_en_masa' %}"
+                    hx-target="#modal-contenedor"
+                    hx-swap="innerHTML"
+                    hx-push-url="false"
+                    data-sin-carga>
+                Modificar precio en masa
+            </button>
+        </div>
+        {% endif %}
     </div>
 </div>
 </form>

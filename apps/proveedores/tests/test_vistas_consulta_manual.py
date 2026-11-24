@@ -1203,3 +1203,89 @@ class TestProductoEnConsultaPendiente:
             "pendiente."
         ]
         assert ProductoEmpaquetado.objects.get(pk=todo["martillo"].pk).baja is False
+
+
+# ############################################################################
+# 55. EL RECORRIDO COMPLETO DE CU-32 — D-1298
+# ############################################################################
+
+
+class TestElRecorridoCompletoDeLaConsulta:
+    def test_recorrido_completo_de_una_consulta_de_disponibilidad(
+        self, gerente, usuario_gerente, todo, envio, anuncios, django_capture_on_commit_callbacks
+    ):
+        """[CP-2266]"""
+        perez, lopez = todo["perez"], todo["lopez"]
+        martillo, clavos = todo["martillo"], todo["clavos"]
+        with freeze_time(AHORA):
+            # 1. El botón de la pantalla abre la ventana con los proveedores activos.
+            assert reverse(URL_NUEVA) in pagina(gerente.get(reverse("proveedores:proveedores")))
+            ventana = texto(pedido(gerente, URL_NUEVA))
+            assert "distribuidora pérez s.r.l." in ventana and "lópez herramientas" in ventana
+            assert "ferretera gómez" not in ventana
+
+            # 2. Elegir a Pérez y a López y aceptar: la ventana de los productos.
+            productos = pedido(gerente, URL_PRODUCTOS, datos([perez, lopez]))
+            assert "seleccione los productos de la consulta y sus cantidades" in texto(productos)
+
+            # 3. Buscar y agregar los dos productos, con sus cantidades y el mensaje.
+            assert sugeridos(pedido(gerente, URL_BUSCAR, {"busqueda": "martillo"})) == [
+                "martillo carpintero – mar001"
+            ]
+            pedido(gerente, URL_AGREGAR, dict(datos([perez, lopez]), cod_producto="MAR001"))
+            con_los_dos = pedido(
+                gerente,
+                URL_AGREGAR,
+                dict(datos([perez, lopez], [(martillo, "20")]), cod_producto="CLV001"),
+            )
+            assert filas(con_los_dos) == [
+                ("martillo carpintero", "mar001", "20"),
+                ("caja de clavos 2 pulgadas", "clv001", "1"),
+            ]
+
+            # 4. "Aceptar": la confirmación, sin registrar nada.
+            enviados = datos([perez, lopez], [(martillo, "20"), (clavos, "5")])
+            confirmacion = pedido(gerente, URL_CONFIRMAR, enviados)
+            assert "¿está seguro de que quiere realizar la consulta de disponibilidad?" in texto(
+                confirmacion
+            )
+            assert nada_registrado()
+
+            # 5. "Confirmar": la consulta queda pendiente, salen los correos y se anuncia.
+            with django_capture_on_commit_callbacks(execute=True):
+                respuesta = aplicar(gerente, ocultos(confirmacion))
+            pantalla = gerente.get(reverse(URL_CONSULTAS))
+
+        assert respuesta.headers.get("HX-Redirect") == reverse(URL_CONSULTAS)
+        assert EXITO.lower() in texto(pantalla)
+        consulta = Consulta.objects.get()
+        assert (
+            consulta.cod_consulta,
+            consulta.usuario,
+            consulta.estado,
+            consulta.fecha_hora_expiracion,
+            consulta.mensaje,
+        ) == (
+            "CON-00000001",
+            usuario_gerente,
+            "Pendiente",
+            en_hora(17, 10, 30),
+            "Necesitamos reponer stock.",
+        )
+        for proveedor in (perez, lopez):
+            respuesta_del_proveedor = consulta.respuestas.get(proveedor=proveedor)
+            assert (respuesta_del_proveedor.estado, respuesta_del_proveedor.enviado) == (
+                "Pendiente",
+                True,
+            )
+            assert [
+                (i.producto, i.cant_solicitada)
+                for i in respuesta_del_proveedor.items.order_by("pk")
+            ] == [(martillo, 20), (clavos, 5)]
+            [correo] = correos_a(proveedor.correo_proveedor)
+            codigo = ENLACE.search(correo.body).group(1)
+            assert respuesta_del_proveedor.codigo_enlace == huella(codigo)
+            assert "válido hasta el 17/11/2026 a las 10:30" in correo.body
+        assert [(a["usuario"], a["operacion"], a["exito"]) for a in anuncios] == [
+            (usuario_gerente, "Consulta de disponibilidad", True)
+        ]

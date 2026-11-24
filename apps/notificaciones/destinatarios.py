@@ -45,6 +45,7 @@ REGLAS = {
     "Carga de lotes": QUIEN,
     "Modificación de lotes": QUIEN,
     "Modificación de fórmula de cálculo": TODOS,
+    "Modificación de precio en masa": TODOS,
     "Vencimiento de lotes": TODOS,
     # Descuentos
     "Alta de descuento por expiración": QUIEN,

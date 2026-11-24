@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Alcance** | Lo que no es propio de un módulo y afecta a todas las pantallas: la sesión del usuario (duración y pedidos de HTMX sin sesión), los atajos de teclado (Escape) el token CSRF de los pedidos de HTMX, las hojas de estilo de las pantallas y la configuración del servidor (dominio, HTTPS detrás de Nginx, el dispositivo en el bloqueo por intentos fallidos y el registro de los errores) |
+| **Alcance** | Lo que no es propio de un módulo y afecta a todas las pantallas: la sesión del usuario (duración y pedidos de HTMX sin sesión), los atajos de teclado (Escape) el token CSRF de los pedidos de HTMX, las hojas de estilo de las pantallas y la configuración del servidor (dominio, HTTPS detrás de Nginx, el dispositivo en el bloqueo por intentos fallidos y el registro de los errores) El rendimiento del alta de cada módulo (D-1297, RNF-12). |
 | **Código de pruebas** | `apps/comun/tests/test_sesion.py`, `apps/comun/tests/test_csrf.py`, `apps/comun/tests/test_estilos.py` y `apps/comun/tests/test_produccion.py` |
 | **Plantilla de los casos** | `docs/Estructuracaso de prueba.docx` |
 
@@ -34,6 +34,7 @@ Los casos y las decisiones continúan la numeración global. "Resultado obtenido
 | D-762 | **El dispositivo detrás de Nginx** (decisión del autor, 13/11/2026; completa D-588). Detrás de Nginx todos los pedidos llegan desde la dirección de Nginx; si se usara esa, 5 fallos de una persona bloquearían a todos. En el servidor (`DETRAS_DE_PROXY = True` en `production.py`) el dispositivo se reconoce por la dirección que Nginx pone en `X-Real-IP`, que Nginx reemplaza siempre (nadie puede inventarla). Si un pedido llega sin ese encabezado, se usa la dirección de la conexión (opción a, elegida por el autor). En la PC (`DETRAS_DE_PROXY = False`, el valor de `base.py`) se usa la dirección de la conexión y el encabezado se ignora, porque cualquiera podría inventarlo para esquivar el bloqueo. Se cambia solo en `direccion_del_dispositivo`. Límite aceptado por el autor: los que comparten una misma conexión a internet (por ejemplo, las computadoras de la ferretería) salen con la misma dirección y cuentan como un mismo dispositivo. El bloqueo dura 20 segundos (D-765). |
 | D-763 | **El registro de los errores** (decisión del autor, 13/11/2026). En el servidor, los errores y las advertencias se escriben en la salida del proceso, que systemd guarda y se consulta con `journalctl`; sin esto, con `DEBUG = False` el detalle de un error no quedaría en ningún lado. Los mensajes informativos no se escriben. |
 | D-764 | **Gunicorn** (decisión del autor, 13/11/2026) ejecuta Django en el servidor (`requirements.txt`); `runserver` es solo para la PC. No tiene prueba automática: se verifica al instalarlo. |
+| D-1297 | **El rendimiento del alta de cada módulo** (pedido del autor y respuestas 1226, 1235, 1236, 1239 b, 1240 y 1246, 24/11/2026; RNF-12). Un caso por módulo mide su alta por la pantalla real: inventario (alta de producto empaquetado, CU-01, CP-2267), proveedores (alta de proveedor, CU-28, CP-2268), usuarios (confirmar registro, CU-42, CP-2269), roles (alta de rol, CP-2270), ventas (registrar venta, CU-76, CP-2271), descuentos (alta de descuento por plazo, CU-87, CP-2272), pedidos (crear pedido, CU-101, CP-2273), clientes (alta de cliente, CP-2274). Informes y auditoría no se miden: generar un informe o un reporte corre en segundo plano y le llega al usuario por correo, así que no importa si tarda un poco más o menos (respuesta 1246); notificaciones no tiene un alta que haga el usuario. La base ya tiene 1000 productos, 500 ventas en los dos meses terminados, 200 clientes, 100 proveedores (uno con un catálogo de los 1000 productos), 1000 logs (el alta de cada producto) y 100 usuarios activos, más una cuenta pendiente. El volumen se carga una sola vez para las ocho pruebas, con las operaciones reales del sistema, antes de medir, dentro de una transacción que se deshace al final; cada prueba deshace su alta al terminar. Se mide desde que el usuario toca el botón que confirma el alta hasta que recibe la respuesta, con todo lo que dispara (correos, anuncios y tareas, que en las pruebas se ejecutan dentro del pedido): menos de 5 segundos. Cada prueba verifica además que el alta se haya hecho. Las ocho pruebas están en `apps/comun/tests/test_rendimiento_altas.py`; cada caso, en el documento de su módulo. Corren en la PC. |
 
 ---
 
@@ -402,6 +403,7 @@ Los casos y las decisiones continúan la numeración global. "Resultado obtenido
 | D-763 | CP-1385 |
 | D-588, D-765 (PRUEBAS_usuarios_pantallas.md) | CP-1383, CP-1384 |
 | CU-48 | CP-1382 |
+| D-1297, RNF-12 | CP-2267 a CP-2274 (en los documentos de cada módulo) |
 
 
 ---

@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Módulo** | Gestión de inventario (formularios, vistas y plantillas) |
-| **Alcance de esta versión** | Paso 1: clasificaciones (CU-07 a CU-14), más el anuncio de operaciones (RNF-10) y el punto de contacto de permisos (DEP-08) que usan. Paso 2: lista del inventario (RF-05, CU-15 a CU-22). Corrección del 07/11/2026: lo enviado se controla con formularios (D-418 a D-421, sección 23). El recorrido completo de cada caso de uso (D-947). |
+| **Alcance de esta versión** | Paso 1: clasificaciones (CU-07 a CU-14), más el anuncio de operaciones (RNF-10) y el punto de contacto de permisos (DEP-08) que usan. Paso 2: lista del inventario (RF-05, CU-15 a CU-22). Corrección del 07/11/2026: lo enviado se controla con formularios (D-418 a D-421, sección 23). El recorrido completo de cada caso de uso (D-947). El rendimiento de la modificación de la fórmula con 1000 productos (D-1296, RNF-12). El rendimiento del alta (D-1297, en PRUEBAS_general.md; RNF-12). |
 | **Código de pruebas** | `apps/inventario/tests/test_vistas_clasificaciones.py`, `apps/inventario/tests/test_vistas_inventario.py`, `apps/comun/tests/test_operaciones.py`, `apps/usuarios/tests/test_servicios.py`; el historial de un producto (CU-120, sección 21), `apps/inventario/tests/test_vistas_historial.py`; el recorrido completo de CU-01, CU-04 y CU-25 (D-947), en `test_vistas_alta_producto.py` y `test_vistas_fraccionar.py`, sección 29 |
 | **Documento del modelo** | [PRUEBAS_inventario_modelos.md](PRUEBAS_inventario_modelos.md) (CP-01 a CP-127, D-01 a D-78) |
 | **Plantilla de los casos** | `docs/Estructuracaso de prueba.docx` |
@@ -128,6 +128,8 @@ Los casos continúan la numeración del documento del modelo (CP-128 en adelante
 | D-909 | **La limpieza de los casos** (respuestas 209, 211 y 213 del autor, 16/11/2026). Se quitan, con su prueba, CP-132, CP-133, CP-153, CP-182, CP-199, CP-234, CP-249 y CP-270 (los permisos de cada rol, que ya cubren CP-1126 y CP-1127 en el documento del modelo de usuarios), CP-552 (la posición del botón del historial: solo estética) y CP-1328 (el botón &quot;Ver lotes&quot;). CP-176 y CP-179 pasan a ser pasos de CP-172, que controla todos los desplegables y el contador que se reemplazan al filtrar. |
 | D-942 | **La ventana del fraccionamiento con paquetes reservados** (reserva pasiva, paso 3; respuestas 324 a, 325 y 326; modifica D-138). Lo disponible para fraccionar son los paquetes en stock menos los reservados (D-941, en el documento del modelo). **El recuadro:** &quot;El producto &quot;X&quot; posee 10 paquetes disponibles para fraccionar (2 en reserva).&quot; (1 paquete disponible, en singular); sin paquetes reservados, como hoy, sin el paréntesis. **El error de la cantidad:** &quot;La cantidad a fraccionar supera el stock disponible. (Hay 10 paquetes disponibles y 2 en reserva).&quot; (&quot;Hay 1 paquete disponible y 2 en reserva&quot;, en singular); sin reservados, el de hoy. **Sin paquetes disponibles:** si todos los paquetes están reservados, la ventana no se abre y avisa &quot;No hay paquetes disponibles para fraccionar (12 en reserva).&quot;; sin stock, como hoy. `FraccionarForm` calcula, al crearse con el paquete, los paquetes disponibles y los reservados (`disponibles` y `en_reserva`): los usa al validar la cantidad y la plantilla los toma del formulario; la vista no calcula nada (respuesta 329 a). El aviso sin paquetes disponibles queda en el control común de la vista (`validar_operacion_fraccionar`), como el aviso sin stock: es el estado del producto, no un dato que envía el usuario. Las pruebas, en `apps/ventas/tests/test_reserva_pasiva.py` (como D-941). |
 | D-947 | **El recorrido completo de cada caso de uso** (pedido del autor, 17/11/2026; respuestas 359 a 367; como D-905 y D-906). Un caso por CU (CU-01, CU-04 y CU-25) que recorre su secuencia típica entera por las pantallas reales, desde donde empieza hasta el final, y verifica lo que muestra cada paso, la postcondición en la base, el mensaje de éxito, el anuncio y los correos. No compara los textos palabra por palabra (respuesta 366): eso lo cubren los demás casos. Las excepciones y las secuencias alternativas quedan afuera. Verifican el funcionamiento actual: donde el TF todavía no tiene aplicadas las correcciones pendientes, siguen lo decidido al implementar cada CU (esas decisiones están en sus referencias). Las pruebas están en los archivos existentes del módulo (`test_vistas_alta_producto.py` y `test_vistas_fraccionar.py`, sección 29). |
+| D-1296 | **El rendimiento de la modificación de la fórmula** (pedido del autor y respuestas 1230 a 1233, 24/11/2026; RNF-12). Con 1000 productos empaquetados activos con precio de compra, 200 de ellos con su fraccionado, la modificación de la fórmula se completa en menos de 2 minutos (respuesta 1245). Se mide por la pantalla real, desde que la gerente toca &quot;Confirmar&quot; con su contraseña hasta que recibe la respuesta: incluye el recálculo, el historial de cada producto, el log y la notificación. Es una prueba de rendimiento: el tiempo es lo que se controla, pero la prueba también verifica que el recálculo se haya hecho bien (los precios de los 1200 productos, sus entradas en el historial y los 40 que se omiten), para que un recálculo rápido pero incompleto no pase. Los datos se preparan antes de empezar a medir. La prueba corre en la PC: pasar en la PC no garantiza los 2 minutos en el servidor, que tiene menos procesador. |
+
 ---
 
 ## 3. Puntos de contacto
@@ -3504,6 +3506,40 @@ Los casos que pasaron del documento de pantallas de descuentos conservan su núm
 <tr><th align="left">Estado de la prueba</th><td colspan="2">Aprobada</td></tr>
 </table>
 
+### 30. Rendimiento de la modificación de la fórmula (D-1296)
+
+#### CP-2263 — El recálculo de 1000 productos en menos de 2 minutos
+
+<table style="width:100%">
+<tr><th colspan="3" align="left">Identificador del caso de prueba (CP-2263)</th></tr>
+<tr><th align="left">Título</th><td colspan="2">El recálculo de 1000 productos en menos de 2 minutos</td></tr>
+<tr><th align="left">Descripción</th><td colspan="2">Verifica que modificar la fórmula con 1000 productos empaquetados y 200 fraccionados se complete en menos de 2 minutos, con todos los precios recalculados bien.</td></tr>
+<tr><th align="left">Tipo de prueba</th><td colspan="2">Rendimiento (integración: vista, formulario, plantilla y modelo), caja negra</td></tr>
+<tr><th align="left">Referencias</th><td colspan="2">RNF-12; CU-24; RF-06; D-1296; D-120, D-124, D-125</td></tr>
+<tr><th align="left">Precondición</th><td colspan="2">Hay una sesión iniciada con la gerente (tiene el permiso de modificar la fórmula).</td></tr>
+<tr><th align="left">Datos de prueba</th><td colspan="2">La fórmula vigente: IVA 21 % y ganancia 103 % (factor 2,24). 1000 productos empaquetados activos, de REN0001 a REN1000 (&quot;Caja de tornillos 6x40 n.º 1&quot; a &quot;n.º 1000&quot;), con contenido 100 y precio de compra 100,00 más su número (REN0001: 101,00; REN1000: 1100,00). Los 200 primeros (REN0001 a REN0200) son fraccionables y tienen su fraccionado. Además, 20 paquetes dados de baja (BAJ001 a BAJ020) y 20 activos con precio de compra 0 (CER001 a CER020). Todos con sus precios calculados con la fórmula vigente y su entrada de alta en el historial. Los datos se cargan antes de empezar a medir.</td></tr>
+<tr><th rowspan="3" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>Cambiar la ganancia a 110 % (IVA 21 %: factor 2,31), ingresar la contraseña y tocar &quot;Confirmar&quot;.</td></tr><tr><td>2</td><td>Medir el tiempo desde el envío de &quot;Confirmar&quot; hasta la respuesta, incluidos el log y la notificación.</td></tr>
+<tr><th align="left">Resultado esperado</th><td colspan="2">Paso 2: menos de 2 minutos. Además: cada uno de los 1000 paquetes tiene como precio de venta su precio de compra × 2,31, redondeado al centavo (REN0001: 233,31; REN1000: 2541,00); cada uno de los 200 fraccionados, el precio de venta de su paquete dividido por 100, redondeado al centavo (REN0001: 2,33); cada uno de los 1200 tiene una entrada nueva en su historial con el precio nuevo; los 40 omitidos no cambian y no suman entradas al historial; el log &quot;Modificación de fórmula de cálculo&quot; guarda &quot;productos recalculados&quot;: 1200; llegan la notificación y el mensaje de éxito.</td></tr>
+<tr><th align="left">Estado de la prueba</th><td colspan="2">Aprobada</td></tr>
+</table>
+
+### 31. El rendimiento del alta (D-1297)
+
+#### CP-2267 — El alta de un producto en menos de 5 segundos
+
+<table style="width:100%">
+<tr><th colspan="3" align="left">Identificador del caso de prueba (CP-2267)</th></tr>
+<tr><th align="left">Título</th><td colspan="2">El alta de un producto en menos de 5 segundos</td></tr>
+<tr><th align="left">Descripción</th><td colspan="2">Verifica que, con la base cargada, el alta de un producto responda en menos de 5 segundos (RNF-12).</td></tr>
+<tr><th align="left">Tipo de prueba</th><td colspan="2">Rendimiento (integración: vista, formulario, plantilla y modelo), caja negra</td></tr>
+<tr><th align="left">Referencias</th><td colspan="2">RNF-12; CU-01; D-1297 (en docs/general/pruebas/PRUEBAS_general.md)</td></tr>
+<tr><th align="left">Precondición</th><td colspan="2">El volumen de D-1297, cargado con las operaciones del sistema antes de medir: 1000 productos empaquetados (REN0001 a REN1000, &quot;Caja de tornillos 6x40 n.º 1&quot; a &quot;n.º 1000&quot;, precio de compra 100,00 más su número, stock 1000), 500 ventas en los dos meses terminados, 200 clientes, 100 proveedores (Distribuidora Pérez S.R.L., ventas@perez.com.ar, con un catálogo de los 1000 productos a 90,00), 1000 logs (el alta de cada producto) y 100 usuarios activos (la gerente Gabriela Gómez y 99 empleados), más la cuenta pendiente de María Gómez. Una sesión de la gerente. Los correos quedan en memoria; las tareas se ejecutan en el momento; los archivos van a una carpeta temporal.</td></tr>
+<tr><th align="left">Datos de prueba</th><td colspan="2">NUE001 &quot;Caja de tornillos 8x60&quot;: Bahco, Estándar, Fijaciones, 6x40 mm, por unidades, no fraccionable, no expirable, contenido 100, stock 40, precio de compra 1000,00, umbral mínimo 10 y cantidad de reposición 20.</td></tr>
+<tr><th rowspan="3" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>Cargar los datos en &quot;Agregar producto&quot; y tocar &quot;Agregar&quot;: se pide la confirmación.</td></tr><tr><td>2</td><td>Tocar &quot;Confirmar&quot; y medir el tiempo hasta la respuesta, con lo que dispara (correos, anuncios y tareas).</td></tr>
+<tr><th align="left">Resultado esperado</th><td colspan="2">Paso 2: menos de 5 segundos. NUE001 queda registrado, con precio de venta 2240,00, y la pantalla se recarga.</td></tr>
+<tr><th align="left">Estado de la prueba</th><td colspan="2">Aprobada</td></tr>
+</table>
+
 ---
 
 ## 5. Trazabilidad
@@ -3732,6 +3768,8 @@ Los casos que pasaron del documento de pantallas de descuentos conservan su núm
 | CP-1698 | Recorrido completo del alta de un producto empaquetado | 29 |
 | CP-1699 | Recorrido completo del alta automática del producto fraccionado | 29 |
 | CP-1700 | Recorrido completo del fraccionamiento | 29 |
+| CP-2263 | El recálculo de 1000 productos en menos de 2 minutos | 30 |
+| CP-2267 | El alta de un producto en menos de 5 segundos | 31 |
 
 ### 5.2 Sección → casos
 
@@ -3766,6 +3804,8 @@ Los casos que pasaron del documento de pantallas de descuentos conservan su núm
 | 27. Caja blanca de las operaciones | CP-1631, CP-1634, CP-1635 |
 | 28. Fraccionar con paquetes reservados | CP-1683, CP-1684, CP-1685 |
 | 29. Recorrido completo de los casos de uso | CP-1698, CP-1699, CP-1700 |
+| 30. Rendimiento de la modificación de la fórmula | CP-2263 |
+| 31. El rendimiento del alta | CP-2267 |
 
 ### 5.3 Elemento de la documentación → casos
 
@@ -3794,7 +3834,7 @@ Los casos que pasaron del documento de pantallas de descuentos conservan su núm
 | CU-21 | CP-152, CP-167, CP-169, CP-170, CP-172, CP-180, CP-824 |
 | CU-22 | CP-152, CP-168, CP-169, CP-170, CP-172, CP-180, CP-824 |
 | CU-23 | CP-240, CP-246 |
-| CU-24 | CP-233, CP-236, CP-237, CP-238, CP-239, CP-240, CP-241, CP-242, CP-243, CP-244, CP-245, CP-821 |
+| CU-24 | CP-233, CP-236, CP-237, CP-238, CP-239, CP-240, CP-241, CP-242, CP-243, CP-244, CP-245, CP-821, CP-2263 |
 | CU-25 | CP-248, CP-253, CP-256, CP-257, CP-258, CP-259, CP-260, CP-261, CP-262, CP-263, CP-264, CP-265, CP-266, CP-268, CP-490, CP-491, CP-492, CP-494, CP-820, CP-1330, CP-1631, CP-1683, CP-1684, CP-1685, CP-1700 |
 | CU-26 | CP-217, CP-220, CP-221, CP-222, CP-223, CP-224, CP-225, CP-226, CP-228, CP-229, CP-230, CP-232, CP-819, CP-823, CP-1030, CP-1306 |
 | CU-35 | CP-232 |
@@ -3843,13 +3883,14 @@ Los casos que pasaron del documento de pantallas de descuentos conservan su núm
 | CO-110 | CP-453, CP-455, CP-456 |
 | RF-03 | CP-157, CP-166, CP-226, CP-262 |
 | RF-05 | CP-152, CP-156, CP-157, CP-158, CP-159, CP-169, CP-824 |
-| RF-06 | CP-188, CP-207, CP-240, CP-246, CP-1635 |
+| RF-06 | CP-188, CP-207, CP-240, CP-246, CP-1635, CP-2263 |
 | RF-20 | CP-134, CP-135, CP-136, CP-154, CP-155, CP-183, CP-184, CP-200, CP-201, CP-218, CP-219, CP-235, CP-236, CP-250, CP-252, CP-271, CP-272, CP-450, CP-451, CP-452, CP-479, CP-488, CP-1326 |
 | RF-21 | CP-136, CP-450, CP-451, CP-452, CP-479, CP-488 |
 | RNF-04 | CP-455 |
 | RNF-05 | CP-464, CP-476, CP-477, CP-478, CP-484, CP-486, CP-487, CP-1329, CP-1333 |
 | RNF-07 | CP-464, CP-1329 |
 | RNF-10 | CP-128, CP-129, CP-130, CP-131, CP-139, CP-143, CP-147, CP-150, CP-151, CP-173, CP-188, CP-197, CP-207, CP-209, CP-216, CP-224, CP-231, CP-240, CP-247, CP-260, CP-267, CP-278, CP-280, CP-463, CP-465, CP-480, CP-485, CP-489, CP-1335 |
+| RNF-12 | CP-2263, CP-2267 |
 | MR | CP-140, CP-553 |
 | DSS | CP-137, CP-144, CP-238, CP-275, CP-457 |
 | DSD | CP-139, CP-140, CP-141, CP-142, CP-145, CP-147, CP-149, CP-185, CP-192, CP-202, CP-204, CP-212, CP-221, CP-224, CP-228, CP-237, CP-238, CP-240, CP-241, CP-243, CP-253, CP-254, CP-255, CP-260, CP-263, CP-264, CP-268, CP-273, CP-275, CP-277, CP-278, CP-455, CP-457, CP-458, CP-460, CP-461, CP-463 |
@@ -4001,6 +4042,8 @@ Los casos que pasaron del documento de pantallas de descuentos conservan su núm
 | D-911 | CP-1632 (en PRUEBAS_inventario_modelos.md) |
 | D-942 | CP-1683, CP-1684, CP-1685 |
 | D-947 | CP-1698, CP-1699, CP-1700 |
+| D-1296 | CP-2263 |
+| D-1297 (en docs/general/pruebas/PRUEBAS_general.md) | CP-2267 |
 
 D-289 (el botón del historial) no está en la tabla: su único caso, CP-552, se quitó en la limpieza porque solo controlaba la posición del botón, que es estética (D-909).
 

@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Módulo** | Gestión de descuentos (vistas y plantillas) |
-| **Alcance de esta versión** | Paso 3 del plan del módulo: la pantalla de descuentos, con su lista, el filtro por estado (CU-94) y la búsqueda por nombre (CU-95). Paso 4: el alta de descuento por plazo (CU-87). Paso 5: la modificación de descuento por plazo (CU-88). Paso 6: activar y desactivar un descuento por plazo (CU-98, CU-99). Paso 7: la baja de descuento por plazo (CU-89). Paso 8: la consulta de descuento por plazo (CU-96). Paso 9: el alta automática del descuento por expiración (CU-90), con el punto de contacto DEP-07a. Paso 10: el alta manual del descuento por expiración (CU-119). Paso 11b: ver y modificar los lotes (CU-97 y CU-91 a mano), con su corrección: la fecha del lote se elige en un calendario (D-248). Paso 11c-1: la carga automática de los lotes al crear el descuento (CU-91, DEP-07b). Paso 11c-2: la propuesta de lotes al fraccionar (CU-91, secuencia alternativa 1). Paso 12: consultar lotes (CU-97), cubierto por los casos del paso 11b (CP-449 a CP-456). Paso 13: la modificación de descuento por expiración (CU-92). Paso 14: la baja de descuento por expiración (CU-93) Corrección del 07/11/2026: lo enviado se controla con formularios (D-413 a D-417, sección 21). El recorrido completo de cada caso de uso (D-949). |
+| **Alcance de esta versión** | Paso 3 del plan del módulo: la pantalla de descuentos, con su lista, el filtro por estado (CU-94) y la búsqueda por nombre (CU-95). Paso 4: el alta de descuento por plazo (CU-87). Paso 5: la modificación de descuento por plazo (CU-88). Paso 6: activar y desactivar un descuento por plazo (CU-98, CU-99). Paso 7: la baja de descuento por plazo (CU-89). Paso 8: la consulta de descuento por plazo (CU-96). Paso 9: el alta automática del descuento por expiración (CU-90), con el punto de contacto DEP-07a. Paso 10: el alta manual del descuento por expiración (CU-119). Paso 11b: ver y modificar los lotes (CU-97 y CU-91 a mano), con su corrección: la fecha del lote se elige en un calendario (D-248). Paso 11c-1: la carga automática de los lotes al crear el descuento (CU-91, DEP-07b). Paso 11c-2: la propuesta de lotes al fraccionar (CU-91, secuencia alternativa 1). Paso 12: consultar lotes (CU-97), cubierto por los casos del paso 11b (CP-449 a CP-456). Paso 13: la modificación de descuento por expiración (CU-92). Paso 14: la baja de descuento por expiración (CU-93) Corrección del 07/11/2026: lo enviado se controla con formularios (D-413 a D-417, sección 21). El recorrido completo de cada caso de uso (D-949). El rendimiento del alta (D-1297, en PRUEBAS_general.md; RNF-12). |
 | **Código de pruebas** | `apps/descuentos/tests/test_vistas_descuentos.py` (con CP-1536, D-859), `apps/descuentos/tests/test_vistas_alta_plazo.py`, `apps/descuentos/tests/test_vistas_modificar_plazo.py`, `apps/descuentos/tests/test_vistas_estado_plazo.py`, `apps/descuentos/tests/test_vistas_baja_plazo.py`, `apps/descuentos/tests/test_vistas_consulta_plazo.py`, `apps/descuentos/tests/test_vistas_alta_expiracion.py`, `apps/descuentos/tests/test_vistas_alta_manual_expiracion.py`, `apps/descuentos/tests/test_vistas_lotes.py`, `apps/descuentos/tests/test_vistas_modificar_expiracion.py`, `apps/descuentos/tests/test_vistas_baja_expiracion.py` y CP-424, CP-476 y CP-483 en `apps/descuentos/tests/test_servicios.py` (usan los fixtures de `apps/descuentos/tests/conftest.py`); el recorrido completo de CU-87 y CU-90 (D-949), en `test_vistas_alta_plazo.py` y `test_vistas_alta_expiracion.py`, sección 26 |
 | **Documentos relacionados** | [PRUEBAS_descuentos_modelos.md](PRUEBAS_descuentos_modelos.md) (D-147 a D-178), [PRUEBAS_inventario_pantallas.md](../../Inventario/pruebas/PRUEBAS_inventario_pantallas.md) (D-79 a D-146) |
 | **Plantilla de los casos** | `docs/Estructuracaso de prueba.docx` |
@@ -2233,6 +2233,23 @@ Los casos de esta sección pasaron al documento de pantallas de inventario, secc
 <tr><th align="left">Estado de la prueba</th><td colspan="2">Aprobada</td></tr>
 </table>
 
+### 27. El rendimiento del alta (D-1297)
+
+#### CP-2272 — El alta de un descuento por plazo en menos de 5 segundos
+
+<table style="width:100%">
+<tr><th colspan="3" align="left">Identificador del caso de prueba (CP-2272)</th></tr>
+<tr><th align="left">Título</th><td colspan="2">El alta de un descuento por plazo en menos de 5 segundos</td></tr>
+<tr><th align="left">Descripción</th><td colspan="2">Verifica que, con la base cargada, el alta de un descuento por plazo responda en menos de 5 segundos (RNF-12).</td></tr>
+<tr><th align="left">Tipo de prueba</th><td colspan="2">Rendimiento (integración: vista, formulario, plantilla y modelo), caja negra</td></tr>
+<tr><th align="left">Referencias</th><td colspan="2">RNF-12; CU-87; CU-112; D-1297 (en docs/general/pruebas/PRUEBAS_general.md)</td></tr>
+<tr><th align="left">Precondición</th><td colspan="2">El volumen de D-1297, cargado con las operaciones del sistema antes de medir: 1000 productos empaquetados (REN0001 a REN1000, &quot;Caja de tornillos 6x40 n.º 1&quot; a &quot;n.º 1000&quot;, precio de compra 100,00 más su número, stock 1000), 500 ventas en los dos meses terminados, 200 clientes, 100 proveedores (Distribuidora Pérez S.R.L., ventas@perez.com.ar, con un catálogo de los 1000 productos a 90,00), 1000 logs (el alta de cada producto) y 100 usuarios activos (la gerente Gabriela Gómez y 99 empleados), más la cuenta pendiente de María Gómez. Una sesión de la gerente. Los correos quedan en memoria; las tareas se ejecutan en el momento; los archivos van a una carpeta temporal.</td></tr>
+<tr><th align="left">Datos de prueba</th><td colspan="2">&quot;Verano&quot;, 20 %, desde el día de la prueba hasta 30 días después, con REN0001 y REN0002.</td></tr>
+<tr><th rowspan="3" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>Cargar los datos en &quot;Agregar descuento&quot; y tocar &quot;Guardar&quot;: se pide la confirmación.</td></tr><tr><td>2</td><td>Tocar &quot;Confirmar&quot; y medir el tiempo hasta la respuesta, con lo que dispara (correos, anuncios y tareas).</td></tr>
+<tr><th align="left">Resultado esperado</th><td colspan="2">Paso 2: menos de 5 segundos. Verano queda registrado con los dos productos, la promoción les llega a los 200 clientes (200 correos) y la pantalla se recarga.</td></tr>
+<tr><th align="left">Estado de la prueba</th><td colspan="2">Aprobada</td></tr>
+</table>
+
 ---
 
 ## 4. Trazabilidad
@@ -2378,6 +2395,7 @@ Los casos de esta sección pasaron al documento de pantallas de inventario, secc
 | CP-1649 | Al confirmar la modificación de un descuento por expiración, un dato inválido | 25 |
 | CP-1706 | Recorrido completo del alta de un descuento por plazo | 26 |
 | CP-1707 | Recorrido completo del alta de un descuento por expiración | 26 |
+| CP-2272 | El alta de un descuento por plazo en menos de 5 segundos | 27 |
 
 ### 4.2 Sección → casos
 
@@ -2409,6 +2427,7 @@ Los casos de esta sección pasaron al documento de pantallas de inventario, secc
 | 24. La dirección de la pantalla | CP-1536 |
 | 25. Caja blanca de las operaciones | CP-1640 a CP-1649 |
 | 26. Recorrido completo de los casos de uso | CP-1706, CP-1707 |
+| 27. El rendimiento del alta | CP-2272 |
 
 ### 4.3 Elemento de la documentación → casos
 
@@ -2568,6 +2587,8 @@ Los casos de esta sección pasaron al documento de pantallas de inventario, secc
 | D-914 | CP-1640 a CP-1649; CP-1636 a CP-1639 (en PRUEBAS_descuentos_modelos.md) |
 | D-915 | CP-1640, CP-1641, CP-1642, CP-1643; CP-1636, CP-1637, CP-1638 (en PRUEBAS_descuentos_modelos.md) |
 | D-949 | CP-1706, CP-1707 |
+| RNF-12 | CP-2272 |
+| D-1297 (en docs/general/pruebas/PRUEBAS_general.md) | CP-2272 |
 
 ---
 

@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Módulo** | Auditoría (la pantalla de logs) |
-| **Alcance de esta versión** | Paso 4 del plan del módulo (respuestas 1000 a 1024): quién entra (D-1188), la pantalla y sus pestañas (D-1189), la lista (D-1190), los filtros por tipo (D-1191), por módulo (D-1192), por fecha (D-1193) y por usuario (D-1194), la búsqueda por ID (D-1195), cómo se combinan (D-1196), los textos sin resultados (D-1197), la ventana de cada log (D-1198), los nombres de los datos (D-1199), sus valores (D-1200), las filas resaltadas (D-1201), los recorridos (D-1202), cómo se prueba (D-1203) y cómo se guardan las instancias para conservar su orden (D-1204). CU-63 a CU-67; RNF-01, RNF-03. |
+| **Alcance de esta versión** | Paso 4 del plan del módulo (respuestas 1000 a 1024; los datos sueltos de una instancia, D-1282, respuestas 1183 y 1184, 24/11/2026): quién entra (D-1188), la pantalla y sus pestañas (D-1189), la lista (D-1190), los filtros por tipo (D-1191), por módulo (D-1192), por fecha (D-1193) y por usuario (D-1194), la búsqueda por ID (D-1195), cómo se combinan (D-1196), los textos sin resultados (D-1197), la ventana de cada log (D-1198), los nombres de los datos (D-1199), sus valores (D-1200), las filas resaltadas (D-1201), los recorridos (D-1202), cómo se prueba (D-1203) y cómo se guardan las instancias para conservar su orden (D-1204). CU-63 a CU-67; RNF-01, RNF-03. |
 | **Código de pruebas** | `apps/auditoria/tests/test_vistas_logs.py` |
 | **Documentos relacionados** | [PRUEBAS_auditoria_registro.md](PRUEBAS_auditoria_registro.md) (qué guarda un log, D-1136 a D-1144), [PRUEBAS_auditoria_sesiones.md](PRUEBAS_auditoria_sesiones.md) (los logs del sistema, D-1183), `docs/Informes/pruebas/PRUEBAS_informes_pantalla.md` (la pantalla de informes, D-1106 a D-1114, D-1127) |
 | **Plantilla de los casos** | `docs/Estructuracaso de prueba.docx` |
@@ -54,6 +54,7 @@ Los casos y las decisiones continúan la numeración global (CP-2146 y D-1188 en
 | D-1202 | **Los recorridos completos** (respuesta del autor 1017, 23/11/2026; como en los otros módulos, D-947 y D-1127). Un caso que recorre CU-63 de principio a fin por la pantalla real. CU-64 a CU-67 (filtrar y buscar) no llevan recorrido: ya los cubren sus casos, por la pantalla real. Está también en `Extras/Casos_recorrido_por_CU.md`. |
 | D-1203 | **Cómo se prueba** (respuestas del autor 1000 a 1019, 23/11/2026; como en informes, D-1114). `apps/auditoria/tests/test_vistas_logs.py`, con el cliente de pruebas de Django; los logs, guardados directamente en la base con su número. La pausa de 0,4 segundos de la búsqueda es del navegador: se prueba que la pantalla la pida, no que el navegador la respete. |
 | D-1204 | **Las instancias guardadas en su orden** (respuesta del autor 1024 d, 23/11/2026; con D-1129). La instancia anterior y la posterior de cada log se guardan en la base como `json`, que conserva el texto tal como se guardó, y no como `jsonb` (el tipo que Django usa para un campo JSON en PostgreSQL), que reordena las claves de cada objeto por su largo: con `jsonb`, la ventana no podría mostrar los datos en el orden de D-1198. Para eso, un campo propio guarda y lee las instancias como `json`; una migración cambia el tipo de las dos columnas (con el respaldo previo de la base). Lo que se guarda no cambia: solo se conserva su orden. Los logs ya guardados quedan con el orden de `jsonb`. Con `json` la base no puede buscar ni comparar dentro de las instancias: ninguna parte del sistema lo hace (los filtros usan las columnas propias del log). |
+| D-1282 | **Los datos sueltos de una instancia** (respuestas del autor 1183 y 1184, 24/11/2026). Casi todo lo que guarda un log es un objeto con sus datos (&quot;producto&quot;, &quot;fórmula&quot;); la modificación de la fórmula guarda además un dato suelto, &quot;productos recalculados&quot; (D-1147). La ventana del log y el reporte (D-1206) muestran los datos sueltos juntos, en un bloque &quot;Datos de la operación&quot;, con una fila por dato, como las demás: &quot;Productos recalculados | — | 1492&quot;. Antes, la ventana de esos logs no se abría y el reporte de un período que los incluía no se generaba. Se revisaron los logs reales de las 72 operaciones: es la única forma distinta de un objeto. |
 
 ---
 
@@ -329,6 +330,21 @@ Los casos y las decisiones continúan la numeración global (CP-2146 y D-1188 en
 <tr><th align="left">Estado de la prueba</th><td colspan="2">Aprobada</td></tr>
 </table>
 
+#### CP-2246 — La ventana de un log de la fórmula
+
+<table style="width:100%">
+<tr><th colspan="3" align="left">Identificador del caso de prueba (CP-2246)</th></tr>
+<tr><th align="left">Título</th><td colspan="2">La ventana de un log de la fórmula</td></tr>
+<tr><th align="left">Descripción</th><td colspan="2">Verifica que la ventana de un log de la modificación de la fórmula se abra, con la fórmula y el dato suelto de los productos recalculados.</td></tr>
+<tr><th align="left">Tipo de prueba</th><td colspan="2">Integración (vista), caja negra</td></tr>
+<tr><th align="left">Referencias</th><td colspan="2">D-1282; D-1147, D-1198, D-1201; CU-63</td></tr>
+<tr><th align="left">Precondición</th><td colspan="2">—</td></tr>
+<tr><th align="left">Datos de prueba</th><td colspan="2">La gerente. El log 129, &quot;Modificación de fórmula de cálculo&quot; (Modificación, Inventario), de la gerente, el 24/11/2026 a las 00:05, como lo guarda la modificación de la fórmula: antes {&quot;fórmula&quot;: {&quot;iva&quot;: 21, &quot;ganancia&quot;: 103}}; después {&quot;fórmula&quot;: {&quot;iva&quot;: 21, &quot;ganancia&quot;: 110}, &quot;productos recalculados&quot;: 1492}.</td></tr>
+<tr><th rowspan="2" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>Con la sesión de la gerente, abrir la ventana del log 129.</td></tr>
+<tr><th align="left">Resultado esperado</th><td colspan="2">La ventana se abre. El bloque &quot;Fórmula&quot;, con las filas &quot;IVA (%)&quot; (21 y 21) y &quot;Ganancia (%)&quot; (103 y 110, resaltada); y el bloque &quot;Datos de la operación&quot;, con la fila &quot;Productos recalculados&quot; (sin valor antes y 1492 después).</td></tr>
+<tr><th align="left">Estado de la prueba</th><td colspan="2">Aprobada</td></tr>
+</table>
+
 ---
 
 ## 4. Las instancias de los logs de prueba
@@ -420,6 +436,7 @@ Instancia &quot;producto 2&quot;, antes y después:
 | D-1201 | CP-2157, CP-2158, CP-2159, CP-2161 |
 | D-1202 | CP-2162 |
 | D-1204 | CP-2163 |
+| D-1282 | CP-2246, CP-2247 (`PRUEBAS_auditoria_reporte_pdf.md`) |
 | CU-63 | CP-2146, CP-2148, CP-2157, CP-2158, CP-2159, CP-2162 |
 | CU-64 | CP-2146, CP-2150, CP-2155 |
 | CU-65 | CP-2146, CP-2152, CP-2155 |

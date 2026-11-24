@@ -535,8 +535,9 @@ class TestElDetalle:
             momento(20, 11, 10),
             "Modificación de fórmula de cálculo",
             gerente,
+            # Como lo guarda la modificación de la fórmula (respuesta 1190).
             anterior={"fórmula": {"iva": 21, "ganancia": 40}},
-            posterior={"fórmula": {"iva": 21, "ganancia": 45}},
+            posterior={"fórmula": {"iva": 21, "ganancia": 45}, "productos recalculados": 1492},
         )
         contenido = reporte(gerente)
 
@@ -562,7 +563,10 @@ class TestElDetalle:
                 "Hasta: 23/11/2026 00:00:19",
             )
         ]
-        assert solo(132) == [("Fórmula", "Ganancia (%): 40 → 45")]
+        assert solo(132) == [
+            ("Fórmula", "Ganancia (%): 40 → 45"),
+            ("Datos de la operación", "Productos recalculados: 1492"),
+        ]
 
     def test_la_identificacion_de_cada_instancia(self, gerente):
         """[CP-2173]"""
@@ -748,6 +752,25 @@ class TestElDetalle:
         ]
         assert all(p["datos"] == "Cantidad en stock: 10,00 → 15,00" for p in productos)
         assert " más" not in el_detalle(contenido, 160).texto()
+
+    def test_un_log_de_la_formula_en_el_reporte(self, gerente):
+        """[CP-2247]"""
+        # Como lo guarda la modificación de la fórmula (D-1147).
+        guardar(
+            131,
+            momento(20, 11, 18),
+            "Modificación de fórmula de cálculo",
+            gerente,
+            anterior={"fórmula": {"iva": 21, "ganancia": 103}},
+            posterior={"fórmula": {"iva": 21, "ganancia": 110}, "productos recalculados": 1492},
+        )
+
+        contenido = reporte(gerente, date(2026, 11, 20), date(2026, 11, 20))
+
+        assert [(linea["identificacion"], linea["datos"]) for linea in lineas(contenido, 131)] == [
+            ("Fórmula", "Ganancia (%): 103 → 110"),
+            ("Datos de la operación", "Productos recalculados: 1492"),
+        ]
 
 
 # ############################################################################

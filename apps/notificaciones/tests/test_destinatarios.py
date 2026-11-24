@@ -253,6 +253,7 @@ TABLA = {
     "Carga de lotes": QUIEN,
     "Modificación de lotes": QUIEN,
     "Modificación de fórmula de cálculo": A_TODOS,
+    "Modificación de precio en masa": A_TODOS,
     "Vencimiento de lotes": A_TODOS,
     # Descuentos
     "Alta de descuento por expiración": QUIEN,

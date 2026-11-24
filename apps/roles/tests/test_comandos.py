@@ -39,7 +39,10 @@ class TestRolesDeEjemplo:
             ),
             "Repositor": (
                 "Gestiona el inventario: productos, clasificaciones, lotes y fraccionamientos.",
-                nombres("inventario.", menos={"inventario.modificar_formula"}),
+                nombres(
+                    "inventario.",
+                    menos={"inventario.modificar_formula", "inventario.modificar_precio_en_masa"},
+                ),
             ),
             "Encargado de descuentos": (
                 "Gestiona los descuentos por plazo y por expiración.",

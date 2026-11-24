@@ -6,7 +6,7 @@ producto, con sus lotes si es expirable; el paquete con su fraccionado; la
 fórmula de cálculo.
 """
 
-from apps.auditoria.servicios import instancia
+from apps.auditoria.servicios import agregar_afectado, instancia
 
 from .models import Producto, ProductoEmpaquetado, ProductoFraccionado
 
@@ -49,3 +49,50 @@ def productos_recalculados():
     paquetes = ProductoEmpaquetado.objects.filter(precio_compra__gt=0, baja=False)
     fraccionados = ProductoFraccionado.objects.filter(producto_origen__in=paquetes, baja=False)
     return paquetes.count() + fraccionados.count()
+
+
+def fotos_del_precio_en_masa(fotos, productos):
+    """
+    Antes de modificar los precios: cada producto alcanzado y su fraccionado,
+    como estaban. La instancia anterior se completa después, con lo que el
+    cambio les modificó.
+    """
+    fotos["productos"] = [(producto, datos_del_producto(producto)) for producto in productos]
+    fraccionados = ProductoFraccionado.objects.filter(producto_origen__in=productos).order_by(
+        "producto_origen_id"
+    )
+    fotos["fraccionados"] = [
+        (fraccionado, datos_del_producto(fraccionado)) for fraccionado in fraccionados
+    ]
+    fotos["anterior"] = {}
+    return fotos["anterior"]
+
+
+def despues_del_precio_en_masa(fotos, ajuste, porcentaje):
+    """
+    Después de modificar los precios: cada producto que cambió ("producto",
+    "producto 2"…) y cada fraccionado ("fraccionado", "fraccionado 2"…), con
+    su código, su nombre y los precios que cambiaron; y, como datos de la
+    operación, el ajuste ("Aumento" o "Disminución") y el porcentaje.
+    """
+    posterior = {}
+    for nombre, objetos in (
+        ("producto", fotos["productos"]),
+        ("fraccionado", fotos["fraccionados"]),
+    ):
+        numero = 1
+        for objeto, antes in objetos:
+            clave = nombre if numero == 1 else f"{nombre} {numero}"
+            agregar_afectado(
+                fotos["anterior"],
+                posterior,
+                clave,
+                antes,
+                datos_del_producto(objeto),
+                ("cod_producto", "nombre"),
+            )
+            if clave in posterior:
+                numero += 1
+    posterior["ajuste"] = ajuste
+    posterior["porcentaje"] = porcentaje
+    return posterior

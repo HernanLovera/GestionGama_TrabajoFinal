@@ -101,7 +101,7 @@ class TestAdminRoles:
         assert respuesta.status_code == 403
         ver_ventas.refresh_from_db()
         assert (ver_ventas.nombre, ver_ventas.descripcion) == antes
-        assert Permiso.objects.count() == 40
+        assert Permiso.objects.count() == 41
 
     def test_modificar_un_rol_desde_el_admin(self, navegador_admin, pedido, cajero):
         """[CP-1062]"""

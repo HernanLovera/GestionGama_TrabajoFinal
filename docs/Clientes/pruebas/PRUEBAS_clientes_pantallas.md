@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Módulo** | Gestión de clientes (vistas, formularios y plantillas) |
-| **Alcance de esta versión** | Paso 2 del plan del módulo (D-422): la lista de clientes con la búsqueda por nombre o apellido (CU-114) y por DNI (CU-115). Paso 3: el alta, la modificación y la baja de clientes, con los correos al cliente (CU-109 a CU-111). Paso 5: la página de reserva que abre el enlace del correo de la promoción (CU-113, CU-79, RNF-09; D-465 a D-478). El DNI y el teléfono demasiado largos en el alta (D-678). El recorrido completo de cada caso de uso (D-950). |
+| **Alcance de esta versión** | Paso 2 del plan del módulo (D-422): la lista de clientes con la búsqueda por nombre o apellido (CU-114) y por DNI (CU-115). Paso 3: el alta, la modificación y la baja de clientes, con los correos al cliente (CU-109 a CU-111). Paso 5: la página de reserva que abre el enlace del correo de la promoción (CU-113, CU-79, RNF-09; D-465 a D-478). El DNI y el teléfono demasiado largos en el alta (D-678). El recorrido completo de cada caso de uso (D-950). El rendimiento del alta (D-1297, en PRUEBAS_general.md; RNF-12). |
 | **Código de pruebas** | `apps/clientes/tests/test_vistas_clientes.py` (paso 2), `apps/clientes/tests/test_vistas_abm.py` (paso 3), `apps/clientes/tests/test_reserva_cliente.py` (paso 5), y el recorrido completo de CU-79, CU-112 y CU-113 (D-950) en `test_reserva_cliente.py` y `apps/clientes/tests/test_notificacion_promociones.py`, sección 21 |
 | **Documento del modelo** | [PRUEBAS_clientes_modelos.md](PRUEBAS_clientes_modelos.md) (D-422 a D-433; el alta de la reserva, D-479 a D-481) |
 | **Plantilla de los casos** | `docs/Estructuracaso de prueba.docx` |
@@ -1196,6 +1196,23 @@ Los casos y las decisiones continúan la numeración global (CP-850 y D-434 en a
 <tr><th align="left">Estado de la prueba</th><td colspan="2">Aprobada</td></tr>
 </table>
 
+### 22. El rendimiento del alta (D-1297)
+
+#### CP-2274 — El alta de un cliente en menos de 5 segundos
+
+<table style="width:100%">
+<tr><th colspan="3" align="left">Identificador del caso de prueba (CP-2274)</th></tr>
+<tr><th align="left">Título</th><td colspan="2">El alta de un cliente en menos de 5 segundos</td></tr>
+<tr><th align="left">Descripción</th><td colspan="2">Verifica que, con la base cargada, el alta de un cliente responda en menos de 5 segundos (RNF-12).</td></tr>
+<tr><th align="left">Tipo de prueba</th><td colspan="2">Rendimiento (integración: vista, formulario, plantilla y modelo), caja negra</td></tr>
+<tr><th align="left">Referencias</th><td colspan="2">RNF-12; el alta de cliente; D-1297 (en docs/general/pruebas/PRUEBAS_general.md)</td></tr>
+<tr><th align="left">Precondición</th><td colspan="2">El volumen de D-1297, cargado con las operaciones del sistema antes de medir: 1000 productos empaquetados (REN0001 a REN1000, &quot;Caja de tornillos 6x40 n.º 1&quot; a &quot;n.º 1000&quot;, precio de compra 100,00 más su número, stock 1000), 500 ventas en los dos meses terminados, 200 clientes, 100 proveedores (Distribuidora Pérez S.R.L., ventas@perez.com.ar, con un catálogo de los 1000 productos a 90,00), 1000 logs (el alta de cada producto) y 100 usuarios activos (la gerente Gabriela Gómez y 99 empleados), más la cuenta pendiente de María Gómez. Una sesión de la gerente. Los correos quedan en memoria; las tareas se ejecutan en el momento; los archivos van a una carpeta temporal.</td></tr>
+<tr><th align="left">Datos de prueba</th><td colspan="2">Carlos Benítez, DNI 28456789, carlos.benitez@correo.com, 3758421100.</td></tr>
+<tr><th rowspan="3" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>Cargar los datos en &quot;Agregar cliente&quot; y tocar &quot;Aceptar&quot;: se pide la confirmación.</td></tr><tr><td>2</td><td>Tocar &quot;Confirmar&quot; y medir el tiempo hasta la respuesta, con lo que dispara (correos, anuncios y tareas).</td></tr>
+<tr><th align="left">Resultado esperado</th><td colspan="2">Paso 2: menos de 5 segundos. Carlos queda registrado, le llega el correo de bienvenida y la pantalla se recarga.</td></tr>
+<tr><th align="left">Estado de la prueba</th><td colspan="2">Aprobada</td></tr>
+</table>
+
 ---
 
 ## 4. Trazabilidad
@@ -1276,6 +1293,7 @@ Los casos y las decisiones continúan la numeración global (CP-850 y D-434 en a
 | CP-1705 | Recorrido completo del alta de una reserva | 21 |
 | CP-1708 | Recorrido completo de la notificación de una promoción | 21 |
 | CP-1709 | Recorrido completo de la reserva de productos del cliente | 21 |
+| CP-2274 | El alta de un cliente en menos de 5 segundos | 22 |
 
 ### 4.2 Sección → casos
 
@@ -1302,6 +1320,7 @@ Los casos y las decisiones continúan la numeración global (CP-850 y D-434 en a
 | 19. Caja blanca de las operaciones | CP-1650, CP-1651 |
 | 20. El enlace con unidades reservadas | CP-1691 |
 | 21. Recorrido completo de los casos de uso | CP-1705, CP-1708, CP-1709 |
+| 22. El rendimiento del alta | CP-2274 |
 
 ### 4.3 Elemento de la documentación → casos
 
@@ -1376,3 +1395,5 @@ Los casos y las decisiones continúan la numeración global (CP-850 y D-434 en a
 | D-943 | CP-1691 |
 | D-944 | CP-923, CP-1691 |
 | D-950 | CP-1705, CP-1708, CP-1709 |
+| RNF-12 | CP-2274 |
+| D-1297 (en docs/general/pruebas/PRUEBAS_general.md) | CP-2274 |

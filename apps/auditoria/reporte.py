@@ -15,7 +15,14 @@ from django.template.loader import render_to_string
 from django.utils import timezone
 
 from .models import LogAuditoria
-from .presentacion import celda, con_formato, con_mayuscula, nombre_del_dato
+from .presentacion import (
+    DATOS_DE_LA_OPERACION,
+    celda,
+    con_formato,
+    con_mayuscula,
+    nombre_del_dato,
+    partes_del_log,
+)
 from .servicios import PROTEGIDO
 
 LOGO = settings.BASE_DIR / "static" / "img" / "icono_gestiongama_1024.png"
@@ -137,15 +144,29 @@ def detalle_de_la_instancia(nombre, antes, despues):
 def detalle_del_log(log):
     """
     Las instancias del log, como en su ventana (primero las de Después y luego
-    las que solo están en Antes), cada una con su detalle.
+    las que solo están en Antes), cada una con su detalle. Al final, si los
+    hay, los datos sueltos, juntos en el bloque "Datos de la operación": como
+    los datos de una instancia, si está en los dos lados, solo los que
+    cambiaron (antes → después); si no, su valor.
     """
-    anterior = log.instancia_anterior or {}
-    posterior = log.instancia_posterior or {}
-    nombres = [*posterior, *(nombre for nombre in anterior if nombre not in posterior)]
-    return [
+    anterior, posterior, objetos, sueltos = partes_del_log(log)
+    detalles = [
         detalle_de_la_instancia(nombre, anterior.get(nombre), posterior.get(nombre))
-        for nombre in nombres
+        for nombre in objetos
     ]
+    lineas = []
+    for nombre in sueltos:
+        antes, despues = anterior.get(nombre), posterior.get(nombre)
+        if antes is not None and despues is not None:
+            if antes != despues:
+                lineas.append((nombre_del_dato(nombre), f"{en_linea(antes)} → {en_linea(despues)}"))
+        else:
+            lineas.append((nombre_del_dato(nombre), en_linea(despues if antes is None else antes)))
+    if lineas:
+        detalles.append(
+            {"nombre": DATOS_DE_LA_OPERACION, "identificacion": "", "lineas": lineas, "listas": []}
+        )
+    return detalles
 
 
 def html_del_reporte(logs, desde, hasta, codigo, fecha_hora, usuario):

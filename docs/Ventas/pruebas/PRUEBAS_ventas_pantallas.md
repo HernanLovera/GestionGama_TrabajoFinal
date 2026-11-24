@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Módulo** | Gestión de ventas (vistas y plantillas) |
-| **Alcance de esta versión** | Paso 6 del plan del módulo: la pantalla de ventas con sus pestañas, la lista, los filtros y la búsqueda (CU-82 a CU-86), la ventana de los productos de una venta (CU-78) y el historial de descuentos (CU-100). Paso 7: el registro de una venta en efectivo (CU-76). Paso 8: el cobro con Mercado Pago con la pasarela simulada y el webhook. Corrección del registro: los controles pasan a formularios (D-390 a D-395). Paso 9: anular una venta desde la pantalla (CU-77), con un formulario y una dirección por paso (D-396, D-397). Paso 9b: la pestaña de reservas, con la lista, los filtros, la búsqueda y la ventana de los productos de una reserva (CU-122 a CU-125; D-400 a D-404). Paso 10a: cancelar una reserva desde la pestaña de reservas (CU-81; D-406 a D-409). Corrección de las pautas: lo enviado se controla con formularios, y la consulta del cobro sin la pantalla de carga (D-482 a D-493). Paso 10b: el correo al cliente al cancelar una reserva (CU-81 paso 5; D-499, en el documento del modelo). Paso 10c: confirmar una reserva con efectivo (CU-80; D-509 a D-511, y las del modelo). El recorrido completo de una reserva, del alta del cliente a la confirmación (D-906). El recorrido completo de cada caso de uso (D-951). Paso 2a del plan de informes: la fecha y la pérdida de la anulación y la fecha de finalización de la reserva en pantalla (D-1055). |
+| **Alcance de esta versión** | Paso 6 del plan del módulo: la pantalla de ventas con sus pestañas, la lista, los filtros y la búsqueda (CU-82 a CU-86), la ventana de los productos de una venta (CU-78) y el historial de descuentos (CU-100). Paso 7: el registro de una venta en efectivo (CU-76). Paso 8: el cobro con Mercado Pago con la pasarela simulada y el webhook. Corrección del registro: los controles pasan a formularios (D-390 a D-395). Paso 9: anular una venta desde la pantalla (CU-77), con un formulario y una dirección por paso (D-396, D-397). Paso 9b: la pestaña de reservas, con la lista, los filtros, la búsqueda y la ventana de los productos de una reserva (CU-122 a CU-125; D-400 a D-404). Paso 10a: cancelar una reserva desde la pestaña de reservas (CU-81; D-406 a D-409). Corrección de las pautas: lo enviado se controla con formularios, y la consulta del cobro sin la pantalla de carga (D-482 a D-493). Paso 10b: el correo al cliente al cancelar una reserva (CU-81 paso 5; D-499, en el documento del modelo). Paso 10c: confirmar una reserva con efectivo (CU-80; D-509 a D-511, y las del modelo). El recorrido completo de una reserva, del alta del cliente a la confirmación (D-906). El recorrido completo de cada caso de uso (D-951). Paso 2a del plan de informes: la fecha y la pérdida de la anulación y la fecha de finalización de la reserva en pantalla (D-1055). El rendimiento del alta (D-1297, en PRUEBAS_general.md; RNF-12). |
 | **Código de pruebas** | `apps/ventas/tests/test_vistas_ventas.py` (secciones 1 a 4), `apps/ventas/tests/test_vistas_detalle.py` (sección 5), `apps/ventas/tests/test_vistas_historial.py` (sección 6), `apps/ventas/tests/test_vistas_registro.py` (sección 7), `apps/ventas/tests/test_vistas_cobro.py` (sección 8), `apps/ventas/tests/test_vistas_anular.py` (sección 9), `apps/ventas/tests/test_vistas_reservas.py` (secciones 10 y 11), `apps/ventas/tests/test_vistas_cancelar_reserva.py` (sección 12); el paso 10c, `apps/ventas/tests/test_vistas_confirmar_reserva.py`; el recorrido completo de una reserva (D-906), en el mismo archivo, sección 18; el recorrido completo de CU-76 y CU-77 (D-951), en `test_vistas_registro.py` y `test_vistas_anular.py`, sección 20 |
 | **Documentos relacionados** | [PRUEBAS_ventas_modelos.md](PRUEBAS_ventas_modelos.md) (D-293 a D-350), [PRUEBAS_descuentos_pantallas.md](../../Descuentos/pruebas/PRUEBAS_descuentos_pantallas.md) |
 | **Plantilla de los casos** | `docs/Estructuracaso de prueba.docx` |
@@ -2027,6 +2027,21 @@ Los casos y las decisiones continúan la numeración global (CP-657 y D-351 en a
 <tr><th align="left">Estado de la prueba</th><td colspan="2">Aprobada</td></tr>
 </table>
 
+#### CP-2271 — El registro de una venta en menos de 5 segundos
+
+<table style="width:100%">
+<tr><th colspan="3" align="left">Identificador del caso de prueba (CP-2271)</th></tr>
+<tr><th align="left">Título</th><td colspan="2">El registro de una venta en menos de 5 segundos</td></tr>
+<tr><th align="left">Descripción</th><td colspan="2">Verifica que, con la base cargada, el registro de una venta responda en menos de 5 segundos (RNF-12).</td></tr>
+<tr><th align="left">Tipo de prueba</th><td colspan="2">Rendimiento (integración: vista, formulario, plantilla y modelo), caja negra</td></tr>
+<tr><th align="left">Referencias</th><td colspan="2">RNF-12; CU-76; D-1297 (en docs/general/pruebas/PRUEBAS_general.md)</td></tr>
+<tr><th align="left">Precondición</th><td colspan="2">El volumen de D-1297, cargado con las operaciones del sistema antes de medir: 1000 productos empaquetados (REN0001 a REN1000, &quot;Caja de tornillos 6x40 n.º 1&quot; a &quot;n.º 1000&quot;, precio de compra 100,00 más su número, stock 1000), 500 ventas en los dos meses terminados, 200 clientes, 100 proveedores (Distribuidora Pérez S.R.L., ventas@perez.com.ar, con un catálogo de los 1000 productos a 90,00), 1000 logs (el alta de cada producto) y 100 usuarios activos (la gerente Gabriela Gómez y 99 empleados), más la cuenta pendiente de María Gómez. Una sesión de la gerente. Los correos quedan en memoria; las tareas se ejecutan en el momento; los archivos van a una carpeta temporal.</td></tr>
+<tr><th align="left">Datos de prueba</th><td colspan="2">2 REN0001 (precio de venta 226,24), en efectivo.</td></tr>
+<tr><th rowspan="3" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>En &quot;Registrar venta&quot;, agregar 2 REN0001 y confirmar en efectivo: el comprobante y la casilla del cobro.</td></tr><tr><td>2</td><td>Tocar &quot;Confirmar cobro&quot; y medir el tiempo hasta la respuesta, con lo que dispara (correos, anuncios y tareas).</td></tr>
+<tr><th align="left">Resultado esperado</th><td colspan="2">Paso 2: menos de 5 segundos. Queda registrada VTA-00000501, Exitosa, por 452,48, y la pantalla se recarga.</td></tr>
+<tr><th align="left">Estado de la prueba</th><td colspan="2">Aprobada</td></tr>
+</table>
+
 ### 3.2 Clasificación de los casos por sección
 
 | Sección | Casos de prueba |
@@ -2053,6 +2068,7 @@ Los casos y las decisiones continúan la numeración global (CP-657 y D-351 en a
 | 20. Recorrido completo de los casos de uso | CP-1703, CP-1704 |
 | 21. La anulación en pantalla | CP-1969, CP-1970 |
 | 22. La fecha de finalización de la reserva en pantalla | CP-1971 |
+| 23. El rendimiento del registro (D-1297) | CP-2271 |
 
 ---
 
@@ -2191,6 +2207,8 @@ Los casos y las decisiones continúan la numeración global (CP-657 y D-351 en a
 | D-946 | CP-1695, CP-1696 |
 | D-951 | CP-1703, CP-1704 |
 | D-1055 | CP-764, CP-765, CP-1704, CP-1969, CP-1970, CP-1971 |
+| RNF-12 | CP-2271 |
+| D-1297 (en docs/general/pruebas/PRUEBAS_general.md) | CP-2271 |
 
 ---
 

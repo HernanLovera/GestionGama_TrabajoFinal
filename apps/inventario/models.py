@@ -1,4 +1,4 @@
-from decimal import ROUND_HALF_UP, Decimal
+from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 
 from django.core.exceptions import NON_FIELD_ERRORS, ValidationError
 from django.core.validators import MaxValueValidator, MinValueValidator, RegexValidator
@@ -1552,6 +1552,34 @@ class ProductoEmpaquetado(Producto):
         campos = list(ProductoFraccionado.CAMPOS_HEREDADOS) + ["precio_venta"]
         super(ProductoFraccionado, fraccionado).save(update_fields=campos)
         fraccionado.registrar_en_historial()
+
+    @classmethod
+    def modificar_precio_en_masa(cls, productos, factor):
+        """
+        Multiplica el precio de compra de los productos por el factor,
+        redondeado a centavos (la mitad sube). Al guardar cada uno se recalculan
+        su precio de venta y el de su fraccionado, y se registran en sus
+        historiales.
+
+        Todo o nada: si el precio de alguno superara el máximo, se informa con
+        un error general que lo nombra y no se modifica ninguno. Los productos
+        quedan bloqueados hasta el final y se leen de la base, en el orden de su
+        clave, como en el recálculo de la fórmula: una venta en curso termina
+        primero.
+        """
+        with transaction.atomic():
+            for producto in productos.select_for_update().order_by("pk"):
+                try:
+                    producto.precio_compra = (producto.precio_compra * factor).quantize(
+                        CENTAVOS, rounding=ROUND_HALF_UP
+                    )
+                    producto.save()
+                except (ValidationError, InvalidOperation):
+                    # InvalidOperation: un precio tan grande que ni se puede redondear.
+                    raise ValidationError(
+                        f"Con este porcentaje, el precio de {producto.cod_producto} "
+                        "superaría el máximo permitido."
+                    )
 
     def dar_baja(self):
         """

@@ -12,6 +12,18 @@
    No declara colores literales: todo viene de las variables de temas.css.
    ============================================================================ */
 
+/* El botón de modificar el precio en masa, abajo a la derecha de los filtros */
+.filtros-pie {
+    display: flex;
+    justify-content: flex-end;
+    margin-top: 14px;
+}
+
+/* El ajuste de la ventana del precio en masa, arriba del porcentaje */
+.precio-masa-ajuste {
+    margin-bottom: 14px;
+}
+
 /* La fórmula ocupa el espacio sobrante a la derecha, sin desbordar */
 .barra-derecha {
     flex: 1;
