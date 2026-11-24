@@ -1,0 +1,43 @@
+{% load notificaciones %}
+{% comment %}
+  UNA NOTIFICACION DEL PANEL - Gestion Gama
+  ----------------------------------------------------------------------------
+  La notificacion como le llego al usuario por un canal (el destinatario): su
+  mensaje (el CSS lo corta en dos lineas), cuando se genero y si ya la leyo
+  (sin leer, resaltada y con el sobre cerrado). Al hacer clic se abre su
+  ventana, que la marca como leida.
+
+  Con oob, viaja en la respuesta de la ventana y reemplaza a la de la lista,
+  para que se vea leida sin recargar.
+{% endcomment %}
+<li class="notif-item{% if not destinatario.leida %} sin-leer{% endif %}"
+    id="notif-{{ destinatario.pk }}"
+    role="button" tabindex="0" data-sin-carga
+    hx-post="{% url 'notificaciones:abrir' destinatario.pk %}"
+    hx-target="#modal-contenedor"
+    hx-swap="innerHTML"
+    hx-trigger="click, keyup[key=='Enter']"{% if oob %}
+    hx-swap-oob="true"{% endif %}>
+    <span class="notif-icono">
+        {# Leida: sobre ABIERTO, la solapa levantada indica que ya fue consultada #}
+        <svg class="icono-leida" viewBox="0 0 24 24" fill="none"
+             stroke="currentColor" stroke-width="1.6"
+             stroke-linejoin="round" aria-hidden="true">
+            <path d="M2 10.5L12 4l10 6.5"></path>
+            <path d="M2 10.5V19a2 2 0 002 2h16a2 2 0 002-2v-8.5"></path>
+            <path d="M2 10.5l10 6.5 10-6.5"></path>
+        </svg>
+
+        {# Sin leer: sobre CERRADO, la solapa sellada indica que sigue sin abrirse #}
+        <svg class="icono-sin-leer" viewBox="0 0 24 24" fill="none"
+             stroke="currentColor" stroke-width="1.6"
+             stroke-linejoin="round" aria-hidden="true">
+            <rect x="2" y="5" width="20" height="14" rx="2"></rect>
+            <path d="M2 7.5l10 6.5 10-6.5"></path>
+        </svg>
+    </span>
+    <div class="notif-cuerpo">
+        <p class="notif-texto">{{ destinatario.notificacion.mensaje }}</p>
+        <span class="notif-fecha">{{ destinatario.notificacion.fecha_hora|fecha_de_notificacion }}</span>
+    </div>
+</li>

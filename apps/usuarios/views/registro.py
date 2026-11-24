@@ -190,7 +190,6 @@ def confirmar_correo(request, codigo):
         detalle=f"{usuario} ({usuario.correo_usuario}) solicitó registrarse.",
         exito=True,
         error=None,
-        solo_gerente=True,
     )
     # El correo al gerente sale aparte, cuando la cuenta ya quedó guardada: el
     # solicitante no espera a que se envíe.

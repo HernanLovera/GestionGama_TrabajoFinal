@@ -336,9 +336,7 @@ class TestLaReposicionNoConcretada:
         rechazar(empleado, uno, "Cancelamos el pedido")
 
         assert estado(uno) == "Rechazado"
-        assert [
-            (a["detalle"], a.get("solo_gerente")) for a in de(anuncios, "Reposición no concretada")
-        ] == [(UN_PRODUCTO, True)]
+        assert [a["detalle"] for a in de(anuncios, "Reposición no concretada")] == [UN_PRODUCTO]
         [correo] = mail.outbox
         assert correo.to == ["gerente@gama.com"]
         assert correo.subject == "Reposición no concretada: PED-00000001"

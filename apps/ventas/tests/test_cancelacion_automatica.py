@@ -72,7 +72,6 @@ AVISO_FALLA = {
     "detalle": "RVA-00000001: contactar a Carlos Benítez (3758421100) de forma manual",
     "exito": True,
     "error": None,
-    "solo_gerente": True,
 }
 
 

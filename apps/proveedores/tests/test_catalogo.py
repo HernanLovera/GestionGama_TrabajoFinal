@@ -744,12 +744,8 @@ def vinculos(proveedor):
 
 
 def observadas(avisos):
-    """Los avisos de las observaciones: (detalle, usuario, solo para el gerente)."""
-    return [
-        (a["detalle"], a["usuario"], a.get("solo_gerente"))
-        for a in avisos
-        if a["operacion"] == OBSERVACIONES
-    ]
+    """Los avisos de las observaciones: (detalle, usuario)."""
+    return [(a["detalle"], a["usuario"]) for a in avisos if a["operacion"] == OBSERVACIONES]
 
 
 def correos_de_observaciones():
@@ -808,8 +804,8 @@ class TestLaCargaConElCodigoDelProveedor:
         assert [a["operacion"] for a in avisos if a["operacion"] != OBSERVACIONES] == [
             "Actualización de catálogo"
         ]
-        [(detalle, usuario, solo_gerente)] = observadas(avisos)
-        assert usuario is None and solo_gerente is True
+        [(detalle, usuario)] = observadas(avisos)
+        assert usuario is None
         assert detalle.startswith("Distribuidora Pérez S.R.L. (lista.xlsx): ")
         for codigo, motivo in (("LT-03", NINGUNO), ("LT-04", NINGUNO), ("LT-05", MAS_DE_UNO)):
             assert f'{codigo} "' in detalle and motivo in detalle, codigo
@@ -853,7 +849,7 @@ class TestLaCargaConElCodigoDelProveedor:
             "LT-06": ("Bolsa de cal 20 kg", Decimal("500.00"), ""),
         }
         assert "Actualización de catálogo" in [a["operacion"] for a in avisos]
-        [(detalle, _, _)] = observadas(avisos)
+        [(detalle, _)] = observadas(avisos)
         assert 'LT-06 "' in detalle and NINGUNO in detalle
         assert "LT-04" not in detalle
 
@@ -875,7 +871,7 @@ class TestLaCargaConElCodigoDelProveedor:
             "LT-08": ("Caja de tornillos 8x60 x50", Decimal("600.00"), ""),
             "LT-09": ("Caja de tornillos 8x60 x50", Decimal("650.00"), ""),
         }
-        [(detalle, _, _)] = observadas(avisos)
+        [(detalle, _)] = observadas(avisos)
         assert 'LT-07 "' in detalle and CODIGO_REPETIDO in detalle
         assert 'LT-08 "' in detalle and 'LT-09 "' in detalle and NOMBRE_REPETIDO in detalle
 
@@ -891,7 +887,7 @@ class TestLaCargaConElCodigoDelProveedor:
             "LT-01": "TOR001",
             "LT-10": "",
         }
-        [(detalle, _, _)] = observadas(avisos)
+        [(detalle, _)] = observadas(avisos)
         assert 'LT-10 "' in detalle and OTRA_FILA in detalle
         assert "LT-01" not in detalle
 
@@ -912,7 +908,7 @@ class TestLaCargaConElCodigoDelProveedor:
 
         assert vinculos(perez)["LT-20"] == ("Caja de tornillos 6x40", Decimal("940.00"), "")
         assert vinculos(perez)["LT-01"][2] == "TOR001"
-        [(detalle, _, _)] = observadas(avisos)
+        [(detalle, _)] = observadas(avisos)
         assert (
             'LT-20 "Caja de tornillos 6x40": sin código del sistema, otra fila del catálogo ya '
             "está vinculada a ese producto." in detalle
@@ -957,7 +953,7 @@ class TestLaCargaConElCodigoDelProveedor:
             "LT-01": "TOR001",
             "LT-04": "",
         }
-        [(detalle, usuario, _)] = observadas(avisos)
+        [(detalle, usuario)] = observadas(avisos)
         assert usuario == gerente and 'LT-04 "' in detalle
 
         avisos.clear()
@@ -970,7 +966,7 @@ class TestLaCargaConElCodigoDelProveedor:
         )
         assert vinculos(proveedor)["LT-01"][1] == Decimal("990.00")
         assert "LT-04" in vinculos(proveedor)
-        [(detalle, usuario, _)] = observadas(avisos)
+        [(detalle, usuario)] = observadas(avisos)
         assert usuario == gerente and 'LT-04 "' in detalle
 
 
@@ -1347,7 +1343,7 @@ class TestLaCargaActualizaSoloElPrecio:
         )
 
         assert vinculos(con_filas_lt)["LT-04"] == ("Pincel 2 pulgadas", Decimal("320.00"), "")
-        [(detalle, _, _)] = observadas(avisos)
+        [(detalle, _)] = observadas(avisos)
         assert 'LT-04 "Pincel 2 pulgadas"' in detalle and NINGUNO in detalle
 
 

@@ -119,7 +119,6 @@ def aplicar_rechazo(request, pk):
             detalle=texto,
             exito=True,
             error=None,
-            solo_gerente=True,
         )
         gerente = next((u for u in Usuario.objects.all() if es_gerente(u)), None)
         if gerente is not None:

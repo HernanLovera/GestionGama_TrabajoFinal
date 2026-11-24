@@ -78,7 +78,6 @@ def login_vista(request):
                 detalle=f"{usuario} inició sesión.",
                 exito=True,
                 error=None,
-                solo_gerente=True,
             )
             return redirect(primera_pantalla(usuario))
     else:
@@ -153,6 +152,5 @@ def cerrar_sesion(request):
         detalle=f"{usuario} cerró la sesión.",
         exito=exito,
         error=error,
-        solo_gerente=True,
     )
     return HttpResponseClientRedirect(reverse("usuarios:login"))

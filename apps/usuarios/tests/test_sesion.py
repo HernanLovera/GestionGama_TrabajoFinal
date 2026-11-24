@@ -116,9 +116,9 @@ def texto(respuesta):
 
 
 def avisos(anuncios, operacion):
-    """Los anuncios de esa operación, como (detalle, solo para el gerente, éxito)."""
+    """Los anuncios de esa operación, como (detalle, éxito)."""
     return [
-        (anuncio["detalle"], anuncio.get("solo_gerente"), anuncio["exito"])
+        (anuncio["detalle"], anuncio["exito"])
         for anuncio in anuncios
         if anuncio["operacion"] == operacion
     ]
@@ -208,7 +208,7 @@ class TestInicioDeSesion:
         respuesta = entrar(client, "juan@gama.com", CONTRASENA)
 
         assert va_a(respuesta, URL_INVENTARIO)
-        assert avisos(anuncios, INICIO) == [("Juan Pérez inició sesión.", True, True)]
+        assert avisos(anuncios, INICIO) == [("Juan Pérez inició sesión.", True)]
         assert client.get(reverse(URL_INVENTARIO)).status_code == 200
 
     @pytest.mark.parametrize(
@@ -384,7 +384,6 @@ class TestBloqueo:
                     "5 intentos fallidos desde el dispositivo 192.168.100.20, "
                     "con el correo juan@gama.com.",
                     True,
-                    True,
                 )
             ]
             assert not con_sesion(client)
@@ -506,7 +505,7 @@ class TestCierreDeSesion:
         # la sesión vencida.
         assert respuesta.headers.get("HX-Redirect") == reverse(URL_LOGIN)
         assert not con_sesion(client)
-        assert avisos(anuncios, CIERRE) == [("Juan Pérez cerró la sesión.", True, True)]
+        assert avisos(anuncios, CIERRE) == [("Juan Pérez cerró la sesión.", True)]
         assert pide_iniciar_sesion(client.get(reverse(URL_INVENTARIO)))
 
     def test_el_cierre_solo_por_post(self, client, juan, anuncios):
@@ -558,7 +557,6 @@ class TestSesionVencida:
             (
                 "Juan Pérez: la sesión venció por inactividad a las 14:32 "
                 "(última actividad: 12:32).",
-                True,
                 True,
             )
         ]

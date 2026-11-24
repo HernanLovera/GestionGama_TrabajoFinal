@@ -120,7 +120,6 @@ def vuelta_de_google(request):
                 detalle=f"{vinculada} inició sesión.",
                 exito=True,
                 error=None,
-                solo_gerente=True,
             )
             return redirect(primera_pantalla(vinculada))
         return redirect("usuarios:login")
@@ -249,7 +248,6 @@ def aplicar_registro_con_google(request):
                     detalle=f"{usuario} ({usuario.correo_usuario}) solicitó registrarse.",
                     exito=True,
                     error=None,
-                    solo_gerente=True,
                 )
                 # El correo al gerente sale aparte, cuando la cuenta ya quedó
                 # guardada: el solicitante no espera a que se envíe.

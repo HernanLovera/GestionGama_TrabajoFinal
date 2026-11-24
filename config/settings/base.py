@@ -53,13 +53,14 @@ INSTALLED_APPS = [
     "apps.proveedores",
     "apps.informes",
     "apps.auditoria",
+    "apps.notificaciones",
 ]
 
 AUTH_USER_MODEL = "usuarios.Usuario"
 
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
-    "django.contrib.sessions.middleware.SessionMiddleware",
+    "apps.comun.middleware.SesionMiddleware",
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
     "django.contrib.auth.middleware.AuthenticationMiddleware",
@@ -290,6 +291,12 @@ CELERY_BEAT_SCHEDULE = {
         # genera el informe del último mes cerrado si todavía no existe (el día
         # 1, o la primera noche en que corre si ese día el servidor no estaba).
         "schedule": crontab(hour=0, minute=10),
+    },
+    "borrar-notificaciones-viejas": {
+        "task": "apps.notificaciones.tasks.borrar_notificaciones_viejas",
+        # Todas las noches a las 00:15, después de las de descuentos, lotes e
+        # informes: borra las notificaciones de 30 días o más.
+        "schedule": crontab(hour=0, minute=15),
     },
 }
 

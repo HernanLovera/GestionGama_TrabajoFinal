@@ -62,8 +62,9 @@
    perdería entre todo lo demás. El morado no aparece en ningún otro lugar, y
    por eso el ojo lo encuentra de inmediato.
 
-   Se oculta con display cuando no hay pendientes; el atributo data-pendientes
-   del botón es el que lo controla.
+   Se oculta con display cuando no hay pendientes; su atributo data-pendientes
+   (la cantidad sin leer, que trae la consulta del punto) es el que lo
+   controla.
    --------------------------------------------------------------------------- */
 .notif-punto {
     position: absolute;
@@ -110,7 +111,7 @@
 }
 
 /* Sin notificaciones pendientes no se muestra ningún aviso. */
-.sidebar-item[data-pendientes="0"] .notif-punto {
+.notif-punto[data-pendientes="0"] {
     display: none;
 }
 
@@ -209,33 +210,11 @@ body.sidebar-colapsada .notif-panel {
     margin: 0;
 }
 
-/* Acción para marcar todo como leído. Discreta por defecto, se destaca al
-   pasar el mouse: es una acción secundaria que no debe competir con el
-   contenido. */
-.notif-marcar-todo {
-    background: transparent;
-    border: 1px solid transparent;
-    color: var(--texto-secundario);
-    font-family: inherit;
-    font-size: 0.55rem;
-    letter-spacing: 1px;
-    text-transform: uppercase;
-    padding: 4px 8px;
-    cursor: pointer;
-    transition: all 0.2s ease;
-    white-space: nowrap;
-}
-
-.notif-marcar-todo:hover {
-    color: var(--acento);
-    border-color: var(--acento);
-}
-
 /* ---------------------------------------------------------------------------
    PESTAÑAS
 
-   El gerente ve una pestaña adicional, "Gestión", con los registros de
-   auditoría (RF-19). El template la incluye solo para ese rol, así que el CSS
+   El gerente ve una pestaña adicional, "Gestión", donde le llegan todas las
+   notificaciones. El template la incluye solo para ese rol, así que el CSS
    no necesita saber nada al respecto: la grilla se reparte entre las que haya.
    --------------------------------------------------------------------------- */
 .notif-pestanas {
@@ -312,11 +291,19 @@ body.sidebar-colapsada .notif-panel {
     flex: 1;
 }
 
+/* Hasta dos líneas del mensaje, cortado con "…": el mensaje completo se lee
+   en la ventana de la notificación. */
 .notif-item .notif-texto {
     font-size: 0.72rem;
     color: var(--texto-secundario);
     margin: 0;
     line-height: 1.4;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+    overflow-wrap: anywhere;
 }
 
 .notif-item .notif-fecha {
@@ -374,11 +361,68 @@ body.sidebar-colapsada .notif-panel {
     display: block;
 }
 
-/* Oculta las notificaciones que no corresponden a la pestaña activa. La
-   alternativa —quitarlas del DOM— obligaría a volver a pedirlas al cambiar de
-   pestaña; con este enfoque el cambio es instantáneo. */
-.notif-item.oculta {
+/* ---------------------------------------------------------------------------
+   VER MÁS
+
+   Al final de la lista cuando quedan más notificaciones: trae las 50
+   siguientes. Discreto, como las pestañas.
+   --------------------------------------------------------------------------- */
+.notif-mas {
+    padding: 10px 14px;
+    text-align: center;
+}
+
+.notif-ver-mas {
+    background: transparent;
+    border: 1px solid var(--linea);
+    color: var(--texto-secundario);
+    font-family: inherit;
+    font-size: 0.58rem;
+    letter-spacing: 0.8px;
+    text-transform: uppercase;
+    padding: 6px 14px;
+    cursor: pointer;
+    transition: all 0.2s ease;
+}
+
+.notif-ver-mas:hover {
+    color: var(--acento);
+    border-color: var(--acento);
+}
+
+/* ---------------------------------------------------------------------------
+   VENTANA DE UNA NOTIFICACIÓN
+
+   Solo el mensaje completo y la X en la esquina. Usa la caja de los modales
+   del sistema, más angosta: es un texto para leer, no un formulario.
+
+   Las reglas nombran las dos clases (.modal-caja.notif-ventana) para ganarles
+   a las de la caja de los modales: modales.css se carga después que esta hoja,
+   y con la misma prioridad ganaría la suya.
+   --------------------------------------------------------------------------- */
+.modal-caja.notif-ventana {
+    max-width: 380px;
+    padding: 34px 22px 22px;
+}
+
+/* Sin la línea de color de acento que las demás ventanas llevan arriba: esta
+   solo muestra el mensaje. */
+.modal-caja.notif-ventana::before {
     display: none;
+}
+
+.notif-ventana .notif-cerrar {
+    position: absolute;
+    top: 8px;
+    right: 8px;
+}
+
+.notif-ventana .notif-mensaje {
+    font-size: 0.8rem;
+    line-height: 1.5;
+    color: var(--input-texto);
+    margin: 0;
+    overflow-wrap: anywhere;
 }
 
 /* ---------------------------------------------------------------------------

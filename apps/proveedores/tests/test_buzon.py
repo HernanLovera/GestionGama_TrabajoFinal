@@ -441,7 +441,6 @@ class TestLosAdjuntos:
                 "detalle": f"Distribuidora Pérez S.R.L. (lista_a.xlsx, lista_b.csv): {mensaje}",
                 "exito": True,
                 "error": None,
-                "solo_gerente": True,
             }
         ]
         assert len(mail.outbox) == 1
@@ -536,18 +535,15 @@ class TestLasFallas:
         assert archivos(lopez) == []
         # Cada falla: el aviso al gerente y el anuncio de la actualización
         # fallida (D-1174).
-        assert [
-            (a["operacion"], a["detalle"], a.get("solo_gerente"), a["exito"]) for a in anuncios
-        ] == [
+        assert [(a["operacion"], a["detalle"], a["exito"]) for a in anuncios] == [
             (
                 "Catálogo rechazado",
                 f"Distribuidora Pérez S.R.L. (lista.xlsx): {INESPERADO}",
                 True,
-                True,
             ),
-            ("Actualización de catálogo", "Distribuidora Pérez S.R.L. (lista.xlsx)", None, False),
-            ("Catálogo rechazado", f"López Herramientas (lopez.xlsx): {INESPERADO}", True, True),
-            ("Actualización de catálogo", "López Herramientas (lopez.xlsx)", None, False),
+            ("Actualización de catálogo", "Distribuidora Pérez S.R.L. (lista.xlsx)", False),
+            ("Catálogo rechazado", f"López Herramientas (lopez.xlsx): {INESPERADO}", True),
+            ("Actualización de catálogo", "López Herramientas (lopez.xlsx)", False),
         ]
         assert [c.subject for c in mail.outbox] == [
             "Catálogo rechazado: Distribuidora Pérez S.R.L.",
@@ -856,7 +852,7 @@ class TestUnCatalogoPorCorreoConObservaciones:
         assert operaciones(anuncios) == ["Actualización de catálogo"]
         assert anuncios[0]["usuario"] is None
         [observaciones] = [a for a in avisos if a["operacion"] == "Catálogo con observaciones"]
-        assert observaciones["usuario"] is None and observaciones["solo_gerente"] is True
+        assert observaciones["usuario"] is None
         assert 'LT-04 "Pincel 2 pulgadas"' in observaciones["detalle"]
         [correo_al_gerente] = [
             c

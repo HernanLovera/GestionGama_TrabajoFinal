@@ -168,7 +168,7 @@ def registrarse(client):
 
 def avisos(anuncios, operacion):
     return [
-        (anuncio["detalle"], anuncio.get("solo_gerente"), anuncio["exito"])
+        (anuncio["detalle"], anuncio["exito"])
         for anuncio in anuncios
         if anuncio["operacion"] == operacion
     ]
@@ -472,7 +472,7 @@ class TestAceptarRegistraLaCuenta:
         assert Usuario.objects.get(correo_usuario="juan@gama.com").estado == "Pendiente"
         assert CONFIRMADO in texto(respuesta)
         assert avisos(anuncios, SOLICITUD) == [
-            ("Juan Pérez (juan@gama.com) solicitó registrarse.", True, True)
+            ("Juan Pérez (juan@gama.com) solicitó registrarse.", True)
         ]
 
     def test_el_correo_sale_despues_de_confirmar(
@@ -605,7 +605,7 @@ class TestConfirmacionDelCorreo:
         assert Registro.objects.get().estado == "Confirmado"
 
         assert avisos(anuncios, SOLICITUD) == [
-            ("Juan Pérez (juan@gama.com) solicitó registrarse.", True, True)
+            ("Juan Pérez (juan@gama.com) solicitó registrarse.", True)
         ]
         assert len(mailoutbox) == 2
         correo = mailoutbox[1]

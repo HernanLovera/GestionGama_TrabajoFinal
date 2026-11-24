@@ -55,7 +55,6 @@ def avisar_sesiones_vencidas():
                     detalle=f"{usuario}",
                     exito=False,
                     error=str(falla),
-                    solo_gerente=True,
                 )
                 continue
             operacion_realizada.send_robust(
@@ -68,7 +67,6 @@ def avisar_sesiones_vencidas():
                 ),
                 exito=True,
                 error=None,
-                solo_gerente=True,
             )
         sesion.delete()
 

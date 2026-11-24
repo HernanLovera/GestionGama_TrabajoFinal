@@ -103,7 +103,7 @@ def avisos(recibidos, operacion):
 
 
 def del_gerente_solo_para_el_gerente(aviso, gerente):
-    return aviso["usuario"] == gerente and aviso.get("solo_gerente") is True
+    return aviso["usuario"] == gerente
 
 
 def archivos_de_reportes(archivos):

@@ -2,10 +2,44 @@
 Middleware común a todo el sistema — Gestión Gama.
 """
 
+from functools import wraps
+
 from django.conf import settings
+from django.contrib.sessions.middleware import SessionMiddleware
 from django.shortcuts import resolve_url
 from django.utils.cache import add_never_cache_headers
 from django_htmx.http import HttpResponseClientRedirect
+
+
+def sin_renovar_sesion(vista):
+    """
+    Marca una vista cuyos pedidos no cuentan como actividad del usuario: no
+    renuevan la sesión (ver SesionMiddleware). Es para las consultas que la
+    página hace sola, como la del punto de las notificaciones cada 10
+    segundos: si la renovaran, una pestaña abierta mantendría la sesión para
+    siempre en el equipo compartido del local.
+    """
+
+    @wraps(vista)
+    def envuelta(request, *args, **kwargs):
+        request.sin_renovar_sesion = True
+        return vista(request, *args, **kwargs)
+
+    return envuelta
+
+
+class SesionMiddleware(SessionMiddleware):
+    """
+    El middleware de sesiones de Django, que en cada pedido guarda la sesión y
+    así renueva su vencimiento (SESSION_SAVE_EVERY_REQUEST), salvo en los
+    pedidos de las vistas marcadas con sin_renovar_sesion: en esos la sesión
+    se lee (para saber quién es el usuario) pero no se guarda.
+    """
+
+    def process_response(self, request, response):
+        if getattr(request, "sin_renovar_sesion", False):
+            return response
+        return super().process_response(request, response)
 
 
 class SesionVencidaHtmxMiddleware:

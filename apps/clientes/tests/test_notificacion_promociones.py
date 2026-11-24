@@ -421,7 +421,6 @@ SIN_NOTIFICAR = {
     "detalle": '"Verano": Laura Fernández (laura.fernandez@correo.com)',
     "exito": True,
     "error": None,
-    "solo_gerente": True,
 }
 DOS_DE_TRES = {
     "usuario": None,

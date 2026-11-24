@@ -124,7 +124,7 @@ def mensaje_del_inicio(client, respuesta):
 
 def avisos(anuncios, operacion):
     return [
-        (anuncio["detalle"], anuncio.get("solo_gerente"), anuncio["exito"])
+        (anuncio["detalle"], anuncio["exito"])
         for anuncio in anuncios
         if anuncio["operacion"] == operacion
     ]
@@ -255,7 +255,7 @@ class TestIniciarSesionConGoogle:
         respuesta = ir_y_volver(client, google, URL_INICIAR, datos("google-juan"))
         assert va_a(respuesta, URL_INVENTARIO)
         assert con_sesion(client)
-        assert avisos(anuncios, "Inicio de sesión") == [("Juan Pérez inició sesión.", True, True)]
+        assert avisos(anuncios, "Inicio de sesión") == [("Juan Pérez inició sesión.", True)]
 
         for id_google, mensaje in (
             ("google-maria", NO_APROBADO),
@@ -462,7 +462,7 @@ class TestRegistrarseConGoogle:
         registro.refresh_from_db()
         assert registro.estado == "Vencido"
         assert avisos(anuncios, SOLICITUD) == [
-            ("María José López (maria.lopez@gmail.com) solicitó registrarse.", True, True)
+            ("María José López (maria.lopez@gmail.com) solicitó registrarse.", True)
         ]
         assert [(correo.to, correo.subject) for correo in mailoutbox] == [
             (["ricardo@gama.com"], ASUNTO)
@@ -660,7 +660,7 @@ class TestRecorridoCompletoDelRegistroConGoogleCU48:
         assert destino is not None and destino.startswith(reverse(URL_LOGIN))
         assert "pendiente" in visible(client.get(destino)).lower()
         assert [correo.to for correo in mailoutbox] == [["ricardo@gama.com"]]
-        assert [(solo, exito) for _, solo, exito in avisos(anuncios, SOLICITUD)] == [(True, True)]
+        assert [exito for _, exito in avisos(anuncios, SOLICITUD)] == [True]
 
         # 4. Mientras el gerente no confirma el registro, no puede iniciar sesión.
         ir_y_volver(client, google, URL_INICIAR, MARIA)
