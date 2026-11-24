@@ -40,12 +40,13 @@ class TestPermisosDesdeLaBase:
     def test_los_permisos_del_gerente_y_del_empleado(self, usuarios):
         """[CP-1126]"""
         nombres = list(Permiso.objects.values_list("nombre", flat=True))
-        assert len(nombres) == 40
+        assert len(nombres) == 41
 
         assert all(tiene_permiso(usuarios["gerente"], nombre) for nombre in nombres)
         sin_permiso = [n for n in nombres if not tiene_permiso(usuarios["empleado"], n)]
         assert sorted(sin_permiso) == [
             "inventario.modificar_formula",
+            "inventario.modificar_precio_en_masa",
             "proveedores.alta_proveedor",
             "proveedores.baja_proveedor",
             "proveedores.modificar_proveedor",

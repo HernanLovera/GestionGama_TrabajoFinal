@@ -643,11 +643,11 @@ Los casos y las decisiones continúan la numeración global (CP-1083 y D-559 en 
 <tr><th align="left">Título</th><td colspan="2">Los permisos del gerente y del empleado</td></tr>
 <tr><th align="left">Descripción</th><td colspan="2">Verifica que el gerente tenga todos los permisos y el empleado todos menos el de modificar la fórmula.</td></tr>
 <tr><th align="left">Tipo de prueba</th><td colspan="2">Unitaria (servicio), caja negra</td></tr>
-<tr><th align="left">Referencias</th><td colspan="2">RF-20; RF-21; D-539, D-574</td></tr>
+<tr><th align="left">Referencias</th><td colspan="2">RF-20; RF-21; D-539, D-574, D-1284</td></tr>
 <tr><th align="left">Precondición</th><td colspan="2">Ninguna.</td></tr>
 <tr><th align="left">Datos de prueba</th><td colspan="2">Base de prueba con los permisos y los roles iniciales (Gerente, con todos los permisos, y Empleado, con todos menos el de modificar la fórmula). Existen el usuario gerente (activo, con el rol de gerente) y un usuario activo con el rol Empleado.</td></tr>
-<tr><th rowspan="3" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>Consultar cada uno de los 40 permisos para el gerente.</td></tr><tr><td>2</td><td>Consultarlos para el empleado.</td></tr>
-<tr><th align="left">Resultado esperado</th><td colspan="2">Paso 1: todos sí. Paso 2: todos sí, menos `inventario.modificar_formula` y los de alta, modificación y baja de proveedores (D-817) y el de realizar consultas de disponibilidad (D-888, en <a href="../../Proveedores/pruebas/PRUEBAS_proveedores_pantallas.md">PRUEBAS_proveedores_pantallas.md</a>).</td></tr>
+<tr><th rowspan="3" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>Consultar cada uno de los 41 permisos para el gerente.</td></tr><tr><td>2</td><td>Consultarlos para el empleado.</td></tr>
+<tr><th align="left">Resultado esperado</th><td colspan="2">Paso 1: todos sí. Paso 2: todos sí, menos `inventario.modificar_formula` y los de alta, modificación y baja de proveedores (D-817) el de realizar consultas de disponibilidad (D-888, en <a href="../../Proveedores/pruebas/PRUEBAS_proveedores_pantallas.md">PRUEBAS_proveedores_pantallas.md</a>) y el de modificar el precio en masa (D-1284, en <a href="../../Inventario/pruebas/PRUEBAS_inventario_precio_en_masa.md">PRUEBAS_inventario_precio_en_masa.md</a>).</td></tr>
 <tr><th align="left">Estado de la prueba</th><td colspan="2">Aprobada</td></tr>
 </table>
 
@@ -1168,6 +1168,7 @@ Los casos y las decisiones continúan la numeración global (CP-1083 y D-559 en 
 | DSD | CP-1348, CP-1349, CP-1362 |
 | D-291 | CP-1134 |
 | D-539 | CP-1126 |
+| D-1284 (en PRUEBAS_inventario_precio_en_masa.md) | CP-1126 |
 | D-560 | CP-1085, CP-1088, CP-1120, CP-1283 |
 | D-561 | CP-1098, CP-1112, CP-1119, CP-1283 |
 | D-562 | CP-1084, CP-1085, CP-1086, CP-1087, CP-1089, CP-1090, CP-1091, CP-1103, CP-1104, CP-1276 |
