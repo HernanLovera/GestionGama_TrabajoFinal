@@ -1,0 +1,139 @@
+{% comment %}
+  MODIFICAR PRECIO EN MASA - Gestion Gama
+  ----------------------------------------------------------------------------
+  Se carga sobre la pantalla de inventario mediante HTMX, sin recargarla. Tiene
+  dos estados:
+
+    - aviso: el usuario no tiene el permiso; solo se muestra el aviso.
+    - formulario: el ajuste (aumentar o disminuir), el porcentaje y los
+      filtros que eligen los productos alcanzados. "Aceptar" valida y pide la
+      confirmacion con la contrasena; "Cancelar" cierra la ventana.
+
+  Los filtros empiezan en "---" (no elegido). La categoria y la subcategoria
+  vuelven a pedir la ventana al cambiar, con todo lo cargado, para ofrecer las
+  subcategorias de la elegida en el desplegable siguiente.
+{% endcomment %}
+
+<div class="modal-fondo" id="modal-precio-en-masa">
+    <div class="modal-caja" role="dialog" aria-modal="true"
+         aria-labelledby="titulo-precio-en-masa">
+
+        <div class="modal-contenido">
+
+            {% if aviso %}
+            <div class="modal-error" role="alert">
+                <p>{{ aviso }}</p>
+            </div>
+            <div class="modal-acciones">
+                <button type="button" class="btn btn-secundario"
+                        onclick="cerrarModal()">Cerrar</button>
+            </div>
+
+            {% else %}
+            <h2 class="modal-titulo" id="titulo-precio-en-masa">Modificar precio en masa</h2>
+
+            <form hx-post="{% url 'inventario:confirmar_precio_en_masa' %}"
+                  hx-target="#modal-contenedor"
+                  hx-swap="innerHTML"
+                  data-sin-carga>
+                {% csrf_token %}
+
+                {% comment %}
+                  Los errores generales arriba: ningun producto cumple los
+                  filtros, o el precio de un producto superaria el maximo (el
+                  mensaje lo nombra). Los de cada campo van junto a el.
+                {% endcomment %}
+                {% if form.non_field_errors %}
+                <div class="modal-error" role="alert">
+                    {% for error in form.non_field_errors %}
+                    <p>{{ error }}</p>
+                    {% endfor %}
+                </div>
+                {% endif %}
+
+                {# El ajuste: dos opciones que se excluyen, por eso radio #}
+                <div class="filtro-tipo precio-masa-ajuste" role="radiogroup" aria-label="Ajuste">
+                    <label class="opcion-tipo">
+                        <input type="radio" name="ajuste" value="aumentar"
+                               {% if form.ajuste.value == "aumentar" %}checked{% endif %}>
+                        <span class="marca" aria-hidden="true"></span>
+                        <span class="texto">Aumentar</span>
+                    </label>
+                    <label class="opcion-tipo">
+                        <input type="radio" name="ajuste" value="disminuir"
+                               {% if form.ajuste.value == "disminuir" %}checked{% endif %}>
+                        <span class="marca" aria-hidden="true"></span>
+                        <span class="texto">Disminuir</span>
+                    </label>
+                </div>
+                {% if form.ajuste.errors %}
+                <div class="modal-error">
+                    {% for error in form.ajuste.errors %}
+                    <p>{{ error }}</p>
+                    {% endfor %}
+                </div>
+                {% endif %}
+
+                <div class="modal-campo">
+                    <label for="id_porcentaje">Porcentaje:</label>
+                    <input type="number" name="porcentaje" id="id_porcentaje"
+                           value="{{ form.porcentaje.value|default:"" }}"
+                           step="1" min="1" placeholder="0" autocomplete="off">
+                    <span class="modal-sufijo">%</span>
+                </div>
+                {% if form.porcentaje.errors %}
+                <div class="modal-error">
+                    {% for error in form.porcentaje.errors %}
+                    <p>{{ error }}</p>
+                    {% endfor %}
+                </div>
+                {% endif %}
+
+                <p class="modal-detalle">Productos alcanzados:</p>
+
+                {% comment %}
+                  Un desplegable por filtro, con sus opciones armadas por el
+                  formulario: "---", "Todos" (o "Todas") y los valores activos.
+                  Las subcategorias solo ofrecen las de la categoria elegida.
+                {% endcomment %}
+                {% for campo in form %}
+                {% if campo.name != "ajuste" and campo.name != "porcentaje" %}
+                <div class="modal-campo modal-campo-ancho">
+                    <label for="{{ campo.id_for_label }}">{{ campo.label }}:</label>
+                    <select name="{{ campo.name }}" id="{{ campo.id_for_label }}"
+                            {% if campo.name == "categoria" or campo.name == "subcategoria" %}
+                            hx-get="{% url 'inventario:mostrar_precio_en_masa' %}"
+                            hx-trigger="change"
+                            hx-include="closest form"
+                            hx-target="#modal-contenedor"
+                            hx-swap="innerHTML"
+                            data-sin-carga
+                            {% endif %}>
+                        {% for valor, etiqueta in campo.field.choices %}
+                        <option value="{{ valor }}"
+                            {% if campo.value|stringformat:"s" == valor %}selected{% endif %}>{{ etiqueta }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+                {% if campo.errors %}
+                <div class="modal-error">
+                    {% for error in campo.errors %}
+                    <p>{{ error }}</p>
+                    {% endfor %}
+                </div>
+                {% endif %}
+                {% endif %}
+                {% endfor %}
+
+                <div class="modal-acciones">
+                    <button type="submit" class="btn btn-primario">Aceptar</button>
+                    {# Cancelar cierra la ventana: todavia no se modifico nada #}
+                    <button type="button" class="btn btn-secundario"
+                            onclick="cerrarModal()">Cancelar</button>
+                </div>
+            </form>
+            {% endif %}
+
+        </div>
+    </div>
+</div>

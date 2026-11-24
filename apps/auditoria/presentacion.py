@@ -16,6 +16,8 @@ from django.utils import timezone
 
 VACIO = "—"
 SIN_VALOR = object()
+# El bloque de los datos sueltos de un log (D-1282).
+DATOS_DE_LA_OPERACION = "Datos de la operación"
 
 FECHA = re.compile(r"\d{4}-\d{2}-\d{2}")
 FECHA_Y_HORA = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?([+-]\d{2}:\d{2}|Z)?")
@@ -119,19 +121,36 @@ def celda(valor):
     return {"texto": con_formato(valor)}
 
 
+def partes_del_log(log):
+    """
+    Lo que guardó el log, en el orden en que se muestra (primero lo de Después
+    y luego lo que solo está en Antes), separado en sus objetos (con sus datos,
+    como el producto o la fórmula) y sus datos sueltos (un valor solo, como los
+    productos recalculados de la fórmula). Devuelve las dos instancias y los
+    nombres de cada parte.
+    """
+    anterior = log.instancia_anterior or {}
+    posterior = log.instancia_posterior or {}
+    nombres = [*posterior, *(nombre for nombre in anterior if nombre not in posterior)]
+    objetos, sueltos = [], []
+    for nombre in nombres:
+        valores = [v for v in (anterior.get(nombre), posterior.get(nombre)) if v is not None]
+        (objetos if all(isinstance(v, dict) for v in valores) else sueltos).append(nombre)
+    return anterior, posterior, objetos, sueltos
+
+
 def instancias_del_log(log):
     """
     Las instancias del log, como las muestra su ventana: primero las de
     Después, en su orden, y después las que solo están en Antes. Cada una con
     su nombre y sus filas: primero los datos de Antes y después los que solo
     están en Después. Si la instancia está en los dos lados, se marca la fila
-    cuyo valor cambió.
+    cuyo valor cambió. Al final, si los hay, los datos sueltos, juntos en el
+    bloque "Datos de la operación", con una fila por dato.
     """
-    anterior = log.instancia_anterior or {}
-    posterior = log.instancia_posterior or {}
-    nombres = [*posterior, *(nombre for nombre in anterior if nombre not in posterior)]
+    anterior, posterior, objetos, sueltos = partes_del_log(log)
     instancias = []
-    for nombre in nombres:
+    for nombre in objetos:
         antes, despues = anterior.get(nombre), posterior.get(nombre)
         en_los_dos = antes is not None and despues is not None
         antes_, despues_ = antes or {}, despues or {}
@@ -149,4 +168,19 @@ def instancias_del_log(log):
                 }
             )
         instancias.append({"nombre": con_mayuscula(nombre), "filas": filas})
+    if sueltos:
+        filas = []
+        for nombre in sueltos:
+            valor_antes = anterior.get(nombre, SIN_VALOR)
+            valor_despues = posterior.get(nombre, SIN_VALOR)
+            en_los_dos = valor_antes is not SIN_VALOR and valor_despues is not SIN_VALOR
+            filas.append(
+                {
+                    "dato": nombre_del_dato(nombre),
+                    "antes": celda(None if valor_antes is SIN_VALOR else valor_antes),
+                    "despues": celda(None if valor_despues is SIN_VALOR else valor_despues),
+                    "cambiado": en_los_dos and valor_antes != valor_despues,
+                }
+            )
+        instancias.append({"nombre": DATOS_DE_LA_OPERACION, "filas": filas})
     return instancias

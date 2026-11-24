@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Módulo** | Gestión de roles (pantallas) |
-| **Alcance de esta versión** | Paso 2 del plan del módulo (D-536): la pantalla de roles, con la lista y la búsqueda por nombre (CU-75; D-550 a D-558). Se hizo junto con el paso 5 de usuarios (D-603); el borrador del 09/11/2026 se revisó el 10/11/2026 para quitar lo provisorio (el rol de texto, la pestaña Usuarios deshabilitada y el botón del menú que abría roles). Paso 3: el alta de un rol (CU-70; D-614 a D-621). Paso 4: la modificación de un rol (CU-71; D-623 a D-629; en el modelo, D-622). Paso 5: la baja de un rol (CU-72; D-630 a D-636). Paso 6: consultar los permisos y los usuarios de un rol (CU-73, CU-74; D-637 a D-642). |
+| **Alcance de esta versión** | Paso 2 del plan del módulo (D-536): la pantalla de roles, con la lista y la búsqueda por nombre (CU-75; D-550 a D-558). Se hizo junto con el paso 5 de usuarios (D-603); el borrador del 09/11/2026 se revisó el 10/11/2026 para quitar lo provisorio (el rol de texto, la pestaña Usuarios deshabilitada y el botón del menú que abría roles). Paso 3: el alta de un rol (CU-70; D-614 a D-621). Paso 4: la modificación de un rol (CU-71; D-623 a D-629; en el modelo, D-622). Paso 5: la baja de un rol (CU-72; D-630 a D-636). Paso 6: consultar los permisos y los usuarios de un rol (CU-73, CU-74; D-637 a D-642). El rendimiento del alta (D-1297, en PRUEBAS_general.md; RNF-12). |
 | **Código de pruebas** | `apps/roles/tests/test_vistas_roles.py` (paso 2) `apps/roles/tests/test_alta_rol.py` (paso 3) `apps/roles/tests/test_modificar_rol.py` (paso 4) `apps/roles/tests/test_baja_rol.py` (paso 5) y `apps/roles/tests/test_consultas_rol.py` (paso 6) |
 | **Documentos relacionados** | [PRUEBAS_roles_modelos.md](PRUEBAS_roles_modelos.md) (el modelo, D-536 a D-549); [PRUEBAS_usuarios_pantallas.md](../../Usuarios/pruebas/PRUEBAS_usuarios_pantallas.md) (la pantalla de usuarios, D-603 a D-613); [PRUEBAS_clientes_pantallas.md](../../Clientes/pruebas/PRUEBAS_clientes_pantallas.md) (las reglas de la lista de clientes, D-434 a D-440) |
 | **Plantilla de los casos** | `docs/Estructuracaso de prueba.docx` |
@@ -809,6 +809,23 @@ Los casos y las decisiones continúan la numeración global (CP-1069 y D-550 en 
 <tr><th align="left">Estado de la prueba</th><td colspan="2">Aprobada</td></tr>
 </table>
 
+### 11. El rendimiento del alta (D-1297)
+
+#### CP-2270 — El alta de un rol en menos de 5 segundos
+
+<table style="width:100%">
+<tr><th colspan="3" align="left">Identificador del caso de prueba (CP-2270)</th></tr>
+<tr><th align="left">Título</th><td colspan="2">El alta de un rol en menos de 5 segundos</td></tr>
+<tr><th align="left">Descripción</th><td colspan="2">Verifica que, con la base cargada, el alta de un rol responda en menos de 5 segundos (RNF-12).</td></tr>
+<tr><th align="left">Tipo de prueba</th><td colspan="2">Rendimiento (integración: vista, formulario, plantilla y modelo), caja negra</td></tr>
+<tr><th align="left">Referencias</th><td colspan="2">RNF-12; el alta de rol; D-1297 (en docs/general/pruebas/PRUEBAS_general.md)</td></tr>
+<tr><th align="left">Precondición</th><td colspan="2">El volumen de D-1297, cargado con las operaciones del sistema antes de medir: 1000 productos empaquetados (REN0001 a REN1000, &quot;Caja de tornillos 6x40 n.º 1&quot; a &quot;n.º 1000&quot;, precio de compra 100,00 más su número, stock 1000), 500 ventas en los dos meses terminados, 200 clientes, 100 proveedores (Distribuidora Pérez S.R.L., ventas@perez.com.ar, con un catálogo de los 1000 productos a 90,00), 1000 logs (el alta de cada producto) y 100 usuarios activos (la gerente Gabriela Gómez y 99 empleados), más la cuenta pendiente de María Gómez. Una sesión de la gerente. Los correos quedan en memoria; las tareas se ejecutan en el momento; los archivos van a una carpeta temporal.</td></tr>
+<tr><th align="left">Datos de prueba</th><td colspan="2">El rol &quot;Supervisor&quot;, con la descripción &quot;Controla el local.&quot; y los permisos de ver las ventas y ver el inventario.</td></tr>
+<tr><th rowspan="3" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>Cargar los datos en &quot;Agregar rol&quot; y tocar &quot;Aceptar&quot;: se pide la confirmación.</td></tr><tr><td>2</td><td>Tocar &quot;Aceptar&quot; y medir el tiempo hasta la respuesta, con lo que dispara (correos, anuncios y tareas).</td></tr>
+<tr><th align="left">Resultado esperado</th><td colspan="2">Paso 2: menos de 5 segundos. Supervisor queda registrado con esos dos permisos y la pantalla se recarga.</td></tr>
+<tr><th align="left">Estado de la prueba</th><td colspan="2">Aprobada</td></tr>
+</table>
+
 ---
 
 ## 4. Trazabilidad
@@ -865,6 +882,7 @@ Los casos y las decisiones continúan la numeración global (CP-1069 y D-550 en 
 | CP-1657 | Al registrar el alta, otro registró un rol con el mismo nombre | 10 |
 | CP-1658 | Al modificar el rol, otro tomó el nombre o lo dio de baja | 10 |
 | CP-1659 | Al dar de baja el rol, otro ya lo había dado de baja | 10 |
+| CP-2270 | El alta de un rol en menos de 5 segundos | 11 |
 
 ### 4.2 Sección → casos
 
@@ -880,6 +898,7 @@ Los casos y las decisiones continúan la numeración global (CP-1069 y D-550 en 
 | 8. Consultar los permisos y los usuarios de un rol | CP-1226, CP-1228, CP-1231, CP-1232 |
 | 9. Marcar los permisos de un módulo | CP-1313 |
 | 10. Caja blanca de las operaciones | CP-1657, CP-1658, CP-1659 |
+| 11. El rendimiento del alta | CP-2270 |
 
 ### 4.3 Elemento de la documentación → casos
 
@@ -937,6 +956,8 @@ Los casos y las decisiones continúan la numeración global (CP-1069 y D-550 en 
 | D-641 | CP-1231, CP-1232 |
 | D-709 | CP-1313 |
 | D-927 | CP-1657, CP-1658, CP-1659 |
+| RNF-12 | CP-2270 |
+| D-1297 (en docs/general/pruebas/PRUEBAS_general.md) | CP-2270 |
 
 Decisiones generales, que no prueba un caso en particular y por eso no están en la tabla: la corrección del TF, D-558; cómo se prueba, D-621, D-629, D-636 y D-642.
 

@@ -33,15 +33,27 @@ Los permisos no se simulan: el empleado real no tiene el permiso de modificar la
 fórmula (D-121).
 """
 
-from decimal import Decimal
+import time
+from decimal import ROUND_HALF_UP, Decimal
 from unittest.mock import patch
 
 import pytest
 from django.db import DatabaseError
 from django.urls import reverse
 
+from apps.auditoria.models import LogAuditoria
 from apps.comun.operaciones import operacion_realizada
-from apps.inventario.models import FormulaCalculo, ProductoEmpaquetado
+from apps.inventario.models import (
+    Categoria,
+    FormulaCalculo,
+    HistorialProducto,
+    Marca,
+    Modelo,
+    ProductoEmpaquetado,
+    ProductoFraccionado,
+    Tamano,
+)
+from apps.notificaciones.models import Notificacion
 from apps.usuarios.tests.ayudantes import crear_usuario
 from apps.roles.models import Rol
 
@@ -397,3 +409,138 @@ class TestGananciaFueraDeRango:
         formula.refresh_from_db()
         assert (formula.iva, formula.ganancia) == (21, 103)
         assert anuncios == []
+
+
+# ############################################################################
+# 30. RENDIMIENTO DE LA MODIFICACIÓN DE LA FÓRMULA — RNF-12, D-1296
+# ############################################################################
+
+
+def redondeado(monto):
+    """Al centavo, con la mitad hacia arriba."""
+    return monto.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+
+
+@pytest.fixture
+def mil_productos(db):
+    """
+    Los datos del caso: 1000 paquetes activos con precio de compra (los 200
+    primeros con su fraccionado), 20 dados de baja y 20 con precio de compra 0,
+    dados de alta como en el sistema, con la fórmula vigente (IVA 21 %, ganancia
+    103 %). Se cargan antes de empezar a medir.
+    """
+    clasificaciones = {
+        "categoria": Categoria.objects.create(nombre="Fijaciones"),
+        "marca": Marca.objects.create(nombre="Bahco"),
+        "modelo": Modelo.objects.create(nombre="Estándar"),
+        "tamano": Tamano.objects.create(nombre="6x40 mm"),
+    }
+
+    def alta(codigo, nombre, compra, **extra):
+        return ProductoEmpaquetado.crear(
+            **{
+                "nombre": nombre,
+                "cod_producto": codigo,
+                "tipo_medicion": "Unidades",
+                "precio_compra": compra,
+                "es_fraccionable": False,
+                "es_expirable": False,
+                "cant_paquete": Decimal("100"),
+                "cant_reposicion": 20,
+                "cant_stock": Decimal("40"),
+                "umbral_minimo": 10,
+                **clasificaciones,
+                **extra,
+            }
+        )
+
+    for numero in range(1, 1001):
+        codigo = f"REN{numero:04d}"
+        fraccion = {"es_fraccionable": True, "cod_fraccionable": f"{codigo}F"}
+        alta(
+            codigo,
+            f"Caja de tornillos 6x40 n.º {numero}",
+            Decimal("100.00") + numero,
+            **(fraccion if numero <= 200 else {}),
+        )
+    for numero in range(1, 21):
+        alta(f"BAJ{numero:03d}", f"Caja de clavos n.º {numero}", Decimal("500.00")).dar_baja()
+        alta(f"CER{numero:03d}", f"Pincel n.º {numero}", Decimal("0.00"))
+
+
+class TestRendimientoDeLaFormula:
+    def test_el_recalculo_de_1000_productos_en_menos_de_2_minutos(
+        self, cliente, mil_productos, django_capture_on_commit_callbacks
+    ):
+        """[CP-2263]"""
+        # Los 40 omitidos, por su número: una lista fija, para que la base no
+        # tenga que resolver una subconsulta en cada control.
+        numeros = list(
+            ProductoEmpaquetado.objects.exclude(cod_producto__startswith="REN").values_list(
+                "pk", flat=True
+            )
+        )
+        assert len(numeros) == 40
+        omitidos = ProductoEmpaquetado.objects.filter(pk__in=numeros)
+        antes_omitidos = {p.cod_producto: (p.precio_compra, p.precio_venta) for p in omitidos}
+        entradas_antes = HistorialProducto.objects.count()
+        entradas_omitidos = HistorialProducto.objects.filter(producto_id__in=numeros).count()
+
+        # Pasos 1 y 2: confirmar la fórmula nueva y medir hasta la respuesta,
+        # con el log y la notificación del final.
+        inicio = time.perf_counter()
+        with django_capture_on_commit_callbacks(execute=True):
+            respuesta = enviar(
+                cliente, URL_CONFIRMAR, iva="21", ganancia="110", password=CONTRASENA
+            )
+        duracion = time.perf_counter() - inicio
+
+        assert respuesta.status_code == 200
+        assert duracion < 120, f"el recálculo tardó {duracion:.1f} segundos"
+
+        # Cada paquete: su precio de compra × 2,31; cada fraccionado: el de su
+        # paquete dividido por el contenido (100).
+        paquetes = ProductoEmpaquetado.objects.filter(cod_producto__startswith="REN")
+        assert paquetes.count() == 1000
+        esperados = {}
+        for paquete in paquetes:
+            venta = redondeado(paquete.precio_compra * Decimal("2.31"))
+            assert paquete.precio_venta == venta, paquete.cod_producto
+            esperados[paquete.pk] = venta
+        assert esperados[ProductoEmpaquetado.objects.get(cod_producto="REN0001").pk] == Decimal(
+            "233.31"
+        )
+        assert esperados[ProductoEmpaquetado.objects.get(cod_producto="REN1000").pk] == Decimal(
+            "2541.00"
+        )
+        fraccionados = ProductoFraccionado.objects.all()
+        assert fraccionados.count() == 200
+        for fraccionado in fraccionados:
+            venta = redondeado(esperados[fraccionado.producto_origen_id] / 100)
+            assert fraccionado.precio_venta == venta, fraccionado.cod_producto
+            esperados[fraccionado.pk] = venta
+        assert ProductoFraccionado.objects.get(cod_producto="REN0001F").precio_venta == Decimal(
+            "2.33"
+        )
+
+        # Cada uno de los 1200 tiene una entrada nueva con su precio nuevo; los
+        # 40 omitidos no cambian ni suman entradas.
+        assert HistorialProducto.objects.count() == entradas_antes + 1200
+        for producto_id, venta in esperados.items():
+            ultima = HistorialProducto.objects.filter(producto_id=producto_id).latest("pk")
+            assert ultima.precio_venta == venta, producto_id
+        assert {
+            p.cod_producto: (p.precio_compra, p.precio_venta) for p in omitidos
+        } == antes_omitidos
+        assert HistorialProducto.objects.filter(producto_id__in=numeros).count() == (
+            entradas_omitidos
+        )
+
+        # El log, la notificación y el mensaje de éxito.
+        [log] = LogAuditoria.objects.filter(operacion="Modificación de fórmula de cálculo")
+        assert log.instancia_posterior["productos recalculados"] == 1200
+        [notificacion] = Notificacion.objects.filter(operacion="Modificación de fórmula de cálculo")
+        assert notificacion.mensaje.startswith(
+            "Modificación de fórmula de cálculo: IVA 21 %, ganancia 110 %."
+        )
+        assert "modificada con éxito" in pagina(cliente.get(reverse(URL_INVENTARIO)))

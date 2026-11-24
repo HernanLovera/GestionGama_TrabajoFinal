@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Módulo** | Gestión de proveedores (pantallas) |
-| **Alcance de esta versión** | Paso 2 del plan del módulo (D-795): la pantalla de proveedores, con sus tres pestañas, la lista, la búsqueda por nombre y los botones de la imagen del autor (CU-31, RF-09); el permiso para verla y el botón del menú. Paso 3: las ventanas de alta, modificación y baja (CU-28 a CU-30), con sus permisos (D-809 a D-824). Paso 4: el campo del catálogo en esas ventanas y su flujo (las decisiones D-825 a D-843 están en [PRUEBAS_proveedores_modelos.md](PRUEBAS_proveedores_modelos.md)). La dirección de la pantalla (D-858). Paso 6: ver y descargar el catálogo (CU-36, D-860 a D-867). Paso 12 (adelantado por el autor): el gráfico de precios y aplicar el precio de compra (CU-38 a CU-40, D-870 a D-880). Paso 7: la consulta de disponibilidad manual: la pestaña de las consultas, las ventanas, el registro y los correos a los proveedores (CU-32, D-885 a D-900; D-897, en el documento del modelo). El botón &quot;Procesar correos&quot; y el estilo de la ventana del proveedor (D-901 a D-904). El recorrido completo de un catálogo, del correo al precio aplicado (D-907). Paso 8: la página de la respuesta del proveedor (CU-33, D-956 a D-962). Elegir las columnas del catálogo y las observaciones en la confirmación (D-964 a D-967). La edición manual del catálogo (D-971 a D-974). Paso 9: la pestaña, el análisis y finalizar la consulta (CU-34, D-981 a D-984). Paso 11: los pendientes del proveedor y la ventana de la consulta (CU-37 y CU-41, D-985 a D-987). |
+| **Alcance de esta versión** | Paso 2 del plan del módulo (D-795): la pantalla de proveedores, con sus tres pestañas, la lista, la búsqueda por nombre y los botones de la imagen del autor (CU-31, RF-09); el permiso para verla y el botón del menú. Paso 3: las ventanas de alta, modificación y baja (CU-28 a CU-30), con sus permisos (D-809 a D-824). Paso 4: el campo del catálogo en esas ventanas y su flujo (las decisiones D-825 a D-843 están en [PRUEBAS_proveedores_modelos.md](PRUEBAS_proveedores_modelos.md)). La dirección de la pantalla (D-858). Paso 6: ver y descargar el catálogo (CU-36, D-860 a D-867). Paso 12 (adelantado por el autor): el gráfico de precios y aplicar el precio de compra (CU-38 a CU-40, D-870 a D-880). Paso 7: la consulta de disponibilidad manual: la pestaña de las consultas, las ventanas, el registro y los correos a los proveedores (CU-32, D-885 a D-900; D-897, en el documento del modelo). El botón &quot;Procesar correos&quot; y el estilo de la ventana del proveedor (D-901 a D-904). El recorrido completo de un catálogo, del correo al precio aplicado (D-907). Paso 8: la página de la respuesta del proveedor (CU-33, D-956 a D-962). Elegir las columnas del catálogo y las observaciones en la confirmación (D-964 a D-967). La edición manual del catálogo (D-971 a D-974). Paso 9: la pestaña, el análisis y finalizar la consulta (CU-34, D-981 a D-984). Paso 11: los pendientes del proveedor y la ventana de la consulta (CU-37 y CU-41, D-985 a D-987). Los recorridos completos de CU-27, CU-28 y CU-32 (D-1298). El rendimiento del alta (D-1297, en PRUEBAS_general.md; RNF-12). |
 | **Código de pruebas** | `apps/proveedores/tests/test_vistas_proveedores.py` (paso 2) `apps/proveedores/tests/test_vistas_abm.py` (paso 3) `apps/proveedores/tests/test_vistas_catalogo.py` (paso 4) y `apps/proveedores/tests/test_vistas_ver_catalogo.py` (paso 6) y `apps/proveedores/tests/test_vistas_grafico.py` (paso 12) y `apps/proveedores/tests/test_vistas_consultas.py` y `apps/proveedores/tests/test_vistas_consulta_manual.py` (paso 7); el botón &quot;Procesar correos&quot;, en `apps/proveedores/tests/test_buzon.py` (sección 26); el recorrido completo de un catálogo, en `apps/proveedores/tests/test_vistas_grafico.py` (sección 27); la respuesta del proveedor y sus recorridos, en `apps/proveedores/tests/test_vistas_respuesta.py` (paso 8); los pendientes del proveedor, en `apps/proveedores/tests/test_vistas_proveedores.py`, y la ventana de la consulta, en `apps/proveedores/tests/test_vistas_consultas.py` (paso 11); la migración de los permisos, en `apps/roles/tests/test_models.py` |
 | **Documentos relacionados** | [PRUEBAS_proveedores_modelos.md](PRUEBAS_proveedores_modelos.md) (el modelo, paso 1); [PRUEBAS_clientes_pantallas.md](../../Clientes/pruebas/PRUEBAS_clientes_pantallas.md) (la lista de clientes, el mismo patrón) |
 | **Plantilla de los casos** | `docs/Estructuracaso de prueba.docx` |
@@ -126,6 +126,7 @@ Los casos y las decisiones continúan la numeración global (CP-1439 y D-798 en 
 | D-986 | **La ventana de la consulta** (CU-41; respuestas del autor 500, 501, 504, 505 y 506, 19/11/2026; cambia D-885). En la pestaña de las consultas, la columna Proveedores pasa a llamarse &quot;Datos de consulta&quot; y su botón, &quot;Ver consulta&quot;, que abre la ventana &quot;Consulta CON-00000001&quot;. Con el permiso de ver proveedores. Los datos: &quot;Creada el 18/11/2026 a las 10:30 por Gabriela Gómez&quot; (una automática: &quot;Creada el 18/11/2026 a las 10:30 (automática)&quot;), &quot;Estado: Pendiente&quot;, &quot;Vencimiento: 20/11/2026 10:30&quot; y, solo en las manuales, &quot;Mensaje: …&quot;. &quot;Productos consultados&quot;, con Producto (&quot;Martillo carpintero (MAR001)&quot;) y Cantidad, ordenados por el nombre del producto. &quot;Proveedores consultados&quot;, con Proveedor y Respuesta (los tres textos de D-985), ordenados por nombre. Solo la X y &quot;Cerrar&quot;: ningún otro botón (tampoco el del análisis ni el de finalizar). Al abrirse, cierra las consultas vencidas (D-977). Es una consulta: no se anuncia. |
 | D-987 | **Lo que no corresponde, los nombres y las pruebas** (respuesta del autor 503, 19/11/2026). Sin el permiso de ver proveedores, &quot;No tiene acceso a los proveedores.&quot;; sin sesión, se pide iniciarla; un proveedor que no existe, &quot;El proveedor no existe.&quot;; una consulta que no existe, &quot;La consulta no existe.&quot; (los avisos que ya usa el módulo). Vistas y direcciones: `pendientes_proveedor` (`&lt;pk&gt;/pendientes/`) y `ver_consulta` (`consultas/&lt;pk&gt;/`); plantillas `partials/_modal_pendientes_proveedor.html` y `partials/_modal_consulta.html`. Sin métodos nuevos en el modelo: se usan `consultas_pendientes` y el punto de contacto de pedidos. Pruebas: los pendientes, en `test_vistas_proveedores.py` (secciones 51 y 53); la consulta, en `test_vistas_consultas.py` (secciones 52 y 53); un recorrido completo de cada CU (CP-1823 y CP-1824, también en `Casos_recorrido_por_CU.md`). Se adaptan CP-1445, CP-1446, CP-1581 y CP-1582 (los rótulos nuevos y lo que abren los botones). |
 | D-1006 | **El filtro de estado de la pestaña de las consultas, con botones** (pedido del autor, respuestas 560 y 562, 19/11/2026; cambia D-886 y D-981). En lugar del desplegable, botones de opción como en ventas y en pedidos, debajo de la búsqueda: &quot;Todas&quot; (marcado de entrada), &quot;Pendientes&quot;, &quot;Respondidas&quot;, &quot;Finalizadas&quot; y &quot;Erróneas&quot;. Al lado de la búsqueda, el botón &quot;Limpiar filtros&quot;: vacía la búsqueda, deja marcado &quot;Todas&quot; y vuelve a pedir la lista. En la dirección el estado viaja igual que antes (`estado=Respondida`). Cambian CP-1581 paso 2 y CP-1586 paso 4; los botones, en CP-1869. |
+| D-1298 | **Los recorridos completos de CU-27, CU-28 y CU-32** (pedido del autor y respuesta 1225, 24/11/2026; como D-947 y D-962). Un caso por CU que recorre su secuencia típica entera, por las pantallas y las tareas reales: CU-27 desde que el catálogo llega por correo y lo toma la revisión programada de la casilla (el disparador principal del CU); CU-28 sin catálogo (lo que pasa con el catálogo es CU-27); CU-32 hasta los correos a los proveedores. Los casos que ya recorrían estos CU junto con otros (CP-1630, CP-1749 y CP-1768) se mantienen: prueban que las etapas encajen. Cada caso está también en `Extras/Casos_recorrido_por_CU.md`. |
 
 ---
 
@@ -3433,6 +3434,70 @@ Los casos y las decisiones continúan la numeración global (CP-1439 y D-798 en 
 <tr><th align="left">Estado de la prueba</th><td colspan="2">Aprobada</td></tr>
 </table>
 
+### 55. Los recorridos completos de CU-27, CU-28 y CU-32 (D-1298)
+
+#### CP-2264 — Recorrido completo del análisis de un catálogo
+
+<table style="width:100%">
+<tr><th colspan="3" align="left">Identificador del caso de prueba (CP-2264)</th></tr>
+<tr><th align="left">Título</th><td colspan="2">Recorrido completo del análisis de un catálogo</td></tr>
+<tr><th align="left">Descripción</th><td colspan="2">Verifica el análisis y la conversión de un catálogo de principio a fin: llega por correo, el sistema lo lee, actualiza el precio que cambió, agrega el producto nuevo, guarda el archivo como el más reciente y lo anuncia.</td></tr>
+<tr><th align="left">Tipo de prueba</th><td colspan="2">Integración (recorrido completo del caso de uso: tarea programada, casilla, lectura del archivo, modelos y notificaciones), caja negra</td></tr>
+<tr><th align="left">Referencias</th><td colspan="2">CU-27; RF-08, RF-11; D-847 a D-856, D-952, D-1298</td></tr>
+<tr><th align="left">Precondición</th><td colspan="2">La casilla de los catálogos, configurada y simulada. Los archivos van a una carpeta temporal. Las notificaciones se registran al terminar.</td></tr>
+<tr><th align="left">Datos de prueba</th><td colspan="2">El gerente. Distribuidora Pérez S.R.L. (ventas@perez.com.ar), activo, con su catálogo lista_perez.xlsx del 10/11/2026: TOR001 &quot;Caja de tornillos 6x40&quot; a 950,00, TOR002 &quot;Caja de tornillos 8x60&quot; a 1200,50 y CEM001 &quot;Bolsa de cemento 25 kg&quot; a 8200,00. En el inventario, los productos con esos nombres y TOR003 &quot;Caja de tornillos 10x80&quot;.</td></tr>
+<tr><th rowspan="3" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>Pérez manda a la casilla un correo con lista_diciembre.xlsx: TOR001 a 990, TOR002 a 1200,50, CEM001 a 8200 y TOR003 a 1500.</td></tr><tr><td>2</td><td>El 24/11/2026 a las 12:00 se ejecuta la revisión programada de la casilla.</td></tr>
+<tr><th align="left">Resultado esperado</th><td colspan="2">Paso 2: el correo queda leído. El catálogo de Pérez queda con CEM001 a 8200,00, TOR001 a 990,00 (el precio nuevo), TOR002 a 1200,50 y TOR003 a 1500,00 (agregado), cada uno con su nombre. lista_diciembre.xlsx queda guardado con su huella SHA-256 y la fecha del 24/11/2026, como el más reciente; lista_perez.xlsx deja de serlo. Se anuncia &quot;Actualización de catálogo&quot;, hecha por el sistema, y la notificación le llega al gerente.</td></tr>
+<tr><th align="left">Estado de la prueba</th><td colspan="2">Aprobada</td></tr>
+</table>
+
+#### CP-2265 — Recorrido completo del alta de un proveedor
+
+<table style="width:100%">
+<tr><th colspan="3" align="left">Identificador del caso de prueba (CP-2265)</th></tr>
+<tr><th align="left">Título</th><td colspan="2">Recorrido completo del alta de un proveedor</td></tr>
+<tr><th align="left">Descripción</th><td colspan="2">Verifica el alta de un proveedor de principio a fin, por la pantalla: la ventana, la confirmación, el registro, el mensaje, el anuncio y que queda disponible para las consultas.</td></tr>
+<tr><th align="left">Tipo de prueba</th><td colspan="2">Integración (recorrido completo del caso de uso: vistas, formularios, plantillas y modelos), caja negra</td></tr>
+<tr><th align="left">Referencias</th><td colspan="2">CU-28; CO-32; RF-09; D-809, D-811, D-814 a D-816, D-1298</td></tr>
+<tr><th align="left">Precondición</th><td colspan="2">Una sesión del gerente. Hay un oyente de prueba en el anuncio de operaciones.</td></tr>
+<tr><th align="left">Datos de prueba</th><td colspan="2">Ningún proveedor. Distribuidora Pérez S.R.L., ventas@perez.com.ar, Av. San Martín 1234, Salta, 3874123456.</td></tr>
+<tr><th rowspan="4" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>En la pantalla de proveedores, tocar &quot;Agregar proveedor&quot;.</td></tr><tr><td>2</td><td>Cargar los datos y tocar &quot;Aceptar&quot;.</td></tr><tr><td>3</td><td>Tocar &quot;Aceptar&quot; en la confirmación.</td></tr>
+<tr><th align="left">Resultado esperado</th><td colspan="2">Paso 1: la ventana &quot;Agregar proveedor&quot;, vacía. Paso 2: la confirmación &quot;¿Está seguro de que quiere dar de alta al proveedor Distribuidora Pérez S.R.L. (ventas@perez.com.ar)?&quot;; no se registra ni se anuncia nada. Paso 3: Pérez queda registrado, activo, con sus datos; la pantalla se recarga con el mensaje de éxito y Pérez en la lista; se anuncia &quot;Alta de proveedor&quot;, hecha por el gerente; Pérez aparece en la ventana de la consulta de disponibilidad.</td></tr>
+<tr><th align="left">Estado de la prueba</th><td colspan="2">Aprobada</td></tr>
+</table>
+
+#### CP-2266 — Recorrido completo de una consulta de disponibilidad
+
+<table style="width:100%">
+<tr><th colspan="3" align="left">Identificador del caso de prueba (CP-2266)</th></tr>
+<tr><th align="left">Título</th><td colspan="2">Recorrido completo de una consulta de disponibilidad</td></tr>
+<tr><th align="left">Descripción</th><td colspan="2">Verifica la consulta de disponibilidad de principio a fin, por la pantalla: los proveedores, los productos, la confirmación, el registro de la consulta y los correos.</td></tr>
+<tr><th align="left">Tipo de prueba</th><td colspan="2">Integración (recorrido completo del caso de uso: vistas, formularios, plantillas, modelos, tarea de Celery y correos), caja negra</td></tr>
+<tr><th align="left">Referencias</th><td colspan="2">CU-32; CO-37 a CO-41; RF-07; D-885 a D-899, D-1298</td></tr>
+<tr><th align="left">Precondición</th><td colspan="2">Fecha y hora de referencia: 15/11/2026 10:30. Una sesión de la gerente. Los correos quedan en memoria; las tareas se ejecutan en el momento. Hay un oyente de prueba en el anuncio de operaciones.</td></tr>
+<tr><th align="left">Datos de prueba</th><td colspan="2">Los proveedores activos Distribuidora Pérez S.R.L. (ventas@perez.com.ar) y López Herramientas (contacto@lopez.com); Ferretera Gómez, dado de baja. Los empaquetados MAR001 &quot;Martillo carpintero&quot; y CLV001 &quot;Caja de clavos 2 pulgadas&quot;. No hay consultas.</td></tr>
+<tr><th rowspan="6" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>En la pantalla de proveedores, tocar &quot;Consulta de disponibilidad&quot;.</td></tr><tr><td>2</td><td>Elegir a Pérez y a López y tocar &quot;Aceptar&quot;.</td></tr><tr><td>3</td><td>Buscar &quot;martillo&quot;, agregar MAR001 y escribir 20; agregar CLV001.</td></tr><tr><td>4</td><td>Escribir 5 en CLV001 y el mensaje &quot;Necesitamos reponer stock.&quot; y tocar &quot;Aceptar&quot;.</td></tr><tr><td>5</td><td>Tocar &quot;Confirmar&quot;.</td></tr>
+<tr><th align="left">Resultado esperado</th><td colspan="2">Paso 1: la ventana con Pérez y López, sin Gómez. Paso 2: la ventana de los productos. Paso 3: la sugerencia &quot;Martillo carpintero – MAR001&quot;; la lista con MAR001 (20) y CLV001 (1). Paso 4: la confirmación &quot;¿Está seguro de que quiere realizar la consulta de disponibilidad?&quot;; no se registra nada. Paso 5: queda CON-00000001, Pendiente, de la gerente, con el mensaje y el vencimiento el 17/11/2026 a las 10:30; a cada proveedor, su respuesta pendiente con 20 MAR001 y 5 CLV001 y un correo con su enlace propio, válido hasta el 17/11/2026 a las 10:30; la pantalla de consultas muestra el mensaje de éxito; se anuncia &quot;Consulta de disponibilidad&quot;, hecha por la gerente.</td></tr>
+<tr><th align="left">Estado de la prueba</th><td colspan="2">Aprobada</td></tr>
+</table>
+
+### 56. El rendimiento del alta (D-1297)
+
+#### CP-2268 — El alta de un proveedor en menos de 5 segundos
+
+<table style="width:100%">
+<tr><th colspan="3" align="left">Identificador del caso de prueba (CP-2268)</th></tr>
+<tr><th align="left">Título</th><td colspan="2">El alta de un proveedor en menos de 5 segundos</td></tr>
+<tr><th align="left">Descripción</th><td colspan="2">Verifica que, con la base cargada, el alta de un proveedor responda en menos de 5 segundos (RNF-12).</td></tr>
+<tr><th align="left">Tipo de prueba</th><td colspan="2">Rendimiento (integración: vista, formulario, plantilla y modelo), caja negra</td></tr>
+<tr><th align="left">Referencias</th><td colspan="2">RNF-12; CU-28; D-1297 (en docs/general/pruebas/PRUEBAS_general.md)</td></tr>
+<tr><th align="left">Precondición</th><td colspan="2">El volumen de D-1297, cargado con las operaciones del sistema antes de medir: 1000 productos empaquetados (REN0001 a REN1000, &quot;Caja de tornillos 6x40 n.º 1&quot; a &quot;n.º 1000&quot;, precio de compra 100,00 más su número, stock 1000), 500 ventas en los dos meses terminados, 200 clientes, 100 proveedores (Distribuidora Pérez S.R.L., ventas@perez.com.ar, con un catálogo de los 1000 productos a 90,00), 1000 logs (el alta de cada producto) y 100 usuarios activos (la gerente Gabriela Gómez y 99 empleados), más la cuenta pendiente de María Gómez. Una sesión de la gerente. Los correos quedan en memoria; las tareas se ejecutan en el momento; los archivos van a una carpeta temporal.</td></tr>
+<tr><th align="left">Datos de prueba</th><td colspan="2">López Herramientas, contacto@lopez.com, Av. Belgrano 456, Salta, 3874555666.</td></tr>
+<tr><th rowspan="3" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>Cargar los datos en &quot;Agregar proveedor&quot; y tocar &quot;Aceptar&quot;: se pide la confirmación.</td></tr><tr><td>2</td><td>Tocar &quot;Aceptar&quot; y medir el tiempo hasta la respuesta, con lo que dispara (correos, anuncios y tareas).</td></tr>
+<tr><th align="left">Resultado esperado</th><td colspan="2">Paso 2: menos de 5 segundos. López Herramientas queda registrado, activo, y la pantalla se recarga.</td></tr>
+<tr><th align="left">Estado de la prueba</th><td colspan="2">Aprobada</td></tr>
+</table>
+
 ---
 
 ## 4. Trazabilidad
@@ -3465,6 +3530,8 @@ Los casos y las decisiones continúan la numeración global (CP-1439 y D-798 en 
 | CU-37 (consultar pedidos y consultas pendientes de proveedor), CO-43, RF-09, RF-10 (D-985, D-987, D-1027 a D-1029) | CP-1446, CP-1814 a CP-1818, CP-1922, CP-1823 |
 | CU-41 (consultar consulta de disponibilidad), CO-47, RF-09, RF-10 (D-986, D-987) | CP-1582, CP-1819 a CP-1822, CP-1824 |
 | El filtro de estado con botones (pedido del autor, D-1006) | CP-1869, CP-1581, CP-1586 |
+| Los recorridos completos de CU-27, CU-28 y CU-32 (D-1298) | CP-2264, CP-2265, CP-2266 |
+| CU-28, RNF-12: el rendimiento del alta (D-1297 (en docs/general/pruebas/PRUEBAS_general.md)) | CP-2268 |
 
 ---
 

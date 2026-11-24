@@ -12,6 +12,18 @@ urlpatterns = [
     path("formula/confirmar/", views.confirmar_formula, name="confirmar_formula"),
     path("formula/volver/", views.volver_formula, name="volver_formula"),
     path("formula/aplicar/", views.aplicar_formula, name="aplicar_formula"),
+    path("precio-en-masa/", views.mostrar_precio_en_masa, name="mostrar_precio_en_masa"),
+    path(
+        "precio-en-masa/confirmar/",
+        views.confirmar_precio_en_masa,
+        name="confirmar_precio_en_masa",
+    ),
+    path("precio-en-masa/volver/", views.volver_precio_en_masa, name="volver_precio_en_masa"),
+    path(
+        "precio-en-masa/aplicar/",
+        views.aplicar_precio_en_masa,
+        name="aplicar_precio_en_masa",
+    ),
     path(
         "clasificaciones/<str:tipo>/",
         views.gestionar_clasificaciones,

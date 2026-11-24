@@ -94,6 +94,7 @@ Los casos y las decisiones continúan la numeración global (CP-1032 y D-536 en 
 | 38 | `pedidos.ver_pedidos` | Permite ingresar a la lista de pedidos, ver los pedidos y su información, y realizar búsquedas mediante texto o filtros. (D-1004) | Sí | Sí |
 | 39 | `pedidos.realizar_pedido` | Permite realizar pedidos de mercancía a los proveedores, también a partir de una consulta de disponibilidad. (D-1004) | Sí | Sí |
 | 40 | `pedidos.confirmar_pedido` | Permite confirmar la llegada o el rechazo de un pedido de mercancía. (D-1004) | Sí | Sí |
+| 41 | `inventario.modificar_precio_en_masa` | Permite modificar en un porcentaje el precio de compra de los productos que cumplen los filtros elegidos (lo cual modifica también su precio de venta). (D-1284) | Sí | No |
 
 ---
 
@@ -106,13 +107,13 @@ Los casos y las decisiones continúan la numeración global (CP-1032 y D-536 en 
 <table style="width:100%">
 <tr><th colspan="3" align="left">Identificador del caso de prueba (CP-1032)</th></tr>
 <tr><th align="left">Título</th><td colspan="2">Los permisos del sistema</td></tr>
-<tr><th align="left">Descripción</th><td colspan="2">Verifica que las migraciones carguen los 40 permisos, cada uno con su nombre y su descripción.</td></tr>
+<tr><th align="left">Descripción</th><td colspan="2">Verifica que las migraciones carguen los 41 permisos, cada uno con su nombre y su descripción.</td></tr>
 <tr><th align="left">Tipo de prueba</th><td colspan="2">Unitaria (modelo y base de datos), caja negra</td></tr>
-<tr><th align="left">Referencias</th><td colspan="2">RF-20; RF-21; modelo relacional; D-537, D-538, D-752, D-806, D-817, D-870, D-888</td></tr>
+<tr><th align="left">Referencias</th><td colspan="2">RF-20; RF-21; modelo relacional; D-537, D-538, D-752, D-806, D-817, D-870, D-888, D-1284</td></tr>
 <tr><th align="left">Precondición</th><td colspan="2">Ninguna.</td></tr>
-<tr><th align="left">Datos de prueba</th><td colspan="2">Base de prueba con los datos de la migración: los 40 permisos y los roles Gerente y Empleado.</td></tr>
+<tr><th align="left">Datos de prueba</th><td colspan="2">Base de prueba con los datos de la migración: los 41 permisos y los roles Gerente y Empleado.</td></tr>
 <tr><th rowspan="2" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>Consultar todos los permisos.</td></tr>
-<tr><th align="left">Resultado esperado</th><td colspan="2">Hay exactamente 40 permisos, con los nombres y las descripciones de la tabla de la sección 2.1, ni uno más ni uno menos.</td></tr>
+<tr><th align="left">Resultado esperado</th><td colspan="2">Hay exactamente 41 permisos, con los nombres y las descripciones de la tabla de la sección 2.1, ni uno más ni uno menos.</td></tr>
 <tr><th align="left">Estado de la prueba</th><td colspan="2">Aprobada</td></tr>
 </table>
 
@@ -123,9 +124,9 @@ Los casos y las decisiones continúan la numeración global (CP-1032 y D-536 en 
 <tr><th align="left">Título</th><td colspan="2">Los roles iniciales</td></tr>
 <tr><th align="left">Descripción</th><td colspan="2">Verifica que la migración cree los roles Gerente y Empleado, activos, con su id, su descripción y sus permisos.</td></tr>
 <tr><th align="left">Tipo de prueba</th><td colspan="2">Unitaria (modelo y base de datos), caja negra</td></tr>
-<tr><th align="left">Referencias</th><td colspan="2">RF-20; RF-21; D-539, D-752, D-806, D-817, D-888</td></tr>
+<tr><th align="left">Referencias</th><td colspan="2">RF-20; RF-21; D-539, D-752, D-806, D-817, D-888, D-1284</td></tr>
 <tr><th align="left">Precondición</th><td colspan="2">Ninguna.</td></tr>
-<tr><th align="left">Datos de prueba</th><td colspan="2">Base de prueba con los datos de la migración: los 40 permisos y los roles Gerente y Empleado.</td></tr>
+<tr><th align="left">Datos de prueba</th><td colspan="2">Base de prueba con los datos de la migración: los 41 permisos y los roles Gerente y Empleado.</td></tr>
 <tr><th rowspan="4" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>Consultar el rol con el id 1.</td></tr><tr><td>2</td><td>Consultar el rol con el id 2.</td></tr><tr><td>3</td><td>Consultar todos los roles.</td></tr>
 <tr><th align="left">Resultado esperado</th><td colspan="2">Paso 1: es &quot;Gerente&quot;, activo, con la descripción &quot;Acceso total al sistema.&quot; Paso 2: es &quot;Empleado&quot;, activo, con la descripción &quot;Gestión de productos, descuentos, ventas, reservas y clientes.&quot; y los 35 permisos que no son `inventario.modificar_formula` ni los de alta, modificación y baja de proveedores ni el de realizar consultas de disponibilidad. Paso 3: no hay otros roles.</td></tr>
 <tr><th align="left">Estado de la prueba</th><td colspan="2">Aprobada</td></tr>
@@ -140,7 +141,7 @@ Los casos y las decisiones continúan la numeración global (CP-1032 y D-536 en 
 <tr><th align="left">Tipo de prueba</th><td colspan="2">Unitaria (modelo y base de datos), caja negra</td></tr>
 <tr><th align="left">Referencias</th><td colspan="2">D-539</td></tr>
 <tr><th align="left">Precondición</th><td colspan="2">Ninguna.</td></tr>
-<tr><th align="left">Datos de prueba</th><td colspan="2">Base de prueba con los datos de la migración: los 40 permisos y los roles Gerente y Empleado.</td></tr>
+<tr><th align="left">Datos de prueba</th><td colspan="2">Base de prueba con los datos de la migración: los 41 permisos y los roles Gerente y Empleado.</td></tr>
 <tr><th rowspan="2" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>Crear el rol &quot;Cajero&quot; (descripción &quot;Registra y cobra ventas.&quot;, permiso `ventas.registrar_venta`).</td></tr>
 <tr><th align="left">Resultado esperado</th><td colspan="2">El rol se registra, con un id mayor que 2. Los roles Gerente y Empleado no cambian.</td></tr>
 <tr><th align="left">Estado de la prueba</th><td colspan="2">Aprobada</td></tr>
@@ -155,7 +156,7 @@ Los casos y las decisiones continúan la numeración global (CP-1032 y D-536 en 
 <tr><th align="left">Tipo de prueba</th><td colspan="2">Unitaria (modelo), caja negra</td></tr>
 <tr><th align="left">Referencias</th><td colspan="2">D-540, D-573, D-752</td></tr>
 <tr><th align="left">Precondición</th><td colspan="2">Ninguna.</td></tr>
-<tr><th align="left">Datos de prueba</th><td colspan="2">Base de prueba con los datos de la migración: los 40 permisos y los roles Gerente y Empleado. Existe el rol activo &quot;Cajero&quot; (descripción &quot;Registra y cobra ventas.&quot;), con los permisos `ventas.ver_ventas` y `ventas.registrar_venta`.</td></tr>
+<tr><th align="left">Datos de prueba</th><td colspan="2">Base de prueba con los datos de la migración: los 41 permisos y los roles Gerente y Empleado. Existe el rol activo &quot;Cajero&quot; (descripción &quot;Registra y cobra ventas.&quot;), con los permisos `ventas.ver_ventas` y `ventas.registrar_venta`.</td></tr>
 <tr><th rowspan="3" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>Consultar `es_gerente` de Gerente, de Empleado y de Cajero.</td></tr><tr><td>2</td><td>Consultar `es_empleado` de Gerente, de Empleado y de Cajero.</td></tr>
 <tr><th align="left">Resultado esperado</th><td colspan="2">Paso 1: Gerente: verdadero. Empleado y Cajero: falso. Paso 2: Empleado: verdadero. Gerente y Cajero: falso.</td></tr>
 <tr><th align="left">Estado de la prueba</th><td colspan="2">Aprobada</td></tr>
@@ -187,7 +188,7 @@ Los casos y las decisiones continúan la numeración global (CP-1032 y D-536 en 
 <tr><th align="left">Tipo de prueba</th><td colspan="2">Unitaria (modelo), caja negra</td></tr>
 <tr><th align="left">Referencias</th><td colspan="2">CU-70 pasos 3 a 5; CO-74 a CO-76; DSD CO-76; D-543</td></tr>
 <tr><th align="left">Precondición</th><td colspan="2">Ninguna.</td></tr>
-<tr><th align="left">Datos de prueba</th><td colspan="2">Base de prueba con los datos de la migración: los 40 permisos y los roles Gerente y Empleado.</td></tr>
+<tr><th align="left">Datos de prueba</th><td colspan="2">Base de prueba con los datos de la migración: los 41 permisos y los roles Gerente y Empleado.</td></tr>
 <tr><th rowspan="2" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>Crear el rol &quot;Cajero&quot;, con la descripción &quot;Registra y cobra ventas.&quot; y los permisos `ventas.ver_ventas` y `ventas.registrar_venta`.</td></tr>
 <tr><th align="left">Resultado esperado</th><td colspan="2">Queda registrado el rol Cajero, activo, con esa descripción y esos dos permisos, ni uno más. La operación devuelve el rol registrado.</td></tr>
 <tr><th align="left">Estado de la prueba</th><td colspan="2">Aprobada</td></tr>
@@ -202,7 +203,7 @@ Los casos y las decisiones continúan la numeración global (CP-1032 y D-536 en 
 <tr><th align="left">Tipo de prueba</th><td colspan="2">Unitaria (modelo), caja negra</td></tr>
 <tr><th align="left">Referencias</th><td colspan="2">CU-70 paso 4; D-541</td></tr>
 <tr><th align="left">Precondición</th><td colspan="2">Ninguna.</td></tr>
-<tr><th align="left">Datos de prueba</th><td colspan="2">Base de prueba con los datos de la migración: los 40 permisos y los roles Gerente y Empleado.</td></tr>
+<tr><th align="left">Datos de prueba</th><td colspan="2">Base de prueba con los datos de la migración: los 41 permisos y los roles Gerente y Empleado.</td></tr>
 <tr><th rowspan="2" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>Crear el rol &quot;&nbsp;&nbsp;Cajero&nbsp;&nbsp;&quot;, con la descripción &quot;&nbsp;&nbsp;Registra y cobra ventas.&nbsp;&nbsp;&quot; y el permiso `ventas.registrar_venta`.</td></tr>
 <tr><th align="left">Resultado esperado</th><td colspan="2">El rol queda con el nombre &quot;Cajero&quot; y la descripción &quot;Registra y cobra ventas.&quot;</td></tr>
 <tr><th align="left">Estado de la prueba</th><td colspan="2">Aprobada</td></tr>
@@ -217,7 +218,7 @@ Los casos y las decisiones continúan la numeración global (CP-1032 y D-536 en 
 <tr><th align="left">Tipo de prueba</th><td colspan="2">Unitaria (modelo), caja negra</td></tr>
 <tr><th align="left">Referencias</th><td colspan="2">CU-70 paso 4 y excepción; modelo relacional; D-541, D-547</td></tr>
 <tr><th align="left">Precondición</th><td colspan="2">Ninguna.</td></tr>
-<tr><th align="left">Datos de prueba</th><td colspan="2">Base de prueba con los datos de la migración: los 40 permisos y los roles Gerente y Empleado.</td></tr>
+<tr><th align="left">Datos de prueba</th><td colspan="2">Base de prueba con los datos de la migración: los 41 permisos y los roles Gerente y Empleado.</td></tr>
 <tr><th rowspan="5" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>Crear un rol sin nombre, con la descripción &quot;Registra y cobra ventas.&quot; y el permiso `ventas.registrar_venta`.</td></tr><tr><td>2</td><td>Crear un rol con el nombre &quot;&nbsp;&nbsp;&nbsp;&quot; (solo espacios).</td></tr><tr><td>3</td><td>Crear el rol &quot;Cajero&quot; sin descripción.</td></tr><tr><td>4</td><td>Crear el rol &quot;Cajero&quot; con la descripción &quot;&nbsp;&nbsp;&nbsp;&quot;.</td></tr>
 <tr><th align="left">Resultado esperado</th><td colspan="2">Pasos 1 y 2: error en el nombre, El nombre es obligatorio. Pasos 3 y 4: error en la descripción, La descripción es obligatoria. En ningún caso se registra un rol.</td></tr>
 <tr><th align="left">Estado de la prueba</th><td colspan="2">Aprobada</td></tr>
@@ -232,7 +233,7 @@ Los casos y las decisiones continúan la numeración global (CP-1032 y D-536 en 
 <tr><th align="left">Tipo de prueba</th><td colspan="2">Unitaria (modelo), caja negra</td></tr>
 <tr><th align="left">Referencias</th><td colspan="2">Modelo relacional; D-537, D-541, D-547</td></tr>
 <tr><th align="left">Precondición</th><td colspan="2">Ninguna.</td></tr>
-<tr><th align="left">Datos de prueba</th><td colspan="2">Base de prueba con los datos de la migración: los 40 permisos y los roles Gerente y Empleado.</td></tr>
+<tr><th align="left">Datos de prueba</th><td colspan="2">Base de prueba con los datos de la migración: los 41 permisos y los roles Gerente y Empleado.</td></tr>
 <tr><th rowspan="4" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>Crear un rol con un nombre de 50 caracteres y una descripción de 500.</td></tr><tr><td>2</td><td>Crear un rol con un nombre de 51 caracteres.</td></tr><tr><td>3</td><td>Crear un rol con una descripción de 501 caracteres.</td></tr>
 <tr><th align="left">Resultado esperado</th><td colspan="2">Paso 1: se registra. Paso 2: error en el nombre, El nombre no puede superar los 50 caracteres. Paso 3: error en la descripción, La descripción no puede superar los 500 caracteres. Los pasos 2 y 3 no registran nada.</td></tr>
 <tr><th align="left">Estado de la prueba</th><td colspan="2">Aprobada</td></tr>
@@ -247,7 +248,7 @@ Los casos y las decisiones continúan la numeración global (CP-1032 y D-536 en 
 <tr><th align="left">Tipo de prueba</th><td colspan="2">Unitaria (modelo), caja negra</td></tr>
 <tr><th align="left">Referencias</th><td colspan="2">D-541</td></tr>
 <tr><th align="left">Precondición</th><td colspan="2">Ninguna.</td></tr>
-<tr><th align="left">Datos de prueba</th><td colspan="2">Base de prueba con los datos de la migración: los 40 permisos y los roles Gerente y Empleado.</td></tr>
+<tr><th align="left">Datos de prueba</th><td colspan="2">Base de prueba con los datos de la migración: los 41 permisos y los roles Gerente y Empleado.</td></tr>
 <tr><th rowspan="2" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>Crear el rol &quot;Encargado de depósito Nº 2 (turno mañana)&quot;, con la descripción &quot;Controla el stock: altas, bajas y fraccionamiento.&quot; y el permiso `inventario.ver_inventario`.</td></tr>
 <tr><th align="left">Resultado esperado</th><td colspan="2">Se registra con el nombre y la descripción tal como se escribieron.</td></tr>
 <tr><th align="left">Estado de la prueba</th><td colspan="2">Aprobada</td></tr>
@@ -262,7 +263,7 @@ Los casos y las decisiones continúan la numeración global (CP-1032 y D-536 en 
 <tr><th align="left">Tipo de prueba</th><td colspan="2">Unitaria (modelo), caja negra</td></tr>
 <tr><th align="left">Referencias</th><td colspan="2">CU-70 paso 4; RF-21; D-543, D-547</td></tr>
 <tr><th align="left">Precondición</th><td colspan="2">Ninguna.</td></tr>
-<tr><th align="left">Datos de prueba</th><td colspan="2">Base de prueba con los datos de la migración: los 40 permisos y los roles Gerente y Empleado.</td></tr>
+<tr><th align="left">Datos de prueba</th><td colspan="2">Base de prueba con los datos de la migración: los 41 permisos y los roles Gerente y Empleado.</td></tr>
 <tr><th rowspan="2" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>Crear el rol &quot;Cajero&quot;, con la descripción &quot;Registra y cobra ventas.&quot; y ningún permiso.</td></tr>
 <tr><th align="left">Resultado esperado</th><td colspan="2">Error en los permisos: El rol debe tener al menos un permiso. No se registra el rol.</td></tr>
 <tr><th align="left">Estado de la prueba</th><td colspan="2">Aprobada</td></tr>
@@ -277,7 +278,7 @@ Los casos y las decisiones continúan la numeración global (CP-1032 y D-536 en 
 <tr><th align="left">Tipo de prueba</th><td colspan="2">Unitaria (modelo), caja negra</td></tr>
 <tr><th align="left">Referencias</th><td colspan="2">CU-70 excepción; D-543</td></tr>
 <tr><th align="left">Precondición</th><td colspan="2">Ninguna.</td></tr>
-<tr><th align="left">Datos de prueba</th><td colspan="2">Base de prueba con los datos de la migración: los 40 permisos y los roles Gerente y Empleado.</td></tr>
+<tr><th align="left">Datos de prueba</th><td colspan="2">Base de prueba con los datos de la migración: los 41 permisos y los roles Gerente y Empleado.</td></tr>
 <tr><th rowspan="2" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>Crear un rol sin nombre, con una descripción de 501 caracteres y sin permisos.</td></tr>
 <tr><th align="left">Resultado esperado</th><td colspan="2">Se informan los tres errores, cada uno en su dato: El nombre es obligatorio., La descripción no puede superar los 500 caracteres. y El rol debe tener al menos un permiso. No se registra nada.</td></tr>
 <tr><th align="left">Estado de la prueba</th><td colspan="2">Aprobada</td></tr>
@@ -292,7 +293,7 @@ Los casos y las decisiones continúan la numeración global (CP-1032 y D-536 en 
 <tr><th align="left">Tipo de prueba</th><td colspan="2">Unitaria (modelo), caja negra</td></tr>
 <tr><th align="left">Referencias</th><td colspan="2">CU-70 excepción; modelo relacional; D-542, D-547</td></tr>
 <tr><th align="left">Precondición</th><td colspan="2">Ninguna.</td></tr>
-<tr><th align="left">Datos de prueba</th><td colspan="2">Base de prueba con los datos de la migración: los 40 permisos y los roles Gerente y Empleado. Existe el rol activo &quot;Cajero&quot; (descripción &quot;Registra y cobra ventas.&quot;), con los permisos `ventas.ver_ventas` y `ventas.registrar_venta`. Existe el rol dado de baja &quot;Repositor&quot;.</td></tr>
+<tr><th align="left">Datos de prueba</th><td colspan="2">Base de prueba con los datos de la migración: los 41 permisos y los roles Gerente y Empleado. Existe el rol activo &quot;Cajero&quot; (descripción &quot;Registra y cobra ventas.&quot;), con los permisos `ventas.ver_ventas` y `ventas.registrar_venta`. Existe el rol dado de baja &quot;Repositor&quot;.</td></tr>
 <tr><th rowspan="6" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>Crear un rol con el nombre &quot;cajero&quot;.</td></tr><tr><td>2</td><td>Crear un rol con el nombre &quot;&nbsp;CAJERO&nbsp;&quot;.</td></tr><tr><td>3</td><td>Crear un rol con el nombre &quot;gerente&quot;.</td></tr><tr><td>4</td><td>Crear el rol &quot;Repositor&quot;, con la descripción &quot;Repone la mercadería.&quot; y el permiso `inventario.ver_inventario`.</td></tr><tr><td>5</td><td>Crear el rol &quot;Cajéro&quot;.</td></tr>
 <tr><th align="left">Resultado esperado</th><td colspan="2">Pasos 1 a 3: error en el nombre, Ya existe un rol con ese nombre., y no se registra nada. Paso 4: se registra un rol Repositor activo, y el dado de baja no cambia. Paso 5: se registra (las tildes se distinguen).</td></tr>
 <tr><th align="left">Estado de la prueba</th><td colspan="2">Aprobada</td></tr>
@@ -324,7 +325,7 @@ Los casos y las decisiones continúan la numeración global (CP-1032 y D-536 en 
 <tr><th align="left">Tipo de prueba</th><td colspan="2">Unitaria (modelo), caja negra</td></tr>
 <tr><th align="left">Referencias</th><td colspan="2">CU-71 pasos 3 a 5; CO-77, CO-78; DSD CO-78; D-543, D-622</td></tr>
 <tr><th align="left">Precondición</th><td colspan="2">Ninguna.</td></tr>
-<tr><th align="left">Datos de prueba</th><td colspan="2">Base de prueba con los datos de la migración: los 40 permisos y los roles Gerente y Empleado. Existe el rol activo &quot;Cajero&quot; (descripción &quot;Registra y cobra ventas.&quot;), con los permisos `ventas.ver_ventas` y `ventas.registrar_venta`.</td></tr>
+<tr><th align="left">Datos de prueba</th><td colspan="2">Base de prueba con los datos de la migración: los 41 permisos y los roles Gerente y Empleado. Existe el rol activo &quot;Cajero&quot; (descripción &quot;Registra y cobra ventas.&quot;), con los permisos `ventas.ver_ventas` y `ventas.registrar_venta`.</td></tr>
 <tr><th rowspan="3" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>Modificar Cajero con el nombre &quot;&nbsp;Cajero principal&nbsp;&quot; y la descripción &quot;Registra, cobra y anula ventas.&quot;</td></tr><tr><td>2</td><td>Modificar el rol con el nombre &quot;CAJERO PRINCIPAL&quot; (el suyo, en mayúsculas) y la misma descripción.</td></tr>
 <tr><th align="left">Resultado esperado</th><td colspan="2">Paso 1: el rol queda con el nombre &quot;Cajero principal&quot; (sin los espacios) y la descripción nueva; sigue activo y con los mismos dos permisos. La operación devuelve el rol. Paso 2: se acepta (su propio nombre no cuenta como repetido).</td></tr>
 <tr><th align="left">Estado de la prueba</th><td colspan="2">Aprobada</td></tr>
@@ -339,7 +340,7 @@ Los casos y las decisiones continúan la numeración global (CP-1032 y D-536 en 
 <tr><th align="left">Tipo de prueba</th><td colspan="2">Unitaria (modelo), caja negra</td></tr>
 <tr><th align="left">Referencias</th><td colspan="2">CU-71 excepción; D-541, D-547, D-622</td></tr>
 <tr><th align="left">Precondición</th><td colspan="2">Ninguna.</td></tr>
-<tr><th align="left">Datos de prueba</th><td colspan="2">Base de prueba con los datos de la migración: los 40 permisos y los roles Gerente y Empleado. Existe el rol activo &quot;Cajero&quot; (descripción &quot;Registra y cobra ventas.&quot;), con los permisos `ventas.ver_ventas` y `ventas.registrar_venta`.</td></tr>
+<tr><th align="left">Datos de prueba</th><td colspan="2">Base de prueba con los datos de la migración: los 41 permisos y los roles Gerente y Empleado. Existe el rol activo &quot;Cajero&quot; (descripción &quot;Registra y cobra ventas.&quot;), con los permisos `ventas.ver_ventas` y `ventas.registrar_venta`.</td></tr>
 <tr><th rowspan="3" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>Modificar Cajero sin nombre y con una descripción de solo espacios.</td></tr><tr><td>2</td><td>Modificar Cajero con un nombre de 51 caracteres y una descripción de 501.</td></tr>
 <tr><th align="left">Resultado esperado</th><td colspan="2">Paso 1: El nombre es obligatorio. y La descripción es obligatoria. Paso 2: El nombre no puede superar los 50 caracteres. y La descripción no puede superar los 500 caracteres. Cada error en su dato; Cajero no cambia.</td></tr>
 <tr><th align="left">Estado de la prueba</th><td colspan="2">Aprobada</td></tr>
@@ -354,7 +355,7 @@ Los casos y las decisiones continúan la numeración global (CP-1032 y D-536 en 
 <tr><th align="left">Tipo de prueba</th><td colspan="2">Unitaria (modelo), caja negra</td></tr>
 <tr><th align="left">Referencias</th><td colspan="2">CU-71 excepción; D-542, D-547, D-622</td></tr>
 <tr><th align="left">Precondición</th><td colspan="2">Ninguna.</td></tr>
-<tr><th align="left">Datos de prueba</th><td colspan="2">Base de prueba con los datos de la migración: los 40 permisos y los roles Gerente y Empleado. Existe el rol activo &quot;Cajero&quot; (descripción &quot;Registra y cobra ventas.&quot;), con los permisos `ventas.ver_ventas` y `ventas.registrar_venta`. Existe el rol dado de baja &quot;Repositor&quot;.</td></tr>
+<tr><th align="left">Datos de prueba</th><td colspan="2">Base de prueba con los datos de la migración: los 41 permisos y los roles Gerente y Empleado. Existe el rol activo &quot;Cajero&quot; (descripción &quot;Registra y cobra ventas.&quot;), con los permisos `ventas.ver_ventas` y `ventas.registrar_venta`. Existe el rol dado de baja &quot;Repositor&quot;.</td></tr>
 <tr><th rowspan="3" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>Modificar Cajero con el nombre &quot;empleado&quot;.</td></tr><tr><td>2</td><td>Modificar Cajero con el nombre &quot;Repositor&quot;.</td></tr>
 <tr><th align="left">Resultado esperado</th><td colspan="2">Paso 1: error en el nombre, Ya existe un rol con ese nombre., y Cajero no cambia. Paso 2: se acepta; el rol dado de baja no cambia.</td></tr>
 <tr><th align="left">Estado de la prueba</th><td colspan="2">Aprobada</td></tr>
@@ -369,7 +370,7 @@ Los casos y las decisiones continúan la numeración global (CP-1032 y D-536 en 
 <tr><th align="left">Tipo de prueba</th><td colspan="2">Unitaria (modelo), caja negra</td></tr>
 <tr><th align="left">Referencias</th><td colspan="2">CU-71 excepción 2; RF-21; D-545, D-547, D-622</td></tr>
 <tr><th align="left">Precondición</th><td colspan="2">Ninguna.</td></tr>
-<tr><th align="left">Datos de prueba</th><td colspan="2">Base de prueba con los datos de la migración: los 40 permisos y los roles Gerente y Empleado.</td></tr>
+<tr><th align="left">Datos de prueba</th><td colspan="2">Base de prueba con los datos de la migración: los 41 permisos y los roles Gerente y Empleado.</td></tr>
 <tr><th rowspan="2" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>Modificar Gerente con el nombre &quot;Dueño&quot; y la descripción &quot;Acceso total.&quot;</td></tr>
 <tr><th align="left">Resultado esperado</th><td colspan="2">Se informa El rol de gerente no se puede modificar. Gerente no cambia.</td></tr>
 <tr><th align="left">Estado de la prueba</th><td colspan="2">Aprobada</td></tr>
@@ -384,7 +385,7 @@ Los casos y las decisiones continúan la numeración global (CP-1032 y D-536 en 
 <tr><th align="left">Tipo de prueba</th><td colspan="2">Unitaria (modelo), caja negra</td></tr>
 <tr><th align="left">Referencias</th><td colspan="2">CU-71; D-544, D-547, D-622</td></tr>
 <tr><th align="left">Precondición</th><td colspan="2">Ninguna.</td></tr>
-<tr><th align="left">Datos de prueba</th><td colspan="2">Base de prueba con los datos de la migración: los 40 permisos y los roles Gerente y Empleado. Existe el rol dado de baja &quot;Repositor&quot;.</td></tr>
+<tr><th align="left">Datos de prueba</th><td colspan="2">Base de prueba con los datos de la migración: los 41 permisos y los roles Gerente y Empleado. Existe el rol dado de baja &quot;Repositor&quot;.</td></tr>
 <tr><th rowspan="2" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>Modificar Repositor con el nombre &quot;Repositor nocturno&quot; y la descripción &quot;Repone de noche.&quot;</td></tr>
 <tr><th align="left">Resultado esperado</th><td colspan="2">Se informa No se puede modificar: el rol está dado de baja. El rol no cambia y sigue dado de baja.</td></tr>
 <tr><th align="left">Estado de la prueba</th><td colspan="2">Aprobada</td></tr>
@@ -416,7 +417,7 @@ Los casos y las decisiones continúan la numeración global (CP-1032 y D-536 en 
 <tr><th align="left">Tipo de prueba</th><td colspan="2">Unitaria (modelo), caja negra</td></tr>
 <tr><th align="left">Referencias</th><td colspan="2">CU-72 pasos 3 a 5; CO-79, CO-80; DSD CO-80; D-543, D-546</td></tr>
 <tr><th align="left">Precondición</th><td colspan="2">El punto de contacto de usuarios está reemplazado por un simulador.</td></tr>
-<tr><th align="left">Datos de prueba</th><td colspan="2">Base de prueba con los datos de la migración: los 40 permisos y los roles Gerente y Empleado. Existe el rol activo &quot;Cajero&quot; (descripción &quot;Registra y cobra ventas.&quot;), con los permisos `ventas.ver_ventas` y `ventas.registrar_venta`.</td></tr>
+<tr><th align="left">Datos de prueba</th><td colspan="2">Base de prueba con los datos de la migración: los 41 permisos y los roles Gerente y Empleado. Existe el rol activo &quot;Cajero&quot; (descripción &quot;Registra y cobra ventas.&quot;), con los permisos `ventas.ver_ventas` y `ventas.registrar_venta`.</td></tr>
 <tr><th rowspan="2" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>Dar de baja Cajero.</td></tr>
 <tr><th align="left">Resultado esperado</th><td colspan="2">Cajero queda dado de baja, con su nombre, su descripción y sus dos permisos. Se pidió revocar el rol una sola vez, con Cajero.</td></tr>
 <tr><th align="left">Estado de la prueba</th><td colspan="2">Aprobada</td></tr>
@@ -431,7 +432,7 @@ Los casos y las decisiones continúan la numeración global (CP-1032 y D-536 en 
 <tr><th align="left">Tipo de prueba</th><td colspan="2">Unitaria (modelo), caja negra</td></tr>
 <tr><th align="left">Referencias</th><td colspan="2">CU-72 paso 4; D-546</td></tr>
 <tr><th align="left">Precondición</th><td colspan="2">El punto de contacto de usuarios está reemplazado por un simulador que falla.</td></tr>
-<tr><th align="left">Datos de prueba</th><td colspan="2">Base de prueba con los datos de la migración: los 40 permisos y los roles Gerente y Empleado. Existe el rol activo &quot;Cajero&quot; (descripción &quot;Registra y cobra ventas.&quot;), con los permisos `ventas.ver_ventas` y `ventas.registrar_venta`.</td></tr>
+<tr><th align="left">Datos de prueba</th><td colspan="2">Base de prueba con los datos de la migración: los 41 permisos y los roles Gerente y Empleado. Existe el rol activo &quot;Cajero&quot; (descripción &quot;Registra y cobra ventas.&quot;), con los permisos `ventas.ver_ventas` y `ventas.registrar_venta`.</td></tr>
 <tr><th rowspan="3" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>Dar de baja Cajero.</td></tr><tr><td>2</td><td>Consultar si el rol con el que se pidió la baja figura dado de baja (paso agregado por la mutación 1).</td></tr>
 <tr><th align="left">Resultado esperado</th><td colspan="2">Paso 1: la operación informa la falla y Cajero sigue activo en la base. Paso 2: el rol con el que se pidió la baja también figura activo.</td></tr>
 <tr><th align="left">Estado de la prueba</th><td colspan="2">Aprobada</td></tr>
@@ -446,7 +447,7 @@ Los casos y las decisiones continúan la numeración global (CP-1032 y D-536 en 
 <tr><th align="left">Tipo de prueba</th><td colspan="2">Unitaria (modelo), caja negra</td></tr>
 <tr><th align="left">Referencias</th><td colspan="2">CU-72 excepción 2a; RF-21; D-545, D-547, D-573, D-752</td></tr>
 <tr><th align="left">Precondición</th><td colspan="2">El punto de contacto de usuarios está reemplazado por un simulador.</td></tr>
-<tr><th align="left">Datos de prueba</th><td colspan="2">Base de prueba con los datos de la migración: los 40 permisos y los roles Gerente y Empleado.</td></tr>
+<tr><th align="left">Datos de prueba</th><td colspan="2">Base de prueba con los datos de la migración: los 41 permisos y los roles Gerente y Empleado.</td></tr>
 <tr><th rowspan="3" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>Dar de baja Gerente.</td></tr><tr><td>2</td><td>Dar de baja Empleado.</td></tr>
 <tr><th align="left">Resultado esperado</th><td colspan="2">Paso 1: Se informa El rol de gerente no se puede dar de baja. Gerente sigue activo. Paso 2: Se informa El rol de empleado no se puede dar de baja. Empleado sigue activo. En los dos no se pidió revocar nada.</td></tr>
 <tr><th align="left">Estado de la prueba</th><td colspan="2">Aprobada</td></tr>
@@ -461,7 +462,7 @@ Los casos y las decisiones continúan la numeración global (CP-1032 y D-536 en 
 <tr><th align="left">Tipo de prueba</th><td colspan="2">Unitaria (modelo), caja negra</td></tr>
 <tr><th align="left">Referencias</th><td colspan="2">CU-72; D-544, D-547</td></tr>
 <tr><th align="left">Precondición</th><td colspan="2">El punto de contacto de usuarios está reemplazado por un simulador.</td></tr>
-<tr><th align="left">Datos de prueba</th><td colspan="2">Base de prueba con los datos de la migración: los 40 permisos y los roles Gerente y Empleado. Existe el rol dado de baja &quot;Repositor&quot;.</td></tr>
+<tr><th align="left">Datos de prueba</th><td colspan="2">Base de prueba con los datos de la migración: los 41 permisos y los roles Gerente y Empleado. Existe el rol dado de baja &quot;Repositor&quot;.</td></tr>
 <tr><th rowspan="2" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>Dar de baja Repositor.</td></tr>
 <tr><th align="left">Resultado esperado</th><td colspan="2">Se informa El rol ya está dado de baja. No se pidió revocar nada.</td></tr>
 <tr><th align="left">Estado de la prueba</th><td colspan="2">Aprobada</td></tr>
@@ -476,7 +477,7 @@ Los casos y las decisiones continúan la numeración global (CP-1032 y D-536 en 
 <tr><th align="left">Tipo de prueba</th><td colspan="2">Unitaria (modelo), caja negra</td></tr>
 <tr><th align="left">Referencias</th><td colspan="2">RF-21; D-545, D-547, D-573, D-806</td></tr>
 <tr><th align="left">Precondición</th><td colspan="2">Ninguna.</td></tr>
-<tr><th align="left">Datos de prueba</th><td colspan="2">Base de prueba con los datos de la migración: los 40 permisos y los roles Gerente y Empleado.</td></tr>
+<tr><th align="left">Datos de prueba</th><td colspan="2">Base de prueba con los datos de la migración: los 41 permisos y los roles Gerente y Empleado.</td></tr>
 <tr><th rowspan="3" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>Borrar el rol Gerente.</td></tr><tr><td>2</td><td>Borrar el rol Empleado.</td></tr>
 <tr><th align="left">Resultado esperado</th><td colspan="2">Paso 1: Se informa El rol de gerente no se puede eliminar. Gerente sigue existiendo, activo y con todos los permisos. Paso 2: Se informa El rol de empleado no se puede eliminar. Empleado sigue existiendo, activo y con sus 35 permisos.</td></tr>
 <tr><th align="left">Estado de la prueba</th><td colspan="2">Aprobada</td></tr>
@@ -504,9 +505,9 @@ Los casos y las decisiones continúan la numeración global (CP-1032 y D-536 en 
 <tr><th align="left">Título</th><td colspan="2">Un rol que no es el de gerente se borra por código</td></tr>
 <tr><th align="left">Descripción</th><td colspan="2">Verifica que el borrado por código de un rol común se haga, con sus permisos asignados.</td></tr>
 <tr><th align="left">Tipo de prueba</th><td colspan="2">Unitaria (modelo), caja negra</td></tr>
-<tr><th align="left">Referencias</th><td colspan="2">D-545 (agregado por la mutación 1); D-806, D-817, D-888</td></tr>
+<tr><th align="left">Referencias</th><td colspan="2">D-545 (agregado por la mutación 1); D-806, D-817, D-888, D-1284</td></tr>
 <tr><th align="left">Precondición</th><td colspan="2">Ninguna.</td></tr>
-<tr><th align="left">Datos de prueba</th><td colspan="2">Base de prueba con los datos de la migración: los 40 permisos y los roles Gerente y Empleado. Existe el rol activo &quot;Cajero&quot; (descripción &quot;Registra y cobra ventas.&quot;), con los permisos `ventas.ver_ventas` y `ventas.registrar_venta`.</td></tr>
+<tr><th align="left">Datos de prueba</th><td colspan="2">Base de prueba con los datos de la migración: los 41 permisos y los roles Gerente y Empleado. Existe el rol activo &quot;Cajero&quot; (descripción &quot;Registra y cobra ventas.&quot;), con los permisos `ventas.ver_ventas` y `ventas.registrar_venta`.</td></tr>
 <tr><th rowspan="2" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>Borrar el rol Cajero por código.</td></tr>
 <tr><th align="left">Resultado esperado</th><td colspan="2">Cajero ya no existe. Los permisos no cambian y los roles Gerente y Empleado tampoco.</td></tr>
 <tr><th align="left">Estado de la prueba</th><td colspan="2">Aprobada</td></tr>
@@ -523,7 +524,7 @@ Los casos y las decisiones continúan la numeración global (CP-1032 y D-536 en 
 <tr><th align="left">Tipo de prueba</th><td colspan="2">Unitaria (modelo y base de datos), caja negra</td></tr>
 <tr><th align="left">Referencias</th><td colspan="2">Modelo relacional; D-542</td></tr>
 <tr><th align="left">Precondición</th><td colspan="2">Ninguna.</td></tr>
-<tr><th align="left">Datos de prueba</th><td colspan="2">Base de prueba con los datos de la migración: los 40 permisos y los roles Gerente y Empleado. Existe el rol activo &quot;Cajero&quot; (descripción &quot;Registra y cobra ventas.&quot;), con los permisos `ventas.ver_ventas` y `ventas.registrar_venta`.</td></tr>
+<tr><th align="left">Datos de prueba</th><td colspan="2">Base de prueba con los datos de la migración: los 41 permisos y los roles Gerente y Empleado. Existe el rol activo &quot;Cajero&quot; (descripción &quot;Registra y cobra ventas.&quot;), con los permisos `ventas.ver_ventas` y `ventas.registrar_venta`.</td></tr>
 <tr><th rowspan="3" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>Guardar sin validar otro rol activo con el nombre &quot;CAJERO&quot;.</td></tr><tr><td>2</td><td>Guardar sin validar un rol dado de baja con el nombre &quot;Cajero&quot;.</td></tr>
 <tr><th align="left">Resultado esperado</th><td colspan="2">Paso 1: la base lo rechaza. Paso 2: la base lo acepta.</td></tr>
 <tr><th align="left">Estado de la prueba</th><td colspan="2">Aprobada</td></tr>
@@ -538,7 +539,7 @@ Los casos y las decisiones continúan la numeración global (CP-1032 y D-536 en 
 <tr><th align="left">Tipo de prueba</th><td colspan="2">Unitaria (modelo y base de datos), caja negra</td></tr>
 <tr><th align="left">Referencias</th><td colspan="2">D-80; D-537</td></tr>
 <tr><th align="left">Precondición</th><td colspan="2">Ninguna.</td></tr>
-<tr><th align="left">Datos de prueba</th><td colspan="2">Base de prueba con los datos de la migración: los 40 permisos y los roles Gerente y Empleado.</td></tr>
+<tr><th align="left">Datos de prueba</th><td colspan="2">Base de prueba con los datos de la migración: los 41 permisos y los roles Gerente y Empleado.</td></tr>
 <tr><th rowspan="2" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>Guardar sin validar otro permiso con el nombre `ventas.ver_ventas`.</td></tr>
 <tr><th align="left">Resultado esperado</th><td colspan="2">La base lo rechaza.</td></tr>
 <tr><th align="left">Estado de la prueba</th><td colspan="2">Aprobada</td></tr>
@@ -553,9 +554,9 @@ Los casos y las decisiones continúan la numeración global (CP-1032 y D-536 en 
 <tr><th align="left">Título</th><td colspan="2">Lo que no se hace desde el admin de roles</td></tr>
 <tr><th align="left">Descripción</th><td colspan="2">Verifica que desde el admin no se agreguen ni se borren roles, y que los permisos solo se consulten.</td></tr>
 <tr><th align="left">Tipo de prueba</th><td colspan="2">Integración (admin y modelo de roles), caja negra</td></tr>
-<tr><th align="left">Referencias</th><td colspan="2">D-548, D-806, D-817, D-888</td></tr>
+<tr><th align="left">Referencias</th><td colspan="2">D-548, D-806, D-817, D-888, D-1284</td></tr>
 <tr><th align="left">Precondición</th><td colspan="2">Hay una sesión del admin de un superusuario.</td></tr>
-<tr><th align="left">Datos de prueba</th><td colspan="2">Base de prueba con los datos de la migración: los 40 permisos y los roles Gerente y Empleado. Existe el rol activo &quot;Cajero&quot; (descripción &quot;Registra y cobra ventas.&quot;), con los permisos `ventas.ver_ventas` y `ventas.registrar_venta`.</td></tr>
+<tr><th align="left">Datos de prueba</th><td colspan="2">Base de prueba con los datos de la migración: los 41 permisos y los roles Gerente y Empleado. Existe el rol activo &quot;Cajero&quot; (descripción &quot;Registra y cobra ventas.&quot;), con los permisos `ventas.ver_ventas` y `ventas.registrar_venta`.</td></tr>
 <tr><th rowspan="3" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>Intentar agregar un rol y borrar Cajero y Gerente (también con la acción &quot;Eliminar&quot;).</td></tr><tr><td>2</td><td>Intentar agregar, modificar o borrar el permiso `ventas.ver_ventas`.</td></tr>
 <tr><th align="left">Resultado esperado</th><td colspan="2">El admin no lo permite: no hay botones para hacerlo y un pedido directo se rechaza. Los roles y los permisos se muestran. No cambia nada.</td></tr>
 <tr><th align="left">Estado de la prueba</th><td colspan="2">Aprobada</td></tr>
@@ -570,7 +571,7 @@ Los casos y las decisiones continúan la numeración global (CP-1032 y D-536 en 
 <tr><th align="left">Tipo de prueba</th><td colspan="2">Integración (admin y modelo de roles), caja negra</td></tr>
 <tr><th align="left">Referencias</th><td colspan="2">D-543, D-548</td></tr>
 <tr><th align="left">Precondición</th><td colspan="2">Hay una sesión del admin de un superusuario.</td></tr>
-<tr><th align="left">Datos de prueba</th><td colspan="2">Base de prueba con los datos de la migración: los 40 permisos y los roles Gerente y Empleado. Existe el rol activo &quot;Cajero&quot; (descripción &quot;Registra y cobra ventas.&quot;), con los permisos `ventas.ver_ventas` y `ventas.registrar_venta`.</td></tr>
+<tr><th align="left">Datos de prueba</th><td colspan="2">Base de prueba con los datos de la migración: los 41 permisos y los roles Gerente y Empleado. Existe el rol activo &quot;Cajero&quot; (descripción &quot;Registra y cobra ventas.&quot;), con los permisos `ventas.ver_ventas` y `ventas.registrar_venta`.</td></tr>
 <tr><th rowspan="3" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>Modificar Cajero con el nombre &quot;Cajero principal&quot; y la descripción &quot;Registra, cobra y anula ventas.&quot;, enviando también el permiso `ventas.anular_venta`.</td></tr><tr><td>2</td><td>Modificar Cajero con el nombre &quot;Empleado&quot;.</td></tr>
 <tr><th align="left">Resultado esperado</th><td colspan="2">Paso 1: Cajero queda con el nombre y la descripción nuevos y con sus dos permisos de antes. Paso 2: el admin muestra Ya existe un rol con ese nombre. y el rol no cambia.</td></tr>
 <tr><th align="left">Estado de la prueba</th><td colspan="2">Aprobada</td></tr>
@@ -585,7 +586,7 @@ Los casos y las decisiones continúan la numeración global (CP-1032 y D-536 en 
 <tr><th align="left">Tipo de prueba</th><td colspan="2">Integración (admin y modelo de roles), caja negra</td></tr>
 <tr><th align="left">Referencias</th><td colspan="2">D-545, D-548</td></tr>
 <tr><th align="left">Precondición</th><td colspan="2">Hay una sesión del admin de un superusuario.</td></tr>
-<tr><th align="left">Datos de prueba</th><td colspan="2">Base de prueba con los datos de la migración: los 40 permisos y los roles Gerente y Empleado. Existe el rol dado de baja &quot;Repositor&quot;.</td></tr>
+<tr><th align="left">Datos de prueba</th><td colspan="2">Base de prueba con los datos de la migración: los 41 permisos y los roles Gerente y Empleado. Existe el rol dado de baja &quot;Repositor&quot;.</td></tr>
 <tr><th rowspan="3" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>Abrir Gerente y Repositor en el admin.</td></tr><tr><td>2</td><td>Enviar una modificación de Gerente y otra de Repositor.</td></tr>
 <tr><th align="left">Resultado esperado</th><td colspan="2">Paso 1: se muestran solo para consultar. Paso 2: se rechazan; los dos roles no cambian.</td></tr>
 <tr><th align="left">Estado de la prueba</th><td colspan="2">Aprobada</td></tr>
@@ -600,7 +601,7 @@ Los casos y las decisiones continúan la numeración global (CP-1032 y D-536 en 
 <tr><th align="left">Tipo de prueba</th><td colspan="2">Integración (admin y modelo de roles), caja negra</td></tr>
 <tr><th align="left">Referencias</th><td colspan="2">D-545, D-546, D-548, D-573</td></tr>
 <tr><th align="left">Precondición</th><td colspan="2">El punto de contacto de usuarios está reemplazado por un simulador. Hay una sesión del admin de un superusuario.</td></tr>
-<tr><th align="left">Datos de prueba</th><td colspan="2">Base de prueba con los datos de la migración: los 40 permisos y los roles Gerente y Empleado. Existe el rol activo &quot;Cajero&quot; (descripción &quot;Registra y cobra ventas.&quot;), con los permisos `ventas.ver_ventas` y `ventas.registrar_venta`.</td></tr>
+<tr><th align="left">Datos de prueba</th><td colspan="2">Base de prueba con los datos de la migración: los 41 permisos y los roles Gerente y Empleado. Existe el rol activo &quot;Cajero&quot; (descripción &quot;Registra y cobra ventas.&quot;), con los permisos `ventas.ver_ventas` y `ventas.registrar_venta`.</td></tr>
 <tr><th rowspan="3" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>Seleccionar Cajero y Gerente y aplicar la acción &quot;Dar de baja los seleccionados&quot;.</td></tr><tr><td>2</td><td>En otra situación inicial, seleccionar Cajero y Empleado y aplicar la acción &quot;Dar de baja los seleccionados&quot;.</td></tr>
 <tr><th align="left">Resultado esperado</th><td colspan="2">Paso 1: Se informa Cajero: dado de baja. y Gerente: El rol de gerente no se puede dar de baja. Cajero queda dado de baja y se pidió revocarlo; Gerente sigue activo. Paso 2: se informa Cajero: dado de baja. y Empleado: El rol de empleado no se puede dar de baja. Cajero queda dado de baja; Empleado sigue activo.</td></tr>
 <tr><th align="left">Estado de la prueba</th><td colspan="2">Aprobada</td></tr>
@@ -614,7 +615,7 @@ Los casos y las decisiones continúan la numeración global (CP-1032 y D-536 en 
 <tr><th align="left">Tipo de prueba</th><td colspan="2">Integración (admin y modelo de roles), caja negra</td></tr>
 <tr><th align="left">Referencias</th><td colspan="2">D-548</td></tr>
 <tr><th align="left">Precondición</th><td colspan="2">Hay una sesión del admin de un superusuario.</td></tr>
-<tr><th align="left">Datos de prueba</th><td colspan="2">Base de prueba con los datos de la migración: los 40 permisos y los roles Gerente y Empleado. Existe el rol activo &quot;Cajero&quot; (descripción &quot;Registra y cobra ventas.&quot;), con los permisos `ventas.ver_ventas` y `ventas.registrar_venta`. Existe el rol dado de baja &quot;Repositor&quot;.</td></tr>
+<tr><th align="left">Datos de prueba</th><td colspan="2">Base de prueba con los datos de la migración: los 41 permisos y los roles Gerente y Empleado. Existe el rol activo &quot;Cajero&quot; (descripción &quot;Registra y cobra ventas.&quot;), con los permisos `ventas.ver_ventas` y `ventas.registrar_venta`. Existe el rol dado de baja &quot;Repositor&quot;.</td></tr>
 <tr><th rowspan="4" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>Buscar &quot;caj&quot; y después &quot;GERENTE&quot;.</td></tr><tr><td>2</td><td>Filtrar por dados de baja y después por activos.</td></tr><tr><td>3</td><td>Consultar los filtros de la lista.</td></tr>
 <tr><th align="left">Resultado esperado</th><td colspan="2">Paso 1: primero solo Cajero; después solo Gerente. Paso 2: primero solo Repositor; después Cajero, Empleado y Gerente. Paso 3: el único filtro es el de la baja.</td></tr>
 <tr><th align="left">Estado de la prueba</th><td colspan="2">Aprobada</td></tr>
@@ -646,7 +647,7 @@ Los casos y las decisiones continúan la numeración global (CP-1032 y D-536 en 
 <tr><th align="left">Tipo de prueba</th><td colspan="2">Unitaria (modelo), caja negra</td></tr>
 <tr><th align="left">Referencias</th><td colspan="2">CU-71; D-573, D-622, D-806</td></tr>
 <tr><th align="left">Precondición</th><td colspan="2">Ninguna.</td></tr>
-<tr><th align="left">Datos de prueba</th><td colspan="2">Base de prueba con los datos de la migración: los 40 permisos y los roles Gerente y Empleado.</td></tr>
+<tr><th align="left">Datos de prueba</th><td colspan="2">Base de prueba con los datos de la migración: los 41 permisos y los roles Gerente y Empleado.</td></tr>
 <tr><th rowspan="2" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>Modificar Empleado con el nombre &quot;Vendedor&quot; y la descripción &quot;Atiende el mostrador.&quot;.</td></tr>
 <tr><th align="left">Resultado esperado</th><td colspan="2">El rol con el id 2 queda con el nombre Vendedor y la descripción nueva, activo, con sus 35 permisos, y sigue siendo el Empleado (`es_empleado` verdadero).</td></tr>
 <tr><th align="left">Estado de la prueba</th><td colspan="2">Aprobada</td></tr>
@@ -760,7 +761,7 @@ Los casos y las decisiones continúan la numeración global (CP-1032 y D-536 en 
 <tr><th align="left">Tipo de prueba</th><td colspan="2">Integración (comando y modelo), caja negra</td></tr>
 <tr><th align="left">Referencias</th><td colspan="2">RF-20, RF-21; D-759</td></tr>
 <tr><th align="left">Precondición</th><td colspan="2">Ninguna.</td></tr>
-<tr><th align="left">Datos de prueba</th><td colspan="2">Base de prueba con los datos de la migración: los 40 permisos y los roles Gerente y Empleado.</td></tr>
+<tr><th align="left">Datos de prueba</th><td colspan="2">Base de prueba con los datos de la migración: los 41 permisos y los roles Gerente y Empleado.</td></tr>
 <tr><th rowspan="3" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>Ejecutar poblar_roles.</td></tr><tr><td>2</td><td>Ejecutarlo de nuevo.</td></tr>
 <tr><th align="left">Resultado esperado</th><td colspan="2">Paso 1: además de Gerente y Empleado, existen los roles activos &quot;Cajero&quot;, con todos los permisos de ventas y de clientes; &quot;Repositor&quot;, con todos los de inventario menos modificar la fórmula; y &quot;Encargado de descuentos&quot;, con todos los de descuentos y el de ver el inventario; cada uno con su descripción. Ningún usuario tiene esos roles. Paso 2: siguen siendo 5 roles, con los mismos permisos.</td></tr>
 <tr><th align="left">Estado de la prueba</th><td colspan="2">Aprobada</td></tr>
@@ -937,6 +938,7 @@ Los casos y las decisiones continúan la numeración global (CP-1032 y D-536 en 
 | D-870 | CP-1032, CP-1456, CP-1553 |
 | D-888 | CP-1032, CP-1033, CP-1061, CP-1067, CP-1621 |
 | D-1004 (en el documento de pantallas de pedidos) | CP-1032, CP-1033, CP-1055, CP-1061, CP-1067, CP-1124, CP-1868 |
+| D-1284 (en el documento de precio en masa de inventario) | CP-1032, CP-1033, CP-1061, CP-1067 |
 | D-927 | CP-1657, CP-1658, CP-1659 (en PRUEBAS_roles_pantallas.md) |
 
 Decisiones generales, que no prueba un caso en particular y por eso no están en la tabla: el plan del módulo, D-536; cómo se prueba, D-549.

@@ -1041,3 +1041,43 @@ class TestElOrden:
             "cant_unidades",
             "fecha_expiracion",
         ]
+
+
+# ############################################################################
+# 5. LOS DATOS SUELTOS DE UNA INSTANCIA — D-1282
+# ############################################################################
+
+
+@pytest.mark.django_db
+class TestLosDatosSueltos:
+    def test_la_ventana_de_un_log_de_la_formula(self, navegador, gerente):
+        """[CP-2246]"""
+        # Como lo guarda la modificación de la fórmula (D-1147).
+        guardar(
+            129,
+            momento(24, 11, 0, 5),
+            "Modificación de fórmula de cálculo",
+            gerente,
+            anterior={"fórmula": {"iva": 21, "ganancia": 103}},
+            posterior={"fórmula": {"iva": 21, "ganancia": 110}, "productos recalculados": 1492},
+        )
+
+        respuesta = ventana(navegador, 129)
+
+        assert respuesta.status_code == 200
+        contenido = texto(respuesta)
+        assert [titulo for titulo, _ in instancias(contenido)] == [
+            "Fórmula",
+            "Datos de la operación",
+        ]
+        formula = de_la_instancia(contenido, "Fórmula")
+        assert [(d, f["antes"], f["despues"]) for d, f in formula.items()] == [
+            ("IVA (%)", "21", "21"),
+            ("Ganancia (%)", "103", "110"),
+        ]
+        assert resaltadas(contenido, "Fórmula") == ["Ganancia (%)"]
+        datos = de_la_instancia(contenido, "Datos de la operación")
+        assert [(d, f["antes"], f["despues"]) for d, f in datos.items()] == [
+            ("Productos recalculados", "—", "1492"),
+        ]
+        assert resaltadas(contenido, "Datos de la operación") == []

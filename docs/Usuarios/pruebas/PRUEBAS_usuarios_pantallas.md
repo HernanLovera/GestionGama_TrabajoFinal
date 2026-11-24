@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Módulo** | Gestión de usuarios (pantallas) |
-| **Alcance de esta versión** | Paso 3 del plan del módulo (D-559): el inicio y el cierre de sesión (CU-49, CU-50; D-583 a D-593). Paso 4: el registro (CU-47; D-594 a D-602). Paso 5: la pantalla de usuarios (CU-51, CU-52, CU-53; D-603 a D-613), junto con la pantalla de roles (en el documento de roles). Paso 6: confirmar o rechazar un registro (CU-42; D-643 a D-649). Paso 7: modificar los roles de un usuario (CU-46; D-650 a D-657). Paso 8: dar de baja un usuario (CU-44; D-658 a D-665). Paso 9: Mi cuenta (CU-45 y CU-43; D-666 a D-674). Los avisos del inicio de sesión, con un formulario (D-676). La contraseña no vuelve en la confirmación del registro (D-677). La confirmación del correo del registro (D-685 a D-689). Paso 10: el ingreso con Google (CU-48, CU-49; D-693 a D-697). El diseño de Mi cuenta (D-698). El recorrido completo del registro con Google (D-905). El recorrido completo de cada caso de uso (D-948). |
+| **Alcance de esta versión** | Paso 3 del plan del módulo (D-559): el inicio y el cierre de sesión (CU-49, CU-50; D-583 a D-593). Paso 4: el registro (CU-47; D-594 a D-602). Paso 5: la pantalla de usuarios (CU-51, CU-52, CU-53; D-603 a D-613), junto con la pantalla de roles (en el documento de roles). Paso 6: confirmar o rechazar un registro (CU-42; D-643 a D-649). Paso 7: modificar los roles de un usuario (CU-46; D-650 a D-657). Paso 8: dar de baja un usuario (CU-44; D-658 a D-665). Paso 9: Mi cuenta (CU-45 y CU-43; D-666 a D-674). Los avisos del inicio de sesión, con un formulario (D-676). La contraseña no vuelve en la confirmación del registro (D-677). La confirmación del correo del registro (D-685 a D-689). Paso 10: el ingreso con Google (CU-48, CU-49; D-693 a D-697). El diseño de Mi cuenta (D-698). El recorrido completo del registro con Google (D-905). El recorrido completo de cada caso de uso (D-948). El rendimiento del alta (D-1297, en PRUEBAS_general.md; RNF-12). |
 | **Código de pruebas** | `apps/usuarios/tests/test_sesion.py` (paso 3) `apps/usuarios/tests/test_registro.py` (paso 4) `apps/usuarios/tests/test_usuarios.py` (paso 5) `apps/usuarios/tests/test_confirmar_registro.py` (paso 6) `apps/usuarios/tests/test_modificar_roles.py` (paso 7) `apps/usuarios/tests/test_baja_usuario.py` (paso 8) y `apps/usuarios/tests/test_mi_cuenta.py` (paso 9); los avisos del inicio de sesión (D-676), en `test_sesion.py`; la contraseña en la confirmación del registro (D-677), en `test_registro.py`; el ingreso con Google (paso 10), en `test_google.py`; el recorrido completo del registro con Google (D-905), en `test_google.py`, sección 18; el recorrido completo de CU-42 y CU-48 (D-948), en `test_confirmar_registro.py` y `test_google.py`, sección 20 |
 | **Documentos relacionados** | [PRUEBAS_usuarios_modelos.md](PRUEBAS_usuarios_modelos.md) (el usuario y los permisos, D-559 a D-581); [PRUEBAS_general.md](../../general/pruebas/PRUEBAS_general.md) (la sesión, D-245 a D-247) |
 | **Plantilla de los casos** | `docs/Estructuracaso de prueba.docx` |
@@ -2136,6 +2136,23 @@ Los casos y las decisiones continúan la numeración global (CP-1141 y D-583 en 
 <tr><th align="left">Estado de la prueba</th><td colspan="2">Aprobada</td></tr>
 </table>
 
+### 22. El rendimiento del alta (D-1297)
+
+#### CP-2269 — La confirmación de un registro en menos de 5 segundos
+
+<table style="width:100%">
+<tr><th colspan="3" align="left">Identificador del caso de prueba (CP-2269)</th></tr>
+<tr><th align="left">Título</th><td colspan="2">La confirmación de un registro en menos de 5 segundos</td></tr>
+<tr><th align="left">Descripción</th><td colspan="2">Verifica que, con la base cargada, la confirmación de un registro responda en menos de 5 segundos (RNF-12).</td></tr>
+<tr><th align="left">Tipo de prueba</th><td colspan="2">Rendimiento (integración: vista, formulario, plantilla y modelo), caja negra</td></tr>
+<tr><th align="left">Referencias</th><td colspan="2">RNF-12; CU-42; D-1297 (en docs/general/pruebas/PRUEBAS_general.md)</td></tr>
+<tr><th align="left">Precondición</th><td colspan="2">El volumen de D-1297, cargado con las operaciones del sistema antes de medir: 1000 productos empaquetados (REN0001 a REN1000, &quot;Caja de tornillos 6x40 n.º 1&quot; a &quot;n.º 1000&quot;, precio de compra 100,00 más su número, stock 1000), 500 ventas en los dos meses terminados, 200 clientes, 100 proveedores (Distribuidora Pérez S.R.L., ventas@perez.com.ar, con un catálogo de los 1000 productos a 90,00), 1000 logs (el alta de cada producto) y 100 usuarios activos (la gerente Gabriela Gómez y 99 empleados), más la cuenta pendiente de María Gómez. Una sesión de la gerente. Los correos quedan en memoria; las tareas se ejecutan en el momento; los archivos van a una carpeta temporal.</td></tr>
+<tr><th align="left">Datos de prueba</th><td colspan="2">La cuenta pendiente de María Gómez (maria.gomez@correo.com).</td></tr>
+<tr><th rowspan="2" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>Tocar &quot;Aceptar&quot; y medir el tiempo hasta la respuesta, con lo que dispara (correos, anuncios y tareas).</td></tr>
+<tr><th align="left">Resultado esperado</th><td colspan="2">Paso 1: menos de 5 segundos. La cuenta de María queda activa, le llega el correo de la confirmación y la pantalla se recarga.</td></tr>
+<tr><th align="left">Estado de la prueba</th><td colspan="2">Aprobada</td></tr>
+</table>
+
 ---
 
 ## 4. Trazabilidad
@@ -2276,6 +2293,7 @@ Los casos y las decisiones continúan la numeración global (CP-1141 y D-583 en 
 | CP-1701 | Recorrido completo de la confirmación de un registro | 20 |
 | CP-1702 | Recorrido completo del registro con Google | 20 |
 | CP-1870 | Los botones del filtro de estado | 21 |
+| CP-2269 | La confirmación de un registro en menos de 5 segundos | 22 |
 
 ### 4.2 Sección → casos
 
@@ -2302,6 +2320,7 @@ Los casos y las decisiones continúan la numeración global (CP-1141 y D-583 en 
 | 19. Caja blanca de las operaciones | CP-1652, CP-1655, CP-1656 |
 | 20. Recorrido completo de los casos de uso | CP-1701, CP-1702 |
 | 21. El filtro de estado con botones | CP-1870 |
+| 22. El rendimiento del alta | CP-2269 |
 
 ### 4.3 Elemento de la documentación → casos
 
@@ -2425,6 +2444,8 @@ Los casos y las decisiones continúan la numeración global (CP-1141 y D-583 en 
 | D-905 | CP-1628 |
 | D-924 | CP-1652, CP-1655, CP-1656; CP-1653, CP-1654 (en PRUEBAS_usuarios_modelos.md) |
 | D-948 | CP-1701, CP-1702 |
+| RNF-12 | CP-2269 |
+| D-1297 (en docs/general/pruebas/PRUEBAS_general.md) | CP-2269 |
 
 Decisiones generales, que no prueba un caso en particular y por eso no están en la tabla: el plan del módulo, D-583, D-594 y D-603; cómo se prueba, D-593, D-602, D-649, D-657, D-665, D-674, D-689 y D-697.
 

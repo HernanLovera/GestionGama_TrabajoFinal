@@ -51,6 +51,10 @@ PERMISOS_DEL_SISTEMA = {
         "Permite modificar los valores de la fórmula de cálculo (lo cual modifica el precio "
         "de venta de todos los productos existentes en el inventario)."
     ),
+    "inventario.modificar_precio_en_masa": (
+        "Permite modificar en un porcentaje el precio de compra de los productos que "
+        "cumplen los filtros elegidos (lo cual modifica también su precio de venta)."
+    ),
     "inventario.fraccionar_producto": "Permite fraccionar un producto empaquetado.",
     "inventario.baja_producto": "Permite dar de baja un producto del inventario.",
     "descuentos.ver_descuentos": (
@@ -123,9 +127,10 @@ PERMISOS_DEL_SISTEMA = {
     ),
 }
 
-# Los permisos que el Empleado no tiene: solo los tiene el Gerente (D-539, D-817).
+# Los permisos que el Empleado no tiene: solo los tiene el Gerente (D-539, D-817, D-1284).
 SOLO_DEL_GERENTE = {
     "inventario.modificar_formula",
+    "inventario.modificar_precio_en_masa",
     "proveedores.alta_proveedor",
     "proveedores.modificar_proveedor",
     "proveedores.baja_proveedor",
@@ -212,7 +217,7 @@ class TestPermisosYRolesIniciales:
     def test_los_permisos_del_sistema(self):
         """[CP-1032]"""
         assert dict(Permiso.objects.values_list("nombre", "descripcion")) == PERMISOS_DEL_SISTEMA
-        assert Permiso.objects.count() == 40
+        assert Permiso.objects.count() == 41
 
     def test_los_roles_iniciales(self):
         """[CP-1033]"""
@@ -555,9 +560,9 @@ class TestBajaDeRol:
         cajero.delete()
 
         assert not Rol.objects.filter(nombre_rol="Cajero").exists()
-        assert Permiso.objects.count() == 40
+        assert Permiso.objects.count() == 41
         assert roles() == INICIALES
-        assert Rol.objects.get(pk=1).permisos.count() == 40
+        assert Rol.objects.get(pk=1).permisos.count() == 41
         assert Rol.objects.get(pk=2).permisos.count() == 35
 
 

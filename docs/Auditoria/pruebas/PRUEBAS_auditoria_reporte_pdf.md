@@ -168,11 +168,11 @@ Los casos y las decisiones continúan la numeración global (CP-2164 y D-1205 en
 <tr><th align="left">Título</th><td colspan="2">Las instancias sin identificación</td></tr>
 <tr><th align="left">Descripción</th><td colspan="2">Verifica el detalle de la sesión, el bloqueo y la fórmula, que no tienen identificación.</td></tr>
 <tr><th align="left">Tipo de prueba</th><td colspan="2">Integración (función del reporte y plantilla), caja negra</td></tr>
-<tr><th align="left">Referencias</th><td colspan="2">D-1208, D-1209</td></tr>
+<tr><th align="left">Referencias</th><td colspan="2">D-1208, D-1209, D-1282</td></tr>
 <tr><th align="left">Precondición</th><td colspan="2">Los datos de la sección 1.</td></tr>
-<tr><th align="left">Datos de prueba</th><td colspan="2">Los logs 121, 125 y 129 (sección 4) y, además, el log 132, de &quot;Modificación de fórmula de cálculo&quot;, de Gabriela Gómez, del 20/11/2026 a las 10:00:00, con la fórmula de IVA 21 y ganancia 40 antes, y ganancia 45 después.</td></tr>
+<tr><th align="left">Datos de prueba</th><td colspan="2">Los logs 121, 125 y 129 (sección 4) y, además, el log 132, de &quot;Modificación de fórmula de cálculo&quot;, de Gabriela Gómez, del 20/11/2026 a las 10:00:00, con la fórmula de IVA 21 y ganancia 40 antes, y ganancia 45 después, y 1492 productos recalculados después, como lo guarda la modificación de la fórmula (respuesta 1190, 24/11/2026).</td></tr>
 <tr><th rowspan="2" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>Armar el HTML del reporte.</td></tr>
-<tr><th align="left">Resultado esperado</th><td colspan="2">121: &quot;Sesión&quot; y &quot;Método: Correo y contraseña · Dispositivo: 192.168.100.20&quot;. 125: &quot;Sesión&quot; y &quot;Usuario: Ana Ruiz · Última actividad: 16/11/2026 11:05:44 · Vencimiento: 16/11/2026 13:05:44&quot;. 129: &quot;Bloqueo&quot; y &quot;Dispositivo: 192.168.100.31 · Correo: martin@gama.com · Intentos: 5 · Hasta: 23/11/2026 00:00:19&quot;. 132: &quot;Fórmula&quot; y &quot;Ganancia (%): 40 → 45&quot;.</td></tr>
+<tr><th align="left">Resultado esperado</th><td colspan="2">121: &quot;Sesión&quot; y &quot;Método: Correo y contraseña · Dispositivo: 192.168.100.20&quot;. 125: &quot;Sesión&quot; y &quot;Usuario: Ana Ruiz · Última actividad: 16/11/2026 11:05:44 · Vencimiento: 16/11/2026 13:05:44&quot;. 129: &quot;Bloqueo&quot; y &quot;Dispositivo: 192.168.100.31 · Correo: martin@gama.com · Intentos: 5 · Hasta: 23/11/2026 00:00:19&quot;. 132: &quot;Fórmula&quot; y &quot;Ganancia (%): 40 → 45&quot;; y &quot;Datos de la operación&quot; y &quot;Productos recalculados: 1492&quot; (D-1282).</td></tr>
 <tr><th align="left">Estado de la prueba</th><td colspan="2">Aprobada</td></tr>
 </table>
 
@@ -218,6 +218,21 @@ Los casos y las decisiones continúan la numeración global (CP-2164 y D-1205 en
 <tr><th align="left">Datos de prueba</th><td colspan="2">Los logs de la sección 4; después, 80 logs más de &quot;Inicio de sesión&quot; de Martín Sosa, uno por hora desde el 17/11/2026 a las 00:00.</td></tr>
 <tr><th rowspan="3" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>Armar el PDF del reporte del período.</td></tr><tr><td>2</td><td>Agregar los 80 logs y armarlo de nuevo.</td></tr>
 <tr><th align="left">Resultado esperado</th><td colspan="2">Paso 1: un PDF (empieza con &quot;%PDF&quot;) de una página. Paso 2: un PDF de más de una página.</td></tr>
+<tr><th align="left">Estado de la prueba</th><td colspan="2">Aprobada</td></tr>
+</table>
+
+#### CP-2247 — Un log de la fórmula en el reporte
+
+<table style="width:100%">
+<tr><th colspan="3" align="left">Identificador del caso de prueba (CP-2247)</th></tr>
+<tr><th align="left">Título</th><td colspan="2">Un log de la fórmula en el reporte</td></tr>
+<tr><th align="left">Descripción</th><td colspan="2">Verifica que el detalle de un log de la modificación de la fórmula se arme en el reporte, con lo que cambió de la fórmula y el dato suelto de los productos recalculados.</td></tr>
+<tr><th align="left">Tipo de prueba</th><td colspan="2">Unitaria (armado del reporte), caja negra</td></tr>
+<tr><th align="left">Referencias</th><td colspan="2">D-1282 (`PRUEBAS_auditoria_pantalla_logs.md`); D-1147, D-1206, D-1208</td></tr>
+<tr><th align="left">Precondición</th><td colspan="2">—</td></tr>
+<tr><th align="left">Datos de prueba</th><td colspan="2">La gerente. Un log de &quot;Modificación de fórmula de cálculo&quot; (Modificación, Inventario), de la gerente, del 20/11/2026 a las 18:00, como lo guarda la modificación de la fórmula: antes {&quot;fórmula&quot;: {&quot;iva&quot;: 21, &quot;ganancia&quot;: 103}}; después {&quot;fórmula&quot;: {&quot;iva&quot;: 21, &quot;ganancia&quot;: 110}, &quot;productos recalculados&quot;: 1492}.</td></tr>
+<tr><th rowspan="2" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>Armar el reporte del 20/11/2026 con ese log.</td></tr>
+<tr><th align="left">Resultado esperado</th><td colspan="2">El reporte se arma. Del log: el bloque &quot;Fórmula&quot;, solo con lo que cambió (&quot;Ganancia (%): 103 → 110&quot;, sin el IVA, que no cambió); y el bloque &quot;Datos de la operación&quot;, con &quot;Productos recalculados: 1492&quot;.</td></tr>
 <tr><th align="left">Estado de la prueba</th><td colspan="2">Aprobada</td></tr>
 </table>
 
@@ -281,5 +296,6 @@ Los datos se guardan con su nombre interno y su valor sin formato, como los guar
 | D-1211 | CP-2165, CP-2166 |
 | D-1212 | CP-2115, CP-2117, CP-2119, CP-2173 |
 | D-1213 | CP-2175 |
+| D-1282 (`PRUEBAS_auditoria_pantalla_logs.md`) | CP-2247 |
 | CU-60 | CP-2165, CP-2166, CP-2168, CP-2169 |
 | RNF-02 | CP-2164, CP-2175 |

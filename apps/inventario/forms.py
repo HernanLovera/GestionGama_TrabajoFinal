@@ -14,6 +14,7 @@ from .models import (
     Tamano,
     Producto,
     ProductoEmpaquetado,
+    ProductoFraccionado,
     FormulaCalculo,
     PRECIO_VENTA_MAXIMO,
 )  # noqa
@@ -688,6 +689,128 @@ class FiltroInventarioForm(forms.Form):
         """Los filtros validados; el que no se pudo validar, con su valor por defecto."""
         self.is_valid()
         return {"tipo": "", "estado": "", "q": "", "campo": "nombre", **self.cleaned_data}
+
+
+class PrecioEnMasaForm(forms.Form):
+    """
+    La ventana de la modificación del precio de compra en masa: el ajuste, el
+    porcentaje y los filtros que eligen los productos alcanzados.
+
+    El porcentaje es un número entero: al aumentar, desde 1; al disminuir, de
+    1 a 99. Cada filtro empieza en "---" (no elegido, vacío) y ofrece "Todos"
+    (o "Todas") y sus valores activos; las subcategorías, solo las de la
+    categoría elegida en el nivel anterior. Hace falta al menos un filtro
+    distinto de "---", y que algún producto los cumpla.
+    """
+
+    ajuste = forms.ChoiceField(
+        choices=[("aumentar", "Aumentar"), ("disminuir", "Disminuir")],
+        error_messages={
+            "required": "Elija si se aumenta o se disminuye el precio.",
+            "invalid_choice": "Elija si se aumenta o se disminuye el precio.",
+        },
+    )
+    porcentaje = forms.IntegerField(
+        min_value=1,
+        error_messages={
+            "required": "El porcentaje es obligatorio.",
+            "invalid": "El porcentaje debe ser un número entero.",
+            "min_value": "El porcentaje debe ser mayor o igual a 1.",
+        },
+    )
+    categoria = forms.ChoiceField(label="Categoría", required=False)
+    subcategoria = forms.ChoiceField(label="Subcategoría", required=False)
+    subcategoria_2 = forms.ChoiceField(label="Subcategoría 2", required=False)
+    marca = forms.ChoiceField(label="Marca", required=False)
+    modelo = forms.ChoiceField(label="Modelo", required=False)
+    tamano = forms.ChoiceField(label="Tamaño", required=False)
+
+    def __init__(self, *args, **kwargs):
+        """
+        Arma las opciones de los filtros. Sin otro valor, "Aumentar" queda
+        elegido. Cada nivel de categoría ofrece las subcategorías activas de la
+        elegida en el nivel anterior; si no hay una elegida, solo "---".
+        """
+        kwargs["initial"] = {"ajuste": "aumentar", **kwargs.get("initial", {})}
+        super().__init__(*args, **kwargs)
+
+        for campo, clase, todos in [
+            ("marca", Marca, "Todas"),
+            ("modelo", Modelo, "Todos"),
+            ("tamano", Tamano, "Todos"),
+        ]:
+            self.fields[campo].choices = [("", "---"), ("todos", todos)] + [
+                (str(valor.pk), valor.nombre) for valor in clase.objects.filter(baja=False)
+            ]
+
+        opciones = list(Categoria.objects.filter(padre__isnull=True, baja=False))
+        self.fields["categoria"].choices = [("", "---"), ("todos", "Todas")] + [
+            (str(categoria.pk), categoria.nombre) for categoria in opciones
+        ]
+        for anterior, nivel in [("categoria", "subcategoria"), ("subcategoria", "subcategoria_2")]:
+            elegido = str(self[anterior].value() or "")
+            padre = next((c for c in opciones if str(c.pk) == elegido), None)
+            opciones = list(padre.subcategorias_activas()) if padre else []
+            self.fields[nivel].choices = [("", "---")] + [
+                (str(categoria.pk), categoria.nombre) for categoria in opciones
+            ]
+
+    def clean(self):
+        """
+        Al disminuir, el porcentaje no puede llegar a 100 (el precio quedaría
+        en 0). Con lo cargado válido, algún producto tiene que cumplir los
+        filtros.
+        """
+        datos = super().clean()
+        if datos.get("ajuste") == "disminuir" and (datos.get("porcentaje") or 0) > 99:
+            self.add_error("porcentaje", "Al disminuir, el porcentaje debe estar entre 1 y 99.")
+        if not self.errors and not self.productos().exists():
+            raise ValidationError("Ningún producto cumple con los filtros elegidos.")
+        return datos
+
+    def productos(self):
+        """
+        Los productos alcanzados, en el orden de su clave: los empaquetados
+        activos con precio de compra que cumplen los filtros elegidos. "---" no
+        restringe y "Todos" tampoco, pero con todos en "---" no hay ninguno. La
+        categoría más específica elegida incluye las que tiene debajo.
+        """
+        datos = self.cleaned_data
+        filtros = ("categoria", "subcategoria", "subcategoria_2", "marca", "modelo", "tamano")
+        if not any(datos.get(campo) for campo in filtros):
+            return ProductoEmpaquetado.objects.none()
+
+        consulta = ProductoEmpaquetado.objects.filter(baja=False, precio_compra__gt=0)
+        for campo in ("marca", "modelo", "tamano"):
+            if datos[campo] not in ("", "todos"):
+                consulta = consulta.filter(**{f"{campo}_id": datos[campo]})
+
+        elegida = next(
+            (
+                datos[nivel]
+                for nivel in ("subcategoria_2", "subcategoria", "categoria")
+                if datos[nivel] not in ("", "todos")
+            ),
+            None,
+        )
+        if elegida:
+            # La elegida y sus subcategorías, hasta dos niveles por debajo.
+            hijas = list(Categoria.objects.filter(padre_id=elegida).values_list("pk", flat=True))
+            nietas = list(Categoria.objects.filter(padre_id__in=hijas).values_list("pk", flat=True))
+            consulta = consulta.filter(categoria_id__in=[int(elegida), *hijas, *nietas])
+        return consulta.order_by("pk")
+
+    def fraccionados(self):
+        """
+        Los fraccionados de los productos alcanzados: están activos, porque un
+        fraccionado solo se da de baja junto con su paquete.
+        """
+        return ProductoFraccionado.objects.filter(producto_origen__in=self.productos())
+
+    def factor(self):
+        """Por cuánto se multiplica el precio de compra: 1 más o menos el porcentaje."""
+        variacion = Decimal(self.cleaned_data["porcentaje"]) / 100
+        return 1 + variacion if self.cleaned_data["ajuste"] == "aumentar" else 1 - variacion
 
 
 def datos_ocultos(form):

@@ -36,11 +36,14 @@ Los mensajes se comparan completos (D-765):
 import importlib
 import logging
 import logging.config
+import secrets
+from io import StringIO
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
 from django.conf import settings as ajustes_del_sistema
 from django.core.cache import cache
+from django.core.management import call_command
 from django.test import Client
 from django.urls import reverse
 
@@ -305,3 +308,26 @@ class TestRegistroDeErrores:
         assert "Error de prueba" in salida
         assert "Advertencia de prueba" in salida
         assert "Mensaje informativo de prueba" not in salida
+
+
+# ############################################################################
+# 5. LA REVISIÓN DE SEGURIDAD DE DJANGO — D-1299
+# ############################################################################
+
+
+class TestLaRevisionDeSeguridad:
+    def test_check_deploy_no_avisa_nada(self, produccion):
+        """[CP-2275]"""
+        # La clave de la PC es la de desarrollo: para esta revisión se usa una
+        # larga y aleatoria, como la del servidor. La real se revisa en el
+        # servidor, con el script de verificación.
+        produccion.SECRET_KEY = secrets.token_urlsafe(50)
+        salida = StringIO()
+
+        # Con fail_level WARNING, cualquier advertencia corta la revisión con
+        # un error que la nombra.
+        call_command("check", deploy=True, fail_level="WARNING", stdout=salida, stderr=salida)
+
+        # Sin advertencias, y con un solo aviso silenciado: el de la lista
+        # "preload" (W021), que production.py silencia a propósito.
+        assert "System check identified no issues (1 silenced)." in salida.getvalue()

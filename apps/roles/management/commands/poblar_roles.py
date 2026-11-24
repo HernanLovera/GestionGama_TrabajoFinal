@@ -44,7 +44,10 @@ class Command(BaseCommand):
             (
                 "Repositor",
                 "Gestiona el inventario: productos, clasificaciones, lotes y fraccionamientos.",
-                permisos("inventario.", menos={"inventario.modificar_formula"}),
+                permisos(
+                    "inventario.",
+                    menos={"inventario.modificar_formula", "inventario.modificar_precio_en_masa"},
+                ),
             ),
             (
                 "Encargado de descuentos",

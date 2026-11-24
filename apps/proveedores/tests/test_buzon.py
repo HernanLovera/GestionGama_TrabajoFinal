@@ -860,3 +860,64 @@ class TestUnCatalogoPorCorreoConObservaciones:
             if c.subject == "Observaciones del catálogo de López Herramientas"
         ]
         assert 'LT-04 "Pincel 2 pulgadas"' in correo_al_gerente.body
+
+
+# ############################################################################
+# EL RECORRIDO COMPLETO DE CU-27 — D-1298
+# ############################################################################
+
+
+class TestElRecorridoCompletoDelCatalogo:
+    def test_recorrido_completo_del_analisis_de_un_catalogo(
+        self, casilla, gerente, perez, avisos, django_capture_on_commit_callbacks
+    ):
+        """[CP-2264]"""
+        from apps.notificaciones.models import UsuarioNotificacion
+
+        anterior = ArchivoExcel.objects.get(proveedor=perez)
+        # 1. Pérez manda su catálogo nuevo a la casilla: TOR001 con otro precio,
+        # TOR002 y CEM001 iguales y TOR003, nuevo.
+        nuevo = [
+            ("TOR001", "Caja de tornillos 6x40", 990),
+            ("TOR002", "Caja de tornillos 8x60", 1200.5),
+            ("CEM001", "Bolsa de cemento 25 kg", 8200),
+            ("TOR003", "Caja de tornillos 10x80", 1500),
+        ]
+        contenido = catalogo(nuevo, "lista_diciembre.xlsx")
+        simulada = casilla(correo("ventas@perez.com.ar", [("lista_diciembre.xlsx", contenido)]))
+
+        # La revisión programada de la casilla toma el correo y lo procesa.
+        with freeze_time("2026-11-24 12:00"), django_capture_on_commit_callbacks(execute=True):
+            revisar_catalogos_por_correo()
+
+        # 2 y 3. Cada producto con su código, su nombre y su precio: el que cambió
+        # tiene el precio nuevo; el que no estaba, se agrega.
+        assert simulada.sin_leer() == []
+        guardado = CatalogoPrecios.objects.get(proveedor=perez)
+        assert sorted(
+            guardado.items.values_list("cod_prod_prov", "nombre_producto", "precio_compra")
+        ) == [
+            ("CEM001", "Bolsa de cemento 25 kg", Decimal("8200.00")),
+            ("TOR001", "Caja de tornillos 6x40", Decimal("990.00")),
+            ("TOR002", "Caja de tornillos 8x60", Decimal("1200.50")),
+            ("TOR003", "Caja de tornillos 10x80", Decimal("1500.00")),
+        ]
+
+        # 4. El archivo queda guardado, con su nombre, su huella y la fecha, como
+        # el más reciente; el anterior deja de serlo.
+        import hashlib
+
+        archivo = ArchivoExcel.objects.get(proveedor=perez, nombre_archivo="lista_diciembre.xlsx")
+        assert archivo.mas_reciente is True
+        assert archivo.hash_sha256 == hashlib.sha256(contenido).hexdigest()
+        assert archivo.fecha_subida.isoformat().startswith("2026-11-24")
+        anterior.refresh_from_db()
+        assert anterior.mas_reciente is False
+
+        # 5. Se anuncia la actualización y le llega al gerente.
+        assert [(a["usuario"], a["operacion"], a["exito"]) for a in avisos] == [
+            (None, "Actualización de catálogo", True)
+        ]
+        assert UsuarioNotificacion.objects.filter(
+            usuario=gerente, notificacion__operacion="Actualización de catálogo"
+        ).exists()

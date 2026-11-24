@@ -31,7 +31,21 @@ from django.db import DatabaseError, IntegrityError, connection, transaction
 
 from apps.auditoria.models import LogAuditoria, LogReporte, ReporteAuditoria
 
-from .conftest import TORNILLOS, datos_log, datos_reporte, en_hora, guardar_log, guardar_reporte
+from .conftest import (
+    LATEX_ANTES,
+    LATEX_DESPUES,
+    SESION,
+    TORNILLOS,
+    datos_log,
+    datos_reporte,
+    en_hora,
+    guardar_log,
+    guardar_reporte,
+)
+
+# El umbral de TOR001, antes y después de su modificación.
+UMBRAL_ANTES = {"producto": dict(TORNILLOS)}
+UMBRAL_DESPUES = {"producto": dict(TORNILLOS, umbral_minimo=50, estado_stock="Stock bajo")}
 
 pytestmark = pytest.mark.django_db
 
@@ -83,8 +97,8 @@ class TestElLog:
                 gerente,
                 tipo_operacion="Modificación",
                 operacion="Modificación de umbral mínimo",
-                instancia_anterior={"umbral_minimo": "10"},
-                instancia_posterior={"umbral_minimo": "20"},
+                instancia_anterior=UMBRAL_ANTES,
+                instancia_posterior=UMBRAL_DESPUES,
             )
         )
         sesion = LogAuditoria(
@@ -93,7 +107,7 @@ class TestElLog:
                 tipo_operacion="Inicio de sesión",
                 operacion="Inicio de sesión",
                 modulo="Usuarios",
-                instancia_posterior=None,
+                instancia_posterior={"sesión": dict(SESION)},
             )
         )
         del_sistema = LogAuditoria(
@@ -101,8 +115,8 @@ class TestElLog:
                 None,
                 tipo_operacion="Baja",
                 operacion="Vencimiento de lotes",
-                instancia_anterior={"cod_producto": "TOR001"},
-                instancia_posterior=None,
+                instancia_anterior={"producto": dict(LATEX_ANTES)},
+                instancia_posterior={"producto": dict(LATEX_DESPUES)},
             )
         )
         for log in (alta, modificacion, sesion, del_sistema):
@@ -132,7 +146,7 @@ class TestElLog:
                 gerente,
                 "Gabriela Gómez",
                 None,
-                TORNILLOS,
+                {"producto": TORNILLOS},
             ),
             (
                 "Modificación",
@@ -141,8 +155,8 @@ class TestElLog:
                 en_hora(22, 11, 10),
                 gerente,
                 "Gabriela Gómez",
-                {"umbral_minimo": "10"},
-                {"umbral_minimo": "20"},
+                UMBRAL_ANTES,
+                UMBRAL_DESPUES,
             ),
             (
                 "Inicio de sesión",
@@ -152,7 +166,7 @@ class TestElLog:
                 gerente,
                 "Gabriela Gómez",
                 None,
-                None,
+                {"sesión": SESION},
             ),
             (
                 "Baja",
@@ -161,8 +175,8 @@ class TestElLog:
                 en_hora(22, 11, 10),
                 None,
                 "Sistema",
-                {"cod_producto": "TOR001"},
-                None,
+                {"producto": LATEX_ANTES},
+                {"producto": LATEX_DESPUES},
             ),
         ]
 
@@ -222,7 +236,7 @@ class TestElLog:
             tipo_operacion="Inicio de sesión",
             operacion="Inicio de sesión",
             modulo="Usuarios",
-            instancia_posterior=None,
+            instancia_posterior={"sesión": dict(SESION)},
         )
         numero = cajero.pk
 

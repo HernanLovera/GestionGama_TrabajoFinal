@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Módulo** | Gestión de pedidos (pantallas) |
-| **Alcance de esta versión** | Paso 2 del plan del módulo: la pantalla de pedidos, con el botón del menú, el permiso, la lista, la búsqueda por código y los filtros por estado y por fecha (CU-106 a CU-108, D-1001 a D-1003); los tres permisos del módulo (D-1004) y la pantalla de inicio (D-1005). Paso 3: crear un pedido a mano (CU-101, D-1011 a D-1015). Paso 4: consultar un pedido (CU-105, D-1016 y D-1017). Paso 5: confirmar la llegada (CU-103, D-1018 a D-1021). Paso 6: confirmar el rechazo (CU-104, D-1022 a D-1026). Paso 7: los pedidos en los pendientes del proveedor (CU-37, D-1027 a D-1029; sus casos están en los documentos de proveedores y en el del modelo de pedidos). Paso 8: realizar un pedido desde una consulta (CU-34 secuencia alternativa 3, D-1032 a D-1035; la operación y el correo, D-1030 y D-1031, en el documento del modelo). Paso 10b: el recorrido del pedido automático (CU-102, CP-1954; las decisiones D-1040 a D-1042, en el documento del modelo). |
+| **Alcance de esta versión** | Paso 2 del plan del módulo: la pantalla de pedidos, con el botón del menú, el permiso, la lista, la búsqueda por código y los filtros por estado y por fecha (CU-106 a CU-108, D-1001 a D-1003); los tres permisos del módulo (D-1004) y la pantalla de inicio (D-1005). Paso 3: crear un pedido a mano (CU-101, D-1011 a D-1015). Paso 4: consultar un pedido (CU-105, D-1016 y D-1017). Paso 5: confirmar la llegada (CU-103, D-1018 a D-1021). Paso 6: confirmar el rechazo (CU-104, D-1022 a D-1026). Paso 7: los pedidos en los pendientes del proveedor (CU-37, D-1027 a D-1029; sus casos están en los documentos de proveedores y en el del modelo de pedidos). Paso 8: realizar un pedido desde una consulta (CU-34 secuencia alternativa 3, D-1032 a D-1035; la operación y el correo, D-1030 y D-1031, en el documento del modelo). Paso 10b: el recorrido del pedido automático (CU-102, CP-1954; las decisiones D-1040 a D-1042, en el documento del modelo). El rendimiento del alta (D-1297, en PRUEBAS_general.md; RNF-12). |
 | **Código de pruebas** | `apps/pedidos/tests/test_vistas_pedidos.py`; `apps/pedidos/tests/test_vistas_crear_pedido.py` (paso 3); `apps/pedidos/tests/test_vistas_ver_pedido.py` (paso 4); `apps/pedidos/tests/test_vistas_llegada.py` (paso 5); `apps/pedidos/tests/test_vistas_rechazo.py` (paso 6); `apps/pedidos/tests/test_vistas_pedido_desde_consulta.py` (paso 8); la migración de los permisos, en `apps/roles/tests/test_models.py`; la pantalla de inicio y el menú, en `apps/usuarios/tests/test_sesion.py` |
 | **Documentos relacionados** | [PRUEBAS_pedidos_modelos.md](PRUEBAS_pedidos_modelos.md) (el modelo); [PRUEBAS_proveedores_pantallas.md](../../Proveedores/pruebas/PRUEBAS_proveedores_pantallas.md) (la pestaña de las consultas, el mismo patrón) |
 | **Plantilla de los casos** | `docs/Estructuracaso de prueba.docx` |
@@ -1166,6 +1166,23 @@ Los casos y las decisiones continúan la numeración global (CP-1855 y D-1001 en
 <tr><th align="left">Estado de la prueba</th><td colspan="2">Aprobada</td></tr>
 </table>
 
+### 15. El rendimiento del alta (D-1297)
+
+#### CP-2273 — La creación de un pedido en menos de 5 segundos
+
+<table style="width:100%">
+<tr><th colspan="3" align="left">Identificador del caso de prueba (CP-2273)</th></tr>
+<tr><th align="left">Título</th><td colspan="2">La creación de un pedido en menos de 5 segundos</td></tr>
+<tr><th align="left">Descripción</th><td colspan="2">Verifica que, con la base cargada, la creación de un pedido responda en menos de 5 segundos (RNF-12).</td></tr>
+<tr><th align="left">Tipo de prueba</th><td colspan="2">Rendimiento (integración: vista, formulario, plantilla y modelo), caja negra</td></tr>
+<tr><th align="left">Referencias</th><td colspan="2">RNF-12; CU-101; D-1297 (en docs/general/pruebas/PRUEBAS_general.md)</td></tr>
+<tr><th align="left">Precondición</th><td colspan="2">El volumen de D-1297, cargado con las operaciones del sistema antes de medir: 1000 productos empaquetados (REN0001 a REN1000, &quot;Caja de tornillos 6x40 n.º 1&quot; a &quot;n.º 1000&quot;, precio de compra 100,00 más su número, stock 1000), 500 ventas en los dos meses terminados, 200 clientes, 100 proveedores (Distribuidora Pérez S.R.L., ventas@perez.com.ar, con un catálogo de los 1000 productos a 90,00), 1000 logs (el alta de cada producto) y 100 usuarios activos (la gerente Gabriela Gómez y 99 empleados), más la cuenta pendiente de María Gómez. Una sesión de la gerente. Los correos quedan en memoria; las tareas se ejecutan en el momento; los archivos van a una carpeta temporal.</td></tr>
+<tr><th align="left">Datos de prueba</th><td colspan="2">A Distribuidora Pérez S.R.L., 20 REN0001 y 20 REN0002, a 90,00 cada uno.</td></tr>
+<tr><th rowspan="3" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>En &quot;Crear pedido&quot;, elegir a Pérez, cargar los dos productos con sus cantidades y tocar &quot;Aceptar&quot;: la confirmación, con el total $ 3.600,00.</td></tr><tr><td>2</td><td>Tocar &quot;Confirmar&quot; y medir el tiempo hasta la respuesta, con lo que dispara (correos, anuncios y tareas).</td></tr>
+<tr><th align="left">Resultado esperado</th><td colspan="2">Paso 2: menos de 5 segundos. El pedido queda Pendiente, sale el correo a ventas@perez.com.ar y se pasa a la pantalla de pedidos.</td></tr>
+<tr><th align="left">Estado de la prueba</th><td colspan="2">Aprobada</td></tr>
+</table>
+
 ---
 
 ## 4. Trazabilidad
@@ -1185,6 +1202,7 @@ Los casos y las decisiones continúan la numeración global (CP-1855 y D-1001 en
 | CU-102 (pedido automático), RF-22, RF-23 (D-1040): el recorrido | CP-1954; lo demás, en el documento del modelo |
 | CU-37 (los pedidos pendientes del proveedor), RF-09, RF-10 (D-1027 a D-1029) | En proveedores, CP-1814 a CP-1818, CP-1922 y el recorrido CP-1823; la baja, CP-1405, CP-1407 y CP-1478; en el modelo de pedidos, CP-1851 |
 | La pantalla de inicio y el menú (D-1005) | En usuarios, CP-1146, CP-1148 y CP-1149 |
+| CU-101 (crear pedido), RNF-12: el rendimiento del alta (D-1297 (en docs/general/pruebas/PRUEBAS_general.md)) | CP-2273 |
 
 ---
 
