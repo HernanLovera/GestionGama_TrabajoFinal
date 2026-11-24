@@ -1,0 +1,16 @@
+{% comment %}
+  EL PUNTO DE AVISO - Gestion Gama
+  ----------------------------------------------------------------------------
+  El punto del boton del panel, con la cantidad de notificaciones personales
+  sin leer (en 0, el CSS lo oculta), y, para el gerente, el rotulo de la
+  pestana "Gestion" con las suyas sin leer: "Gestion (3)", o solo "Gestion".
+  La pestana se actualiza por dentro (oob innerHTML), para no perder si es la
+  activa.
+{% endcomment %}
+<span class="notif-punto" id="notif-punto"
+      data-pendientes="{{ pendientes.personales }}" aria-hidden="true"{% if oob %}
+      hx-swap-oob="true"{% endif %}></span>
+{% if pendientes.gestion is not None %}
+    <button type="button" id="pestana-gestion" data-filtro="gestion"
+            hx-swap-oob="innerHTML">{% include "notificaciones/partials/_rotulo_gestion.html" %}</button>
+{% endif %}

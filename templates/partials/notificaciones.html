@@ -2,19 +2,17 @@
 {% comment %}
   PANEL DE NOTIFICACIONES - Gestion Gama
   ----------------------------------------------------------------------------
-  Boton en la sidebar y panel desplegable con el listado de notificaciones.
+  Boton en la sidebar y panel desplegable con las notificaciones del usuario.
 
-  ESTADO ACTUAL: SOLO VISUAL. Las notificaciones son de ejemplo y el filtrado
-  por pestanas ocurre enteramente en el navegador. Al implementar la
-  funcionalidad:
-
-    - El listado vendra del servidor, filtrado por usuario destinatario.
-    - Cada notificacion llegara unicamente a quien realizo la accion que la
-      genero, este conectado o no: se guardan en base de datos y se muestran
-      la proxima vez que ese usuario ingrese.
-    - El orden sera por fecha descendente (mas recientes primero), resuelto en
-      la consulta y no en el template.
-    - La pestana "Gestion" traera los registros de auditoria (RF-19).
+    - El punto del boton avisa que hay notificaciones personales sin leer. Se
+      consulta al cargar la pagina, cada 10 segundos mientras la pestana del
+      navegador esta a la vista y apenas se vuelve a ella; esa consulta no
+      renueva la sesion.
+    - La lista no viene con la pagina: cada pestana se la pide al servidor (al
+      abrir el panel, la de "Todas"), de a 50, con "Ver mas".
+    - Una notificacion se marca como leida solo al abrirla: su ventana muestra
+      el mensaje completo.
+    - La pestana "Gestion" es solo del gerente: ahi le llegan todas.
 
   El partial se incluye desde sidebar.html.
 {% endcomment %}
@@ -23,20 +21,25 @@
   ---- Boton en la sidebar ----
 
   Comparte las clases de .sidebar-item para leerse como parte del mismo menu.
-
-  data-pendientes lleva la cantidad de notificaciones sin leer: el CSS lo usa
-  para mostrar u ocultar el punto de aviso, sin necesidad de un if adicional en
-  el marcado. Al conectar la funcionalidad, ese numero vendra del servidor.
+  La consulta del punto reemplaza solo el punto (#notif-punto); data-sin-carga
+  evita que muestre la pantalla de carga cada 10 segundos. Tambien consulta
+  apenas termina cualquier otro pedido de la pagina, para que la notificacion
+  de una operacion del propio usuario se vea enseguida; los pedidos del propio
+  boton se excluyen, porque si no consultaria sin parar.
 {% endcomment %}
 <div class="sidebar-notificaciones">
     <button type="button"
             class="sidebar-item"
             id="btn-notificaciones"
             data-etiqueta="Notificaciones"
-            data-pendientes="3"
+            data-sin-carga
             aria-expanded="false"
             aria-controls="panel-notificaciones"
-            onclick="alternarNotificaciones()">
+            onclick="alternarNotificaciones()"
+            hx-get="{% url 'notificaciones:punto' %}"
+            hx-trigger="load, every 10s[document.visibilityState === 'visible'], visibilitychange[document.visibilityState === 'visible'] from:document, htmx:afterRequest[!event.detail.elt.closest('#btn-notificaciones')] from:body"
+            hx-target="#notif-punto"
+            hx-swap="outerHTML">
         <span class="icono-caja">
             {% comment %}
               Campana de aviso. Es el mismo trazo que el resto de los iconos de
@@ -49,7 +52,8 @@
             </svg>
         </span>
         <span class="etiqueta">Notificaciones</span>
-        <span class="notif-punto" aria-hidden="true"></span>
+        {# Sin pendientes hasta la primera consulta, que llega al cargar la pagina #}
+        <span class="notif-punto" id="notif-punto" data-pendientes="0" aria-hidden="true"></span>
     </button>
 </div>
 
@@ -59,212 +63,49 @@
 
     <div class="notif-encabezado">
         <h2>Notificaciones</h2>
-        <button type="button" class="notif-marcar-todo">Marcar todo como leido</button>
     </div>
 
     {% comment %}
-      Pestanas.
-
-      La cuarta, "Gestion", es exclusiva del rol Gerente (RF-19): recibe las
-      notificaciones de los registros de auditoria, para que pueda seguir todo
-      lo que ocurre en el sistema. El empleado no debe verla siquiera.
-
-      data-filtro indica que estado de notificacion muestra cada pestana; el JS
-      lo lee para decidir cuales ocultar.
+      Pestanas. Cada una pide su lista al servidor y la coloca en la lista del
+      panel. La cuarta, "Gestion", es solo del gerente (el empleado no la ve
+      siquiera); su rotulo lleva cuantas tiene sin leer, que actualiza la
+      consulta del punto.
     {% endcomment %}
     <div class="notif-pestanas" role="tablist">
-        <button type="button" class="notif-pestana activa" data-filtro="todos"
-                role="tab" aria-selected="true"
-                onclick="filtrarNotificaciones(this)">Todos</button>
-        <button type="button" class="notif-pestana" data-filtro="leida"
-                role="tab" aria-selected="false"
-                onclick="filtrarNotificaciones(this)">Leidos</button>
-        <button type="button" class="notif-pestana" data-filtro="no-leida"
-                role="tab" aria-selected="false"
-                onclick="filtrarNotificaciones(this)">No leidos</button>
+        <button type="button" class="notif-pestana activa" data-filtro="todas"
+                role="tab" aria-selected="true" data-sin-carga
+                hx-get="{% url 'notificaciones:lista' %}?filtro=todas"
+                hx-target="#lista-notificaciones"
+                onclick="elegirPestana(this)">Todas</button>
+        <button type="button" class="notif-pestana" data-filtro="leidas"
+                role="tab" aria-selected="false" data-sin-carga
+                hx-get="{% url 'notificaciones:lista' %}?filtro=leidas"
+                hx-target="#lista-notificaciones"
+                onclick="elegirPestana(this)">Leídas</button>
+        <button type="button" class="notif-pestana" data-filtro="no_leidas"
+                role="tab" aria-selected="false" data-sin-carga
+                hx-get="{% url 'notificaciones:lista' %}?filtro=no_leidas"
+                hx-target="#lista-notificaciones"
+                onclick="elegirPestana(this)">No leídas</button>
 
         {% if user|es_gerente %}
-        <button type="button" class="notif-pestana" data-filtro="gestion"
-                role="tab" aria-selected="false"
-                onclick="filtrarNotificaciones(this)">Gestion</button>
+        <button type="button" class="notif-pestana" id="pestana-gestion" data-filtro="gestion"
+                role="tab" aria-selected="false" data-sin-carga
+                hx-get="{% url 'notificaciones:lista' %}?filtro=gestion"
+                hx-target="#lista-notificaciones"
+                onclick="elegirPestana(this)">{% include "notificaciones/partials/_rotulo_gestion.html" %}</button>
         {% endif %}
     </div>
 
     {% comment %}
-      Listado.
-
-      Los elementos estan ordenados de mas reciente a mas antiguo. Cuando el
-      listado venga del servidor, ese orden lo resolvera la consulta con un
-      order_by("-fecha"), no el template.
-
-      data-estado marca si la notificacion fue leida o no; el JS lo compara con
-      el filtro de la pestana activa para decidir cuales ocultar.
+      Listado. Vacio hasta que se abre el panel: entonces pide la lista de
+      "Todas" (el evento abrir-panel lo dispara alternarNotificaciones).
+      Ningun pedido del panel (la lista, las pestanas, "Ver mas", abrir una
+      notificacion) muestra la pantalla de carga: data-sin-carga.
     {% endcomment %}
-    <ul class="notif-lista" id="lista-notificaciones">
-
-        <li class="notif-item sin-leer" data-estado="no-leida">
-                <span class="notif-icono">
-                    {# Leida: sobre ABIERTO, la solapa levantada indica que ya fue consultada #}
-                    <svg class="icono-leida" viewBox="0 0 24 24" fill="none"
-                         stroke="currentColor" stroke-width="1.6"
-                         stroke-linejoin="round" aria-hidden="true">
-                        <path d="M2 10.5L12 4l10 6.5"></path>
-                        <path d="M2 10.5V19a2 2 0 002 2h16a2 2 0 002-2v-8.5"></path>
-                        <path d="M2 10.5l10 6.5 10-6.5"></path>
-                    </svg>
-
-                    {# Sin leer: sobre CERRADO, la solapa sellada indica que sigue sin abrirse #}
-                    <svg class="icono-sin-leer" viewBox="0 0 24 24" fill="none"
-                         stroke="currentColor" stroke-width="1.6"
-                         stroke-linejoin="round" aria-hidden="true">
-                        <rect x="2" y="5" width="20" height="14" rx="2"></rect>
-                        <path d="M2 7.5l10 6.5 10-6.5"></path>
-                    </svg>
-                </span>
-                <div class="notif-cuerpo">
-                    <p class="notif-texto">El producto Caja de tornillos 6x40 mm quedo por debajo de su umbral minimo.</p>
-                    <span class="notif-fecha">Hace 5 minutos</span>
-                </div>
-            </li>
-
-            <li class="notif-item sin-leer" data-estado="no-leida">
-                <span class="notif-icono">
-                    {# Leida: sobre ABIERTO, la solapa levantada indica que ya fue consultada #}
-                    <svg class="icono-leida" viewBox="0 0 24 24" fill="none"
-                         stroke="currentColor" stroke-width="1.6"
-                         stroke-linejoin="round" aria-hidden="true">
-                        <path d="M2 10.5L12 4l10 6.5"></path>
-                        <path d="M2 10.5V19a2 2 0 002 2h16a2 2 0 002-2v-8.5"></path>
-                        <path d="M2 10.5l10 6.5 10-6.5"></path>
-                    </svg>
-
-                    {# Sin leer: sobre CERRADO, la solapa sellada indica que sigue sin abrirse #}
-                    <svg class="icono-sin-leer" viewBox="0 0 24 24" fill="none"
-                         stroke="currentColor" stroke-width="1.6"
-                         stroke-linejoin="round" aria-hidden="true">
-                        <rect x="2" y="5" width="20" height="14" rx="2"></rect>
-                        <path d="M2 7.5l10 6.5 10-6.5"></path>
-                    </svg>
-                </span>
-                <div class="notif-cuerpo">
-                    <p class="notif-texto">Se registro la venta VTA-0231 por un total de $ 47.850.</p>
-                    <span class="notif-fecha">Hace 22 minutos</span>
-                </div>
-            </li>
-
-            <li class="notif-item sin-leer" data-estado="no-leida">
-                <span class="notif-icono">
-                    {# Leida: sobre ABIERTO, la solapa levantada indica que ya fue consultada #}
-                    <svg class="icono-leida" viewBox="0 0 24 24" fill="none"
-                         stroke="currentColor" stroke-width="1.6"
-                         stroke-linejoin="round" aria-hidden="true">
-                        <path d="M2 10.5L12 4l10 6.5"></path>
-                        <path d="M2 10.5V19a2 2 0 002 2h16a2 2 0 002-2v-8.5"></path>
-                        <path d="M2 10.5l10 6.5 10-6.5"></path>
-                    </svg>
-
-                    {# Sin leer: sobre CERRADO, la solapa sellada indica que sigue sin abrirse #}
-                    <svg class="icono-sin-leer" viewBox="0 0 24 24" fill="none"
-                         stroke="currentColor" stroke-width="1.6"
-                         stroke-linejoin="round" aria-hidden="true">
-                        <rect x="2" y="5" width="20" height="14" rx="2"></rect>
-                        <path d="M2 7.5l10 6.5 10-6.5"></path>
-                    </svg>
-                </span>
-                <div class="notif-cuerpo">
-                    <p class="notif-texto">El pedido PED-0044 a Bahco fue marcado como recibido.</p>
-                    <span class="notif-fecha">Hoy, 09:14</span>
-                </div>
-            </li>
-
-            <li class="notif-item" data-estado="leida">
-                <span class="notif-icono">
-                    {# Leida: sobre ABIERTO, la solapa levantada indica que ya fue consultada #}
-                    <svg class="icono-leida" viewBox="0 0 24 24" fill="none"
-                         stroke="currentColor" stroke-width="1.6"
-                         stroke-linejoin="round" aria-hidden="true">
-                        <path d="M2 10.5L12 4l10 6.5"></path>
-                        <path d="M2 10.5V19a2 2 0 002 2h16a2 2 0 002-2v-8.5"></path>
-                        <path d="M2 10.5l10 6.5 10-6.5"></path>
-                    </svg>
-
-                    {# Sin leer: sobre CERRADO, la solapa sellada indica que sigue sin abrirse #}
-                    <svg class="icono-sin-leer" viewBox="0 0 24 24" fill="none"
-                         stroke="currentColor" stroke-width="1.6"
-                         stroke-linejoin="round" aria-hidden="true">
-                        <rect x="2" y="5" width="20" height="14" rx="2"></rect>
-                        <path d="M2 7.5l10 6.5 10-6.5"></path>
-                    </svg>
-                </span>
-                <div class="notif-cuerpo">
-                    <p class="notif-texto">Se actualizo el catalogo de precios de Stanley: 18 productos modificados.</p>
-                    <span class="notif-fecha">Ayer, 17:02</span>
-                </div>
-            </li>
-
-            <li class="notif-item" data-estado="leida">
-                <span class="notif-icono">
-                    {# Leida: sobre ABIERTO, la solapa levantada indica que ya fue consultada #}
-                    <svg class="icono-leida" viewBox="0 0 24 24" fill="none"
-                         stroke="currentColor" stroke-width="1.6"
-                         stroke-linejoin="round" aria-hidden="true">
-                        <path d="M2 10.5L12 4l10 6.5"></path>
-                        <path d="M2 10.5V19a2 2 0 002 2h16a2 2 0 002-2v-8.5"></path>
-                        <path d="M2 10.5l10 6.5 10-6.5"></path>
-                    </svg>
-
-                    {# Sin leer: sobre CERRADO, la solapa sellada indica que sigue sin abrirse #}
-                    <svg class="icono-sin-leer" viewBox="0 0 24 24" fill="none"
-                         stroke="currentColor" stroke-width="1.6"
-                         stroke-linejoin="round" aria-hidden="true">
-                        <rect x="2" y="5" width="20" height="14" rx="2"></rect>
-                        <path d="M2 7.5l10 6.5 10-6.5"></path>
-                    </svg>
-                </span>
-                <div class="notif-cuerpo">
-                    <p class="notif-texto">El producto Clavo 2 pulgadas a granel quedo sin stock.</p>
-                    <span class="notif-fecha">Ayer, 11:35</span>
-                </div>
-            </li>
-
-            <li class="notif-item" data-estado="leida">
-                <span class="notif-icono">
-                    {# Leida: sobre ABIERTO, la solapa levantada indica que ya fue consultada #}
-                    <svg class="icono-leida" viewBox="0 0 24 24" fill="none"
-                         stroke="currentColor" stroke-width="1.6"
-                         stroke-linejoin="round" aria-hidden="true">
-                        <path d="M2 10.5L12 4l10 6.5"></path>
-                        <path d="M2 10.5V19a2 2 0 002 2h16a2 2 0 002-2v-8.5"></path>
-                        <path d="M2 10.5l10 6.5 10-6.5"></path>
-                    </svg>
-
-                    {# Sin leer: sobre CERRADO, la solapa sellada indica que sigue sin abrirse #}
-                    <svg class="icono-sin-leer" viewBox="0 0 24 24" fill="none"
-                         stroke="currentColor" stroke-width="1.6"
-                         stroke-linejoin="round" aria-hidden="true">
-                        <rect x="2" y="5" width="20" height="14" rx="2"></rect>
-                        <path d="M2 7.5l10 6.5 10-6.5"></path>
-                    </svg>
-                </span>
-                <div class="notif-cuerpo">
-                    <p class="notif-texto">Se genero el informe de ventas del mes de julio.</p>
-                    <span class="notif-fecha">01/08/2026</span>
-                </div>
-            </li>
-
-    </ul>
-
-    {% comment %}
-      Estado vacio. Se muestra cuando ninguna notificacion coincide con la
-      pestana activa; el JS alterna su visibilidad.
-    {% endcomment %}
-    <div class="notif-vacio" id="notif-vacio" style="display:none">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
-             stroke-width="1.5" aria-hidden="true">
-            <path d="M12 5.365V3m0 2.365a5.338 5.338 0 0 1 5.133 5.368v1.8c0 2.386 1.867 2.982 1.867 4.175 0 .593 0 1.292-.538 1.292H5.538C5 18 5 17.301 5 16.708c0-1.193 1.867-1.789 1.867-4.175v-1.8A5.338 5.338 0 0 1 12 5.365Z"></path>
-        </svg>
-        <p>No hay notificaciones para mostrar.</p>
-    </div>
+    <ul class="notif-lista" id="lista-notificaciones" data-sin-carga
+        hx-get="{% url 'notificaciones:lista' %}?filtro=todas"
+        hx-trigger="abrir-panel"></ul>
 
 </div>
 
@@ -275,7 +116,8 @@
      * El estado se refleja en tres lugares: la clase del panel, la del boton
      * -para que se vea resaltado mientras el panel esta abierto- y los
      * atributos aria, que son los que anuncian el estado a un lector de
-     * pantalla.
+     * pantalla. Al abrirlo, vuelve a la pestana "Todas" y pide su lista, asi
+     * siempre esta al dia.
      */
     function alternarNotificaciones() {
         const panel = document.getElementById("panel-notificaciones");
@@ -286,6 +128,11 @@
         boton.classList.toggle("panel-abierto", abierto);
         boton.setAttribute("aria-expanded", abierto ? "true" : "false");
         panel.setAttribute("aria-hidden", abierto ? "false" : "true");
+
+        if (abierto) {
+            marcarPestana(document.querySelector('.notif-pestana[data-filtro="todas"]'));
+            htmx.trigger("#lista-notificaciones", "abrir-panel");
+        }
     }
 
     /**
@@ -303,55 +150,45 @@
     }
 
     /**
-     * Muestra solo las notificaciones que corresponden a la pestana elegida.
+     * Marca visualmente la pestana activa y actualiza aria-selected.
      *
-     * Se ocultan con una clase en lugar de quitarlas del DOM: asi el cambio de
-     * pestana es instantaneo y no requiere volver a pedir los datos.
-     *
-     * Cuando el listado venga del servidor y crezca lo suficiente como para
-     * necesitar paginado, convendra que cada pestana pida su propio conjunto
-     * por HTMX en vez de traerlas todas de una vez.
-     *
-     * @param {HTMLElement} pestana  Boton de pestana pulsado.
+     * @param {HTMLElement} pestana  Boton de la pestana.
      */
-    function filtrarNotificaciones(pestana) {
-        const filtro = pestana.dataset.filtro;
-
-        // Marca visualmente la pestana activa y actualiza aria-selected.
+    function marcarPestana(pestana) {
         document.querySelectorAll(".notif-pestana").forEach(function (otra) {
             const activa = otra === pestana;
             otra.classList.toggle("activa", activa);
             otra.setAttribute("aria-selected", activa ? "true" : "false");
         });
+    }
 
-        let visibles = 0;
-
-        document.querySelectorAll(".notif-item").forEach(function (item) {
-            // "todos" muestra todo; el resto compara contra el estado del item.
-            const mostrar = filtro === "todos" || item.dataset.estado === filtro;
-            item.classList.toggle("oculta", !mostrar);
-            if (mostrar) visibles++;
-        });
-
-        const vacio = document.getElementById("notif-vacio");
-        if (vacio) {
-            vacio.style.display = visibles === 0 ? "block" : "none";
-        }
+    /**
+     * Al tocar una pestana: la marca como activa. Su lista la pide HTMX.
+     *
+     * @param {HTMLElement} pestana  Boton de la pestana pulsado.
+     */
+    function elegirPestana(pestana) {
+        marcarPestana(pestana);
+        document.getElementById("lista-notificaciones").scrollTop = 0;
     }
 
     /**
      * Cierra el panel al hacer clic fuera de el.
      *
-     * Se excluye el propio boton porque su onclick ya alterna el estado: sin
-     * esta comprobacion, un clic sobre el cerraria y volveria a abrir el panel
-     * en el mismo gesto.
+     * Se excluyen el propio boton, porque su onclick ya alterna el estado, y
+     * la ventana de una notificacion, que se abre desde el panel y al
+     * cerrarse vuelve a el. La X de la ventana ya no esta en la pagina cuando
+     * llega este clic (cerrarModal la quito): tambien se excluye.
      */
     document.addEventListener("click", function (evento) {
         const panel = document.getElementById("panel-notificaciones");
         if (!panel || !panel.classList.contains("visible")) return;
 
+        if (!document.contains(evento.target)) return;
+
         if (evento.target.closest("#panel-notificaciones")) return;
         if (evento.target.closest("#btn-notificaciones")) return;
+        if (evento.target.closest("#modal-contenedor")) return;
 
         cerrarNotificaciones();
     });

@@ -27,10 +27,10 @@ from .models import Cliente, EnlaceReserva, por_peso
 registro = logging.getLogger(__name__)
 
 
-def anunciar(operacion, detalle, **datos):
+def anunciar(operacion, detalle):
     """
     Anuncia una operación que hizo el sistema solo, sin un usuario que la haya
-    pedido. Los datos extra (por ejemplo, solo_gerente) viajan con el anuncio.
+    pedido.
     """
     operacion_realizada.send_robust(
         sender=None,
@@ -39,7 +39,6 @@ def anunciar(operacion, detalle, **datos):
         detalle=detalle,
         exito=True,
         error=None,
-        **datos,
     )
 
 
@@ -140,7 +139,6 @@ def avisar_al_gerente(descuento, no_notificados):
     anunciar(
         "Clientes sin notificar",
         f'"{descuento.nombre_desc}": ' + ", ".join(clientes),
-        solo_gerente=True,
     )
 
 
@@ -250,5 +248,4 @@ def enviar_cancelacion_reserva(id_reserva, nombre_descuento=None, vencida=False)
             "Correo no enviado",
             f"{reserva.cod_reserva}: contactar a {cliente.nombre_cliente} "
             f"{cliente.apellido_cliente} ({cliente.telefono_cliente}) de forma manual",
-            solo_gerente=True,
         )

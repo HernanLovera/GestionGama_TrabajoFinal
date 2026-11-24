@@ -96,7 +96,6 @@ class LoginForm(forms.Form):
                     ),
                     exito=exito,
                     error=error,
-                    solo_gerente=True,
                 )
             else:
                 # Sin vencimiento: los fallos se cuentan seguidos hasta que se

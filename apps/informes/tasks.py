@@ -164,5 +164,4 @@ def _avisar(operacion, detalle, usuario=None):
         detalle=detalle,
         exito=True,
         error=None,
-        solo_gerente=True,
     )

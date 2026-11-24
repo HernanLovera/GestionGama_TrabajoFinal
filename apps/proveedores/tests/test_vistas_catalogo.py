@@ -586,7 +586,6 @@ class TestModificacionConElCatalogo:
                 ),
                 "exito": True,
                 "error": None,
-                "solo_gerente": True,
             }
         ]
         assert len(mail.outbox) == 1
@@ -877,9 +876,7 @@ class TestLaVentanaDeLasColumnas:
         ]
         assert errores(respuesta) == {"archivo_excel": mensajes}
         assert codigos(con_catalogo) == antes
-        assert [(a["operacion"], a["solo_gerente"]) for a in anuncios] == [
-            ("Catálogo rechazado", True)
-        ]
+        assert [a["operacion"] for a in anuncios] == ["Catálogo rechazado"]
         assert [correo.to for correo in mail.outbox] == [["gerente@gama.com"]]
 
 
@@ -1044,7 +1041,6 @@ class TestAceptarYCancelarLaVentana:
                 ),
                 "exito": True,
                 "error": None,
-                "solo_gerente": True,
             }
         ]
         assert [correo.subject for correo in mail.outbox] == [

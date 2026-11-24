@@ -1093,7 +1093,7 @@ class TestLosCorreosQueFallan:
     def test_falla_uno(
         self, gerente, lista, todo, envio, anuncios, django_capture_on_commit_callbacks
     ):
-        """[CP-1616]"""
+        """[CP-1616] [CP-2239] paso 1"""
         envio.FALLAN = {"contacto@lopez.com"}
         with django_capture_on_commit_callbacks(execute=True):
             aplicar(gerente, lista)
@@ -1103,14 +1103,15 @@ class TestLosCorreosQueFallan:
         assert consulta.respuestas.get(proveedor=todo["perez"]).enviado is True
         assert consulta.respuestas.get(proveedor=todo["lopez"]).enviado is False
         aviso = "No se pudo enviar el correo de la consulta CON-00000001 a: López Herramientas."
+        # El aviso lleva a quien hizo la consulta: la gerente (D-1271).
+        assert consulta.usuario.correo_usuario == "gerente@gama.com"
         assert anuncios[1:] == [
             {
-                "usuario": None,
+                "usuario": consulta.usuario,
                 "operacion": "Correos de consulta no enviados",
                 "detalle": aviso,
                 "exito": True,
                 "error": None,
-                "solo_gerente": True,
             }
         ]
         [al_gerente] = correos_a("gerente@gama.com")
@@ -1132,8 +1133,8 @@ class TestLosCorreosQueFallan:
             "No se pudo enviar el correo a ningún proveedor: la consulta CON-00000001 pasó a "
             "errónea."
         )
-        assert [(a["operacion"], a["detalle"], a.get("solo_gerente")) for a in anuncios[1:]] == [
-            ("Correos de consulta no enviados", aviso, True)
+        assert [(a["operacion"], a["detalle"]) for a in anuncios[1:]] == [
+            ("Correos de consulta no enviados", aviso)
         ]
         [al_gerente] = correos_a("gerente@gama.com")
         assert al_gerente.body == f"{aviso}\n\n-Gama"

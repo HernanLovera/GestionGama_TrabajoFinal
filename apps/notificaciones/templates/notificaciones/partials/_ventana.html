@@ -1,0 +1,25 @@
+{% comment %}
+  LA VENTANA DE UNA NOTIFICACION - Gestion Gama
+  ----------------------------------------------------------------------------
+  Solo el mensaje completo de la notificacion y la X para cerrarla. Al
+  abrirse, la notificacion ya quedo leida: la respuesta trae tambien la
+  notificacion de la lista, el punto y el numero de "Gestion" actualizados,
+  que HTMX coloca en su lugar (oob).
+{% endcomment %}
+<div class="modal-fondo">
+    <div class="modal-caja notif-ventana" role="dialog" aria-modal="true"
+         aria-label="Notificación">
+        <button type="button" class="modal-cerrar notif-cerrar" onclick="cerrarModal()"
+                aria-label="Cerrar la ventana">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                 stroke-width="2" aria-hidden="true">
+                <line x1="18" y1="6" x2="6" y2="18"></line>
+                <line x1="6" y1="6" x2="18" y2="18"></line>
+            </svg>
+        </button>
+        <p class="notif-mensaje">{{ destinatario.notificacion.mensaje|linebreaksbr }}</p>
+    </div>
+</div>
+
+{% include "notificaciones/partials/_item.html" with oob=True %}
+{% include "notificaciones/partials/_punto.html" with oob=True %}

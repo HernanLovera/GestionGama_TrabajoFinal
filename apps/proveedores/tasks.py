@@ -91,7 +91,6 @@ def avisar_rechazo_del_catalogo(nombre_proveedor, nombre_archivo, mensajes, usua
         detalle=f"{nombre_proveedor} ({nombre_archivo}): {' '.join(mensajes)}",
         exito=True,
         error=None,
-        solo_gerente=True,
     )
     try:
         enviar_correo_de_rechazo.delay(nombre_proveedor, nombre_archivo, list(mensajes))
@@ -142,7 +141,6 @@ def avisar_observaciones_del_catalogo(
         detalle=f"{nombre_proveedor} ({nombre_archivo}): {' '.join(observaciones)}",
         exito=True,
         error=None,
-        solo_gerente=True,
     )
     try:
         enviar_correo_de_observaciones.delay(nombre_proveedor, nombre_archivo, list(observaciones))
@@ -253,9 +251,10 @@ def enviar_correos_de_consulta(id_consulta):
 
 def avisar_correos_no_enviados(consulta, proveedores):
     """
-    Avisa al gerente a qué proveedores no les llegó el correo de la consulta (o
-    que no le llegó a ninguno y la consulta pasó a errónea): una notificación
-    del sistema solo para él y un correo. Si no hay un gerente activo o el
+    Avisa a qué proveedores no les llegó el correo de la consulta (o que no le
+    llegó a ninguno y la consulta pasó a errónea): una notificación del
+    sistema, con el usuario que hizo la consulta (sin usuario, si es
+    automática), y un correo al gerente. Si no hay un gerente activo o el
     correo también falla, el aviso del sistema queda igual.
     """
     if consulta.estado == consulta.Estado.ERRONEA:
@@ -268,12 +267,11 @@ def avisar_correos_no_enviados(consulta, proveedores):
         aviso = f"No se pudo enviar el correo de la consulta {consulta.cod_consulta} a: {nombres}."
     operacion_realizada.send_robust(
         sender=None,
-        usuario=None,
+        usuario=consulta.usuario,
         operacion="Correos de consulta no enviados",
         detalle=aviso,
         exito=True,
         error=None,
-        solo_gerente=True,
     )
     gerente = next((u for u in Usuario.objects.all() if es_gerente(u)), None)
     if gerente is None:

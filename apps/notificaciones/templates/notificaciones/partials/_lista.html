@@ -1,0 +1,26 @@
+{% comment %}
+  LA LISTA DE UNA PESTANA DEL PANEL - Gestion Gama
+  ----------------------------------------------------------------------------
+  Las notificaciones de la pestana, de la mas reciente a la mas antigua, de a
+  50. Si quedan mas, al final va "Ver mas", que trae las siguientes y se
+  reemplaza por ellas (y por su propio "Ver mas", si todavia quedan).
+{% endcomment %}
+{% for destinatario in destinatarios %}
+    {% include "notificaciones/partials/_item.html" %}
+{% empty %}
+    <li class="notif-vacio">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+             stroke-width="1.5" aria-hidden="true">
+            <path d="M12 5.365V3m0 2.365a5.338 5.338 0 0 1 5.133 5.368v1.8c0 2.386 1.867 2.982 1.867 4.175 0 .593 0 1.292-.538 1.292H5.538C5 18 5 17.301 5 16.708c0-1.193 1.867-1.789 1.867-4.175v-1.8A5.338 5.338 0 0 1 12 5.365Z"></path>
+        </svg>
+        <p>No hay notificaciones para mostrar.</p>
+    </li>
+{% endfor %}
+{% if ver_mas %}
+    <li class="notif-mas">
+        <button type="button" class="notif-ver-mas" data-sin-carga
+                hx-get="{{ ver_mas }}"
+                hx-target="closest li"
+                hx-swap="outerHTML">Ver más</button>
+    </li>
+{% endif %}

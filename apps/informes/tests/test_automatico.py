@@ -78,7 +78,7 @@ def avisos(anuncios, operacion):
 
 
 def del_sistema_para_el_gerente(aviso):
-    return aviso["usuario"] is None and aviso.get("solo_gerente") is True
+    return aviso["usuario"] is None
 
 
 # ############################################################################
