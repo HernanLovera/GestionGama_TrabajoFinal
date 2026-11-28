@@ -156,10 +156,12 @@ class TestLaVentaConUnidadesReservadas:
             assert not OrdenPago.objects.exists()
 
             OrdenPago.crear(datos.cajero, [("TOR001", Decimal("28"))], None)
-            assert stock(datos.tornillos) == Decimal("2")
+            # Las 28 quedan en cobro sin salir del stock.
+            assert stock(datos.tornillos) == Decimal("30")
 
             assert rechazo("TOR001", "1") == [
-                "No hay stock suficiente: hay 0 disponibles para vender y 2 en reserva."
+                "No hay stock suficiente: hay 0 disponibles para vender, 2 en reserva y "
+                "28 en un cobro pendiente."
             ]
 
     def test_armar_la_venta_cancela_las_reservas_vencidas(
@@ -707,7 +709,8 @@ class TestElEnlaceConUnidadesReservadas:
         Reserva.objects.filter(pk=d.reserva.pk).update(fecha_hora_reservado=en_hora(2026, 11, 8, 9))
         with freeze_time(en_hora(2026, 11, 10, 8, 58)):
             orden = OrdenPago.crear_de_reserva(d.gerente, Reserva.objects.get(pk=d.reserva.pk))
-        assert stock(d.bolsa) == Decimal("10")
+        # La orden de una reserva no aparta nada aparte: el stock no cambia.
+        assert stock(d.bolsa) == Decimal("12")
 
         with freeze_time(DIEZ), django_capture_on_commit_callbacks(execute=True):
             reserva = reservar_con(CODIGO_OBRA, "CEM001", "12")

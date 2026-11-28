@@ -176,7 +176,7 @@ class TestConfirmarUnaReservaConMercadoPago:
             ana,
             en_noviembre(10, 10, 5),
         )
-        assert stock("TOR001") == 28
+        assert stock("TOR001") == 30
         visible = texto(respuesta)
         assert "rva-00000001" in visible and "caja de tornillos 6x40" in visible
         assert "mercado pago" in visible
@@ -347,7 +347,7 @@ class TestConfirmarUnaReservaConMercadoPago:
 
         assert OrdenPago.objects.get().estado == "Pendiente"
         assert estados()["RVA-00000001"] == "Pendiente"
-        assert stock("TOR001") == 28
+        assert stock("TOR001") == 30
 
         # La orden pasó su plazo sin vencerse todavía: Confirmar la vence y abre el método.
         reloj.move_to(en_noviembre(10, 10, 6))
@@ -476,7 +476,7 @@ class TestConfirmarUnaReservaConMercadoPago:
             assert ROTO_VENTA in texto(respuesta), nombre
 
         assert la_orden(primera).estado == "Pendiente"
-        assert stock("TOR001") == 28
+        assert stock("TOR001") == 30
         assert estados()["RVA-00000001"] == "Pendiente"
         assert not Venta.objects.exists()
 

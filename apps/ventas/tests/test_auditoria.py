@@ -307,11 +307,11 @@ class TestLasVentas:
         assert log.operacion == "Registro de venta"
         assert de_la_gerente(log, gerente, "Alta")
         assert log.instancia_posterior["venta"]["metodo_de_pago"] == "Mercado Pago"
+        # El stock que había al aprobarse el pago y el que quedó después.
         antes = log_antes_de_los_productos(log)
-        assert antes["producto"]["cant_stock"] == "55.00"
-        assert log.instancia_posterior["producto"]["cant_stock"] == "50.00"
+        assert antes["producto"]["cant_stock"] == "50.00"
+        assert log.instancia_posterior["producto"]["cant_stock"] == "45.00"
         assert antes["producto 2"]["cant_stock"] == "40.00"
-        # El lote del 25/11, que la orden se llevó entero, vuelve en su lugar.
         assert antes["producto 2"]["lotes"] == [
             lote("2026-11-25", "15.00"),
             lote("2027-01-15", "25.00"),

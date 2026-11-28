@@ -129,6 +129,7 @@ Los casos continúan la numeración del documento del modelo (CP-128 en adelante
 | D-942 | **La ventana del fraccionamiento con paquetes reservados** (reserva pasiva, paso 3; respuestas 324 a, 325 y 326; modifica D-138). Lo disponible para fraccionar son los paquetes en stock menos los reservados (D-941, en el documento del modelo). **El recuadro:** &quot;El producto &quot;X&quot; posee 10 paquetes disponibles para fraccionar (2 en reserva).&quot; (1 paquete disponible, en singular); sin paquetes reservados, como hoy, sin el paréntesis. **El error de la cantidad:** &quot;La cantidad a fraccionar supera el stock disponible. (Hay 10 paquetes disponibles y 2 en reserva).&quot; (&quot;Hay 1 paquete disponible y 2 en reserva&quot;, en singular); sin reservados, el de hoy. **Sin paquetes disponibles:** si todos los paquetes están reservados, la ventana no se abre y avisa &quot;No hay paquetes disponibles para fraccionar (12 en reserva).&quot;; sin stock, como hoy. `FraccionarForm` calcula, al crearse con el paquete, los paquetes disponibles y los reservados (`disponibles` y `en_reserva`): los usa al validar la cantidad y la plantilla los toma del formulario; la vista no calcula nada (respuesta 329 a). El aviso sin paquetes disponibles queda en el control común de la vista (`validar_operacion_fraccionar`), como el aviso sin stock: es el estado del producto, no un dato que envía el usuario. Las pruebas, en `apps/ventas/tests/test_reserva_pasiva.py` (como D-941). |
 | D-947 | **El recorrido completo de cada caso de uso** (pedido del autor, 17/11/2026; respuestas 359 a 367; como D-905 y D-906). Un caso por CU (CU-01, CU-04 y CU-25) que recorre su secuencia típica entera por las pantallas reales, desde donde empieza hasta el final, y verifica lo que muestra cada paso, la postcondición en la base, el mensaje de éxito, el anuncio y los correos. No compara los textos palabra por palabra (respuesta 366): eso lo cubren los demás casos. Las excepciones y las secuencias alternativas quedan afuera. Verifican el funcionamiento actual: donde el TF todavía no tiene aplicadas las correcciones pendientes, siguen lo decidido al implementar cada CU (esas decisiones están en sus referencias). Las pruebas están en los archivos existentes del módulo (`test_vistas_alta_producto.py` y `test_vistas_fraccionar.py`, sección 29). |
 | D-1296 | **El rendimiento de la modificación de la fórmula** (pedido del autor y respuestas 1230 a 1233, 24/11/2026; RNF-12). Con 1000 productos empaquetados activos con precio de compra, 200 de ellos con su fraccionado, la modificación de la fórmula se completa en menos de 2 minutos (respuesta 1245). Se mide por la pantalla real, desde que la gerente toca &quot;Confirmar&quot; con su contraseña hasta que recibe la respuesta: incluye el recálculo, el historial de cada producto, el log y la notificación. Es una prueba de rendimiento: el tiempo es lo que se controla, pero la prueba también verifica que el recálculo se haya hecho bien (los precios de los 1200 productos, sus entradas en el historial y los 40 que se omiten), para que un recálculo rápido pero incompleto no pase. Los datos se preparan antes de empezar a medir. La prueba corre en la PC: pasar en la PC no garantiza los 2 minutos en el servidor, que tiene menos procesador. |
+| D-1314 | **La ventana del fraccionamiento con paquetes en cobro** (respuesta 1266, opción b; cambia D-942). Los paquetes de un cobro pendiente se nombran aparte, como los reservados: el recuadro, &quot;El producto &quot;X&quot; posee 10 paquetes disponibles para fraccionar (2 en reserva y 1 en un cobro pendiente).&quot; (sin reservados, &quot;(1 en un cobro pendiente)&quot;); el error, &quot;La cantidad a fraccionar supera el stock disponible. (Hay 10 paquetes disponibles, 2 en reserva y 1 en un cobro pendiente).&quot;; sin paquetes disponibles, &quot;No hay paquetes disponibles para fraccionar (12 en reserva y 1 en un cobro pendiente).&quot;. Con paquetes en más de un cobro, &quot;3 en cobros pendientes&quot;. `FraccionarForm` calcula también `en_cobro`. Sin paquetes en cobro, los textos de D-942 no cambian. |
 
 ---
 
@@ -2604,18 +2605,18 @@ Los casos continúan la numeración del documento del modelo (CP-128 en adelante
 
 ### 22. Stock de las órdenes de Mercado Pago vencidas
 
-#### CP-737 — La pantalla de inventario muestra el stock de las órdenes vencidas
+#### CP-737 — La pantalla de inventario muestra el stock con las órdenes pendientes
 
 <table style="width:100%">
 <tr><th colspan="3" align="left">Identificador del caso de prueba (CP-737)</th></tr>
-<tr><th align="left">Título</th><td colspan="2">La pantalla de inventario muestra el stock de las órdenes vencidas</td></tr>
-<tr><th align="left">Descripción</th><td colspan="2">Verifica que la pantalla de inventario venza primero las órdenes pasadas de plazo, para mostrar el stock real aunque la tarea no haya corrido.</td></tr>
+<tr><th align="left">Título</th><td colspan="2">La pantalla de inventario muestra el stock con las órdenes pendientes</td></tr>
+<tr><th align="left">Descripción</th><td colspan="2">Verifica que la pantalla de inventario venza primero las órdenes pasadas de plazo y muestre la cantidad en stock, que no baja mientras se espera el pago.</td></tr>
 <tr><th align="left">Tipo de prueba</th><td colspan="2">Integración (vista, plantilla y modelo, con ventas reales), caja negra</td></tr>
-<tr><th align="left">Referencias</th><td colspan="2">CU-19; D-371, D-374</td></tr>
+<tr><th align="left">Referencias</th><td colspan="2">CU-19; D-371, D-374, D-1301</td></tr>
 <tr><th align="left">Precondición</th><td colspan="2">Fecha y hora de referencia: martes 27/10/2026 10:30. Hay una sesión iniciada con un usuario con el permiso de ver el inventario. Plazo del cobro: 5 minutos.</td></tr>
-<tr><th align="left">Datos de prueba</th><td colspan="2">Existe TOR001 (stock 40). Se creó a las 10:30 una orden de 2 unidades de TOR001: TOR001 quedó con 38.</td></tr>
+<tr><th align="left">Datos de prueba</th><td colspan="2">Existe TOR001 (stock 40). Se creó a las 10:30 una orden de 2 unidades de TOR001: TOR001 siguió con 40.</td></tr>
 <tr><th rowspan="3" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>A las 10:34, pedir la pantalla de inventario.</td></tr><tr><td>2</td><td>A las 10:36, pedir la pantalla de inventario.</td></tr>
-<tr><th align="left">Resultado esperado</th><td colspan="2">Paso 1: TOR001 se muestra con 38 y la orden sigue &quot;Pendiente&quot;. Paso 2: TOR001 se muestra con 40 y la orden queda &quot;Vencida&quot;.</td></tr>
+<tr><th align="left">Resultado esperado</th><td colspan="2">Paso 1: TOR001 se muestra con 40 y la orden sigue &quot;Pendiente&quot;. Paso 2: TOR001 se muestra con 40 y la orden queda &quot;Vencida&quot;.</td></tr>
 <tr><th align="left">Estado de la prueba</th><td colspan="2">Aprobada</td></tr>
 </table>
 
@@ -3542,6 +3543,23 @@ Los casos que pasaron del documento de pantallas de descuentos conservan su núm
 
 ---
 
+### 32. La ventana del fraccionamiento con paquetes en cobro (D-1314)
+
+#### CP-2294 — La ventana del fraccionamiento con paquetes en cobro
+
+<table style="width:100%">
+<tr><th colspan="3" align="left">Identificador del caso de prueba (CP-2294)</th></tr>
+<tr><th align="left">Título</th><td colspan="2">La ventana del fraccionamiento con paquetes en cobro</td></tr>
+<tr><th align="left">Descripción</th><td colspan="2">Verifica que el recuadro, el error de la cantidad y el aviso sin paquetes disponibles nombren aparte los paquetes de los cobros pendientes, con o sin reservas, en singular y en plural.</td></tr>
+<tr><th align="left">Tipo de prueba</th><td colspan="2">Integración (pantalla, formulario y modelos de inventario y ventas), caja negra</td></tr>
+<tr><th align="left">Referencias</th><td colspan="2">CU-25 paso 2 y excepción 5a; D-942, D-1314</td></tr>
+<tr><th align="left">Precondición</th><td colspan="2">Son las 10:00 del 10/11/2026. Hay una sesión iniciada con el gerente. El plazo del cobro es de 5 minutos.</td></tr>
+<tr><th align="left">Datos de prueba</th><td colspan="2">Los de CP-1683: CEM001 (12 bolsas en stock) con su fraccionado CEM001F, y la reserva pendiente RVA-00000004 de 2 bolsas de CEM001. Existe el cajero activo cajero1@gama.com.</td></tr>
+<tr><th rowspan="6" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>Crear la orden de cajero1 de 1 bolsa de CEM001 y pedir la ventana del fraccionamiento de CEM001.</td></tr><tr><td>2</td><td>Pedir fraccionar 10 bolsas.</td></tr><tr><td>3</td><td>Crear otra orden de 2 bolsas y pedir la ventana otra vez.</td></tr><tr><td>4</td><td>Cancelar RVA-00000004, cancelar las dos órdenes, crear una orden de 1 bolsa y pedir la ventana.</td></tr><tr><td>5</td><td>Crear una orden de 11 bolsas y pedir la ventana.</td></tr>
+<tr><th align="left">Resultado esperado</th><td colspan="2">Paso 1: el recuadro dice que &quot;Bolsa de cemento 25 kg&quot; posee 9 paquetes disponibles para fraccionar (2 en reserva y 1 en un cobro pendiente). Paso 2: en la cantidad, &quot;La cantidad a fraccionar supera el stock disponible. (Hay 9 paquetes disponibles, 2 en reserva y 1 en un cobro pendiente).&quot;; no se fracciona nada. Paso 3: posee 7 paquetes disponibles para fraccionar (2 en reserva y 3 en cobros pendientes). Paso 4: posee 11 paquetes disponibles para fraccionar (1 en un cobro pendiente). Paso 5: no se muestra el formulario: el aviso dice &quot;No hay paquetes disponibles para fraccionar (12 en cobros pendientes).&quot;</td></tr>
+<tr><th align="left">Estado de la prueba</th><td colspan="2"></td></tr>
+</table>
+
 ## 5. Trazabilidad
 
 ### 5.1 Casos en orden numérico
@@ -3705,7 +3723,7 @@ Los casos que pasaron del documento de pantallas de descuentos conservan su núm
 | CP-555 | Es de solo lectura y no controla más que la sesión | 21 |
 | CP-556 | Producto inexistente | 21 |
 | CP-557 | Las entradas se muestran de a diez | 21 |
-| CP-737 | La pantalla de inventario muestra el stock de las órdenes vencidas | 22 |
+| CP-737 | La pantalla de inventario muestra el stock con las órdenes pendientes | 22 |
 | CP-817 | &quot;Cancelar&quot; del alta valida los datos | 23 |
 | CP-818 | &quot;Cancelar&quot; de la modificación valida los datos | 23 |
 | CP-819 | &quot;Cancelar&quot; del umbral valida el valor | 23 |
@@ -3770,6 +3788,7 @@ Los casos que pasaron del documento de pantallas de descuentos conservan su núm
 | CP-1700 | Recorrido completo del fraccionamiento | 29 |
 | CP-2263 | El recálculo de 1000 productos en menos de 2 minutos | 30 |
 | CP-2267 | El alta de un producto en menos de 5 segundos | 31 |
+| CP-2294 | La ventana del fraccionamiento con paquetes en cobro | 32 |
 
 ### 5.2 Sección → casos
 
@@ -3806,6 +3825,7 @@ Los casos que pasaron del documento de pantallas de descuentos conservan su núm
 | 29. Recorrido completo de los casos de uso | CP-1698, CP-1699, CP-1700 |
 | 30. Rendimiento de la modificación de la fórmula | CP-2263 |
 | 31. El rendimiento del alta | CP-2267 |
+| 32. La ventana del fraccionamiento con paquetes en cobro | CP-2294 |
 
 ### 5.3 Elemento de la documentación → casos
 
@@ -4044,6 +4064,8 @@ Los casos que pasaron del documento de pantallas de descuentos conservan su núm
 | D-947 | CP-1698, CP-1699, CP-1700 |
 | D-1296 | CP-2263 |
 | D-1297 (en docs/general/pruebas/PRUEBAS_general.md) | CP-2267 |
+| D-1301 (en PRUEBAS_ventas_modelos.md) | CP-737 |
+| D-1314 | CP-2294 |
 
 D-289 (el botón del historial) no está en la tabla: su único caso, CP-552, se quitó en la limpieza porque solo controlaba la posición del botón, que es estética (D-909).
 

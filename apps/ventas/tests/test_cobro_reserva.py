@@ -3,14 +3,16 @@ Pruebas de la confirmación de una reserva con Mercado Pago (paso 10d de ventas)
 — Gestión Gama.
 
 Pruebas de integración de la orden de pago de una reserva con los modelos de
-ventas, descuentos, inventario y clientes: la orden y lo que aparta, lo que
+ventas, descuentos, inventario y clientes: la orden, que no aparta nada aparte
+(la reserva ya aparta sus unidades) y descuenta el stock al aprobarse, lo que
 impide crearla, la reserva con un cobro en curso, la revisión de las reservas,
 la aprobación que registra la venta y confirma la reserva, el rechazo, la
 cancelación y el vencimiento, los avisos repetidos y las operaciones
 simultáneas.
 
 Fuentes: CU-80 (secuencia alternativa 6 y excepción 6) y las decisiones del autor
-D-515 a D-521 (con D-366 a D-371, D-496 a D-498 y D-505 a D-507).
+D-515 a D-521 (con D-366 a D-371, D-496 a D-498 y D-505 a D-507) y D-1304, D-1307
+y D-1308.
 
 Del código existente no se toma nada nuevo: el dato OrdenPago.reserva y
 OrdenPago.crear_de_reserva son los de D-516; aprobar, terminar y vencer_pendientes,
@@ -36,7 +38,7 @@ from freezegun import freeze_time
 from apps.descuentos.models import DescPorPlazo
 from apps.inventario.models import Producto
 from apps.ventas.models import HistorialDescuento, OrdenPago, Reserva, Venta
-from apps.ventas.servicios import cancelar_reservas_obsoletas
+from apps.ventas.servicios import cancelar_reservas_obsoletas, unidades_reservadas
 
 from .conftest import en_noviembre, guardar_reserva_de_promocion, sin_avisos_de_promocion
 
@@ -113,54 +115,32 @@ class TestCobrarLaReservaConMercadoPago:
             orden.estado,
             orden.usuario,
             orden.reserva,
-            orden.cargas,
             orden.precio_total,
             orden.fecha_hora_vencimiento,
         ) == (
             "Pendiente",
             ana,
             Reserva.objects.get(pk=datos.primera.pk),
-            [],
             Decimal("3584.00"),
             en_noviembre(10, 10, 5),
         )
-        [item] = orden.items_de_la_orden()
-        assert (
-            item.cod_producto,
-            item.cantidad,
-            item.precio_unit,
-            item.descuento_id,
-            item.porcentaje_desc,
-            item.sub_total,
-            item.descuento_monto,
-            item.precio_total,
-        ) == (
-            "TOR001",
-            Decimal("2"),
-            Decimal("2240.00"),
-            datos.verano.pk,
-            20,
-            Decimal("4480.00"),
-            Decimal("896.00"),
-            Decimal("3584.00"),
-        )
-        assert stock("TOR001") == Decimal("28")
+        # Sin items propios ni nada cargado: sus items son los de la reserva.
+        assert not orden.items.exists()
+        assert orden.cargas_de_la_orden() == []
+        # La reserva sigue apartando sus unidades; el stock no cambia.
+        assert stock("TOR001") == Decimal("30")
+        assert unidades_reservadas(Producto.objects.get(cod_producto="TOR001")) == Decimal("2")
 
         with freeze_time(en_noviembre(10, 10)), django_capture_on_commit_callbacks(execute=True):
             orden = crear_orden(datos.tercera, ana)
 
         assert lotes(datos.vencimiento) == {
             date(2026, 11, 12): Decimal("10"),
-            date(2026, 11, 15): Decimal("18"),
+            date(2026, 11, 15): Decimal("20"),
             date(2026, 12, 30): Decimal("30"),
         }
-        assert stock("LAT004") == Decimal("58")
-        apartado = {
-            (codigo, date.fromisoformat(vence), Decimal(unidades))
-            for codigo, lista in OrdenPago.objects.get(pk=orden.pk).lotes.items()
-            for vence, unidades in lista
-        }
-        assert apartado == {("LAT004", date(2026, 11, 15), Decimal("2"))}
+        assert stock("LAT004") == Decimal("60")
+        assert not OrdenPago.objects.get(pk=orden.pk).items.exists()
 
         assert not Venta.objects.exists()
         assert set(estados().values()) == {"Pendiente"}
@@ -215,7 +195,7 @@ class TestCobrarLaReservaConMercadoPago:
 
         assert estados()["RVA-00000001"] == "Pendiente"
         assert OrdenPago.objects.count() == 1
-        assert stock("TOR001") == Decimal("28")
+        assert stock("TOR001") == Decimal("30")
 
         with freeze_time(en_noviembre(10, 10, 6)), django_capture_on_commit_callbacks(execute=True):
             confirmar(datos.primera, ana)
@@ -256,6 +236,7 @@ class TestCobrarLaReservaConMercadoPago:
         datos = reservas_de_promociones
         with freeze_time(en_noviembre(10, 10)), django_capture_on_commit_callbacks(execute=True):
             orden = crear_orden(datos.primera, ana)
+        assert stock("TOR001") == Decimal("30")
 
         # El producto leído de la base, como lo hace la pantalla de la modificación.
         tornillos = Producto.objects.get(pk=datos.tornillos.pk).obtener_inst_hija
@@ -309,6 +290,7 @@ class TestCobrarLaReservaConMercadoPago:
         )
         orden = OrdenPago.objects.get(pk=orden.pk)
         assert (orden.estado, orden.venta) == ("Aprobada", venta)
+        # El stock se descuenta al aprobar.
         assert stock("TOR001") == Decimal("28")
         assert estados()["RVA-00000001"] == "Confirmada"
         # La fecha de finalización es la de la venta (D-1054).
@@ -326,7 +308,9 @@ class TestCobrarLaReservaConMercadoPago:
         with freeze_time(en_noviembre(10, 10)), django_capture_on_commit_callbacks(execute=True):
             orden = crear_orden(datos.segunda, ana)
             cancelar_reservas_obsoletas(date(2026, 11, 10))
+            # El lote del 12/11 no cambió: la orden no descuenta nada.
             assert estados()["RVA-00000004"] == "Pendiente"
+            assert lotes(datos.vencimiento)[date(2026, 11, 12)] == Decimal("10")
 
             OrdenPago.objects.get(pk=orden.pk).aprobar()
 
@@ -398,6 +382,16 @@ class TestCobrarLaReservaConMercadoPago:
         with freeze_time(en_noviembre(10, 10)), django_capture_on_commit_callbacks(execute=True):
             orden = crear_orden(cuarta, ana)
 
+        assert lotes(datos.vencimiento) == {
+            date(2026, 11, 12): Decimal("10"),
+            date(2026, 11, 15): Decimal("20"),
+            date(2026, 12, 30): Decimal("30"),
+        }
+        assert stock("LAT004") == Decimal("60")
+
+        with freeze_time(en_noviembre(10, 10, 1)), django_capture_on_commit_callbacks(execute=True):
+            OrdenPago.objects.get(pk=orden.pk).aprobar()
+
         # El lote del 12/11 está todo reservado por RVA-00000002: salen del 15/11.
         assert lotes(datos.vencimiento) == {
             date(2026, 11, 12): Decimal("10"),
@@ -405,17 +399,7 @@ class TestCobrarLaReservaConMercadoPago:
             date(2026, 12, 30): Decimal("30"),
         }
         assert stock("LAT004") == Decimal("57")
-
-        with freeze_time(en_noviembre(10, 10, 1)), django_capture_on_commit_callbacks(execute=True):
-            OrdenPago.objects.get(pk=orden.pk).terminar(OrdenPago.Estado.RECHAZADA)
-
-        assert lotes(datos.vencimiento) == {
-            date(2026, 11, 12): Decimal("10"),
-            date(2026, 11, 15): Decimal("20"),
-            date(2026, 12, 30): Decimal("30"),
-        }
-        assert stock("LAT004") == Decimal("60")
-        assert estados()["RVA-00000004"] == "Pendiente"
+        assert estados()["RVA-00000004"] == "Confirmada"
 
     def test_lo_que_cambia_entre_el_control_y_la_creacion_de_la_orden(
         self, reservas_de_promociones, ana, django_capture_on_commit_callbacks

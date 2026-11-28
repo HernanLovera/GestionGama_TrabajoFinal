@@ -490,12 +490,10 @@ def validar_operacion_fraccionar(request, pk):
         elif producto.cant_stock < 1:
             aviso = "No hay paquetes disponibles para fraccionar."
         else:
-            # Lo disponible y lo reservado los calcula el formulario.
+            # Lo disponible y lo apartado los calcula el formulario.
             form = FraccionarForm(paquete=producto)
             if form.disponibles < 1:
-                aviso = (
-                    f"No hay paquetes disponibles para fraccionar ({form.en_reserva} en reserva)."
-                )
+                aviso = f"No hay paquetes disponibles para fraccionar ({form.apartado})."
             else:
                 return producto, None
     return None, render(request, PLANTILLA_FRACCIONAR, {"aviso": aviso})

@@ -11,7 +11,15 @@ tienen sus pantallas, con sus controles.
 
 from django.contrib import admin
 
-from .models import HistorialDescuento, ItemReserva, ItemVenta, OrdenPago, Reserva, Venta
+from .models import (
+    HistorialDescuento,
+    ItemOrdenPago,
+    ItemReserva,
+    ItemVenta,
+    OrdenPago,
+    Reserva,
+    Venta,
+)
 
 
 class ItemVentaInline(admin.TabularInline):
@@ -116,8 +124,43 @@ class HistorialDescuentoAdmin(admin.ModelAdmin):
         return False
 
 
+class ItemOrdenPagoInline(admin.TabularInline):
+    """Los items de la orden de pago, con sus lotes, dentro de la orden; solo se consultan."""
+
+    model = ItemOrdenPago
+    extra = 0
+    fields = (
+        "cod_producto",
+        "nombre_producto",
+        "cantidad",
+        "precio_unit",
+        "porcentaje_desc",
+        "precio_total",
+        "lotes_del_item",
+    )
+    readonly_fields = fields
+
+    @admin.display(description="lotes")
+    def lotes_del_item(self, item):
+        """De qué lotes salen sus unidades: "6 del 30/10/2026"."""
+        return ", ".join(
+            f"{lote.cantidad.normalize():f} del {lote.fecha_expiracion_lote:%d/%m/%Y}"
+            for lote in item.lotes.order_by("fecha_expiracion_lote")
+        )
+
+    def has_add_permission(self, request, obj=None):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False
+
+
 @admin.register(OrdenPago)
 class OrdenPagoAdmin(admin.ModelAdmin):
+    inlines = (ItemOrdenPagoInline,)
     list_display = (
         "clave_cobro",
         "usuario",

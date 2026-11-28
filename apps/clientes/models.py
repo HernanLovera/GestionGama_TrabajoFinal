@@ -21,6 +21,8 @@ from apps.descuentos.models import DescPorExpiracion, DescPorPlazo
 from apps.inventario.models import CENTAVOS, Producto, formatear_decimal
 from apps.ventas.servicios import (
     cancelar_reservas_vencidas,
+    unidades_en_cobro,
+    unidades_en_cobro_por_lote,
     unidades_reservadas,
     unidades_reservadas_por_lote,
     vencer_cobros_pendientes,
@@ -487,12 +489,15 @@ def oferta_del_descuento(descuento, fecha, bloquear=False):
 
     oferta = []
     for producto in productos:
-        libre = producto.cant_stock - unidades_reservadas(producto)
+        # Lo libre: sin lo reservado ni lo que está en un cobro pendiente.
+        libre = producto.cant_stock - unidades_reservadas(producto) - unidades_en_cobro(producto)
         if es_plazo:
             lotes = []
             disponible = libre
         else:
             reservadas = unidades_reservadas_por_lote(producto)
+            for vence, unidades in unidades_en_cobro_por_lote(producto).items():
+                reservadas[vence] = reservadas.get(vence, 0) + unidades
             lotes = []
             for vencimiento, unidades in sorted(descuento.lotes_en_anticipacion(fecha).items()):
                 libres_del_lote = unidades - reservadas.get(vencimiento, 0)

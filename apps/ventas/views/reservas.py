@@ -268,7 +268,7 @@ def cobro_confirmacion_reserva(request, pk):
     """
     Botón "Aceptar": controla el método de pago. Con efectivo, muestra la
     confirmación del cobro, sin registrar nada; con Mercado Pago, crea la orden
-    de pago (que aparta el stock) y muestra la ventana del cobro. Si el método
+    de pago y muestra la ventana del cobro. Si el método
     no se puede elegir, vuelve a la ventana con el error; si algo impide crear
     la orden, lo informa en la ventana de aviso; ante una falla inesperada,
     recarga con el aviso de que no se pudo.
@@ -442,8 +442,11 @@ def simular_pago_reserva(request, pk):
     cuerpo = json.dumps(
         {"orden": str(orden.clave_cobro), "estado": form.resultado_elegido()}
     ).encode()
-    if procesar_aviso(cuerpo, firmar_aviso(cuerpo)) == 500:
-        messages.error(request, "No se pudo confirmar la reserva. Intente nuevamente.")
+    codigo, sin_stock_mensaje = procesar_aviso(cuerpo, firmar_aviso(cuerpo))
+    if codigo == 500:
+        messages.error(
+            request, sin_stock_mensaje or "No se pudo confirmar la reserva. Intente nuevamente."
+        )
         respuesta = HttpResponse()
         respuesta["HX-Refresh"] = "true"
         return respuesta

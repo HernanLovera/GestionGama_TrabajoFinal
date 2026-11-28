@@ -42,20 +42,27 @@ def aprobar_y_anunciar(orden):
     Aprueba la orden y anuncia la operación, a nombre de quien creó la orden:
     la de una venta común, como "Registro de venta" con el total; la de una
     reserva, como "Confirmación de reserva" con la reserva y la venta. Un
-    rechazo (la orden ya no estaba pendiente o venció) no se anuncia; una falla
-    inesperada se anuncia como no realizada. Los dos siguen hacia quien llamó.
+    rechazo (la orden ya no estaba pendiente o venció) no se anuncia; la falta
+    de stock al aprobar y una falla inesperada se anuncian como no realizadas.
+    Todos siguen hacia quien llamó.
     """
     if orden.reserva_id is None:
         total = number_format(orden.precio_total, 2, force_grouping=True)
+        detalle = f"Total $ {total} con Mercado Pago"
         fotos = {}
-        ejecutar_operacion(
-            orden.usuario,
-            "Registro de venta",
-            f"Total $ {total} con Mercado Pago",
-            orden.aprobar,
-            antes=lambda: fotos_de_la_venta(fotos, antes_de_la_orden(orden)),
-            despues=lambda venta: despues_de_la_venta(venta, fotos),
-        )
+        try:
+            ejecutar_operacion(
+                orden.usuario,
+                "Registro de venta",
+                detalle,
+                orden.aprobar,
+                antes=lambda: fotos_de_la_venta(fotos, antes_de_la_orden(orden)),
+                despues=lambda venta: despues_de_la_venta(venta, fotos),
+            )
+        except ValidationError as error:
+            if sin_stock(error):
+                anunciar_falla(orden, "Registro de venta", detalle, error)
+            raise
         return
 
     # El detalle del éxito lleva el código de la venta, que se conoce al final.
@@ -66,7 +73,9 @@ def aprobar_y_anunciar(orden):
         venta = confirmar_con_logs(
             orden.usuario, orden.reserva, orden.aprobar, lambda: antes_de_la_orden(orden)
         )
-    except ValidationError:
+    except ValidationError as error:
+        if sin_stock(error):
+            anunciar_falla(orden, "Confirmación de reserva", cod_reserva, error)
         raise
     except Exception as falla:
         registro.exception("No se pudo confirmar la reserva %s.", cod_reserva)
@@ -89,45 +98,64 @@ def aprobar_y_anunciar(orden):
     )
 
 
+def sin_stock(error):
+    """Si el rechazo de la aprobación es por falta de stock."""
+    return any(e.code == "orden_sin_stock" for e in error.error_list)
+
+
+def anunciar_falla(orden, operacion, detalle, error):
+    """Anuncia la operación como no realizada, a nombre de quien creó la orden."""
+    operacion_realizada.send_robust(
+        sender=None,
+        usuario=orden.usuario,
+        operacion=operacion,
+        detalle=detalle,
+        exito=False,
+        error=" ".join(error.messages),
+    )
+
+
 def procesar_aviso(cuerpo, firma):
     """
     Procesa un aviso de la pasarela: con la firma válida, aprueba o rechaza la
     orden. El monto y los productos salen siempre de la orden guardada, nunca
     del aviso.
 
-    Devuelve el código de la respuesta: 403 si la firma no es válida, 400 si el
-    aviso no tiene el formato esperado, 404 si la orden no existe, 500 si el
-    registro falló de forma inesperada (la pasarela reintenta) y 200 en los
-    demás casos, también si la orden ya no estaba pendiente o venció (así la
-    pasarela no lo reenvía).
+    Devuelve el código de la respuesta y, si el pago no se pudo registrar por
+    falta de stock, el mensaje del error (si no, None). El código es 403 si la
+    firma no es válida, 400 si el aviso no tiene el formato esperado, 404 si la
+    orden no existe, 500 si el registro falló de forma inesperada o por falta
+    de stock (la pasarela reintenta) y 200 en los demás casos, también si la
+    orden ya no estaba pendiente o venció (así la pasarela no lo reenvía).
     """
     if not firma_valida(cuerpo, firma):
         registro.warning("Aviso de la pasarela rechazado: la firma no es válida.")
-        return 403
+        return 403, None
     try:
         datos = json.loads(cuerpo)
     except ValueError:
-        return 400
+        return 400, None
     # Los datos del aviso se controlan con el formulario; los demás se ignoran.
     form = AvisoPasarelaForm(datos if isinstance(datos, dict) else {})
     if not form.is_valid():
-        return 400
+        return 400, None
     estado = form.cleaned_data["estado"]
     orden = OrdenPago.objects.filter(clave_cobro=form.cleaned_data["orden"]).first()
     if orden is None:
-        return 404
+        return 404, None
 
     try:
         if estado == "rechazado":
             orden.terminar(OrdenPago.Estado.RECHAZADA)
         else:
             aprobar_y_anunciar(orden)
-    except ValidationError:
+    except ValidationError as error:
+        if sin_stock(error):
+            return 500, " ".join(error.messages)
         # Ya no estaba pendiente o venció: no se registra nada.
-        pass
     except Exception:
-        return 500
-    return 200
+        return 500, None
+    return 200, None
 
 
 def orden_del_cajero(request):
@@ -157,7 +185,7 @@ def segun_el_estado(request, orden):
     }
     return ventana_de_carga(
         request,
-        [(codigo, cantidad) for codigo, cantidad in orden.cargas],
+        orden.cargas_de_la_orden(),
         aviso=avisos.get(orden.estado),
         metodo_de_pago="Mercado Pago",
         comentario=orden.comentario or "",
@@ -213,8 +241,11 @@ def simular_pago(request):
     orden = form.cleaned_data["orden"]
     resultado = form.resultado_elegido()
     cuerpo = json.dumps({"orden": str(orden.clave_cobro), "estado": resultado}).encode()
-    if procesar_aviso(cuerpo, firmar_aviso(cuerpo)) == 500:
-        messages.error(request, "No se pudo registrar la venta. Intente nuevamente.")
+    codigo, sin_stock_mensaje = procesar_aviso(cuerpo, firmar_aviso(cuerpo))
+    if codigo == 500:
+        messages.error(
+            request, sin_stock_mensaje or "No se pudo registrar la venta. Intente nuevamente."
+        )
         respuesta = HttpResponse()
         respuesta["HX-Refresh"] = "true"
         return respuesta
@@ -229,4 +260,5 @@ def aviso_pasarela(request):
     El webhook: la pasarela avisa el resultado del pago. No tiene sesión ni el
     token CSRF; en su lugar, el aviso viene firmado (encabezado X-Firma).
     """
-    return HttpResponse(status=procesar_aviso(request.body, request.headers.get("X-Firma")))
+    codigo, _ = procesar_aviso(request.body, request.headers.get("X-Firma"))
+    return HttpResponse(status=codigo)

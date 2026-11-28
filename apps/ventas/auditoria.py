@@ -6,16 +6,12 @@ items como renglones, y los productos que se lleva una venta, como afectados.
 También registra los dos logs de la confirmación de una reserva, juntos.
 """
 
-from decimal import Decimal
-
 from django.core.exceptions import ValidationError
 from django.db import transaction
 
 from apps.auditoria.servicios import agregar_afectado, instancia, registrar_log
 from apps.inventario.auditoria import datos_del_producto
 from apps.inventario.models import Producto
-
-CENTAVOS = Decimal("0.01")
 
 
 def renglones(objeto, sin):
@@ -47,32 +43,15 @@ def de_los_productos(codigos):
 
 def antes_de_la_orden(orden):
     """
-    Los productos de la orden de Mercado Pago como estaban antes de crearla:
-    el stock actual más lo que apartó la orden, y sus lotes con lo que la
-    orden sacó de cada uno sumado otra vez.
+    Los productos de la orden de Mercado Pago como están antes de aprobarse el
+    pago, leídos de la base: la orden no descontó nada, así que la diferencia
+    con el después es lo que se lleva la venta. Los de la orden de una reserva
+    son los de la reserva.
     """
-    apartado = {}
-    for item in orden.items:
-        apartado[item["cod_producto"]] = apartado.get(item["cod_producto"], Decimal("0")) + Decimal(
-            item["cantidad"]
-        )
-    productos = de_los_productos(apartado)
-    for codigo, datos in productos.items():
-        datos["cant_stock"] = str(
-            (Decimal(datos["cant_stock"]) + apartado[codigo]).quantize(CENTAVOS)
-        )
-        if "lotes" not in datos:
-            continue
-        por_fecha = {
-            lote["fecha_expiracion"]: Decimal(lote["cant_unidades"]) for lote in datos["lotes"]
-        }
-        for vence, unidades in (orden.lotes or {}).get(codigo, []):
-            por_fecha[vence] = por_fecha.get(vence, Decimal("0")) + Decimal(unidades)
-        datos["lotes"] = [
-            {"cant_unidades": str(unidades.quantize(CENTAVOS)), "fecha_expiracion": vence}
-            for vence, unidades in sorted(por_fecha.items())
-        ]
-    return productos
+    items = orden.reserva.items if orden.reserva_id is not None else orden.items
+    return de_los_productos(
+        list(dict.fromkeys(items.order_by("pk").values_list("cod_producto", flat=True)))
+    )
 
 
 def agregar_productos(anterior, posterior, antes):
