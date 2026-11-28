@@ -540,8 +540,10 @@ class TestFiltrosInventario:
 # ############################################################################
 
 
-class TestStockDeLasOrdenesVencidas:
-    def test_la_pantalla_vence_primero_las_ordenes(self, cliente, usuario, datos_paquete):
+class TestStockConLasOrdenesPendientes:
+    def test_la_pantalla_muestra_el_stock_con_las_ordenes_pendientes(
+        self, cliente, usuario, datos_paquete
+    ):
         """[CP-737]"""
         with freeze_time("2026-10-27 13:30:00") as reloj:  # 10:30 en la hora local
             tornillo = ProductoEmpaquetado.crear(**datos_paquete)
@@ -554,7 +556,8 @@ class TestStockDeLasOrdenesVencidas:
             reloj.move_to("2026-10-27 13:36:00")
             despues = pedir(cliente)
 
-        assert [p.cant_stock for p in antes.context["productos"]] == [38]
+        # El stock no baja mientras se espera el pago.
+        assert [p.cant_stock for p in antes.context["productos"]] == [40]
         assert pendiente == "Pendiente"
         assert [p.cant_stock for p in despues.context["productos"]] == [40]
         assert OrdenPago.objects.get(pk=orden.pk).estado == "Vencida"

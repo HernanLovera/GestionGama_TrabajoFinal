@@ -109,6 +109,7 @@ Los casos y las decisiones continúan la numeración global (CP-1141 y D-583 en 
 | D-923 | **La limpieza de los casos** (respuestas 270 y 271 del autor, 17/11/2026; como D-909, D-913, D-917 y D-920). Se quita, con su prueba, CP-1191 (los botones de cada usuario), que ya cubren CP-1242 (Modificar roles) y CP-1254 (Dar de baja usuario). Pasan a ser pasos del caso que queda: CP-1145 a CP-1144, CP-1159 a CP-1158, CP-1183 a CP-1182 y CP-1266 a CP-1265. Quedan separados CP-1133 y CP-1178, CP-1179 y CP-1303, la misma situación en operaciones distintas (solo el gerente, el correo que no sale, la falla inesperada) y la misma regla en el modelo y en la pantalla. Se quita además, con su prueba, CP-1189 (las consultas no se anuncian: no es suficientemente significativo, como CP-861 de clientes y CP-1081 de roles; respuesta 284). |
 | D-948 | **El recorrido completo de cada caso de uso** (pedido del autor, 17/11/2026; respuestas 359 a 367; como D-905 y D-906). Un caso por CU (CU-42 y CU-48) que recorre su secuencia típica entera por las pantallas reales, desde donde empieza hasta el final, y verifica lo que muestra cada paso, la postcondición en la base, el mensaje de éxito, el anuncio y los correos. No compara los textos palabra por palabra (respuesta 366): eso lo cubren los demás casos. Las excepciones y las secuencias alternativas quedan afuera. Verifican el funcionamiento actual: donde el TF todavía no tiene aplicadas las correcciones pendientes, siguen lo decidido al implementar cada CU (esas decisiones están en sus referencias). Las pruebas están en los archivos existentes del módulo (`test_confirmar_registro.py` y `test_google.py`, sección 20). |
 | D-1007 | **El filtro de estado de la pantalla de usuarios, con botones** (pedido del autor, respuestas 561 y 562, 19/11/2026; cambia D-607). En lugar del desplegable, botones de opción como en ventas y en pedidos, debajo de la fila de la búsqueda (que conserva &quot;Buscar por&quot;): &quot;Todos&quot; (marcado de entrada), &quot;Pendientes&quot;, &quot;Activos&quot; e &quot;Inactivos&quot;. En esa fila, el botón &quot;Limpiar filtros&quot;: vacía la búsqueda, vuelve &quot;Buscar por&quot; a Nombre, deja marcado &quot;Todos&quot; y vuelve a pedir la lista. En la dirección el estado viaja igual que antes (`estado=Pendiente`): CP-1186 no cambia. Los botones, en CP-1870. |
+| D-1300 | **Mi cuenta sin la pestaña &quot;Configuración&quot;** (respuestas 1256 a 1258 del autor, 27/11/2026; modifica D-698). Se quitan la pestaña &quot;Configuración&quot; y su panel vacío. La columna de pestañas se mantiene con la pestaña &quot;Mi cuenta&quot; sola, abierta al empezar, para que en el futuro agregar una pestaña sea solo sumar su botón y su panel: por eso siguen la función `mostrarPestanaMiCuenta(boton)` y las reglas de las pestañas. Tocar &quot;Mi cuenta&quot; la deja marcada y muestra su panel, con los datos de la cuenta, sin ir al servidor. En CP-1303. |
 
 ---
 
@@ -1473,18 +1474,18 @@ Los casos y las decisiones continúan la numeración global (CP-1141 y D-583 en 
 <tr><th align="left">Estado de la prueba</th><td colspan="2">Aprobada</td></tr>
 </table>
 
-#### CP-1303 — Las pestañas de Mi cuenta
+#### CP-1303 — La pestaña de Mi cuenta
 
 <table style="width:100%">
 <tr><th colspan="3" align="left">Identificador del caso de prueba (CP-1303)</th></tr>
-<tr><th align="left">Título</th><td colspan="2">Las pestañas de Mi cuenta</td></tr>
-<tr><th align="left">Descripción</th><td colspan="2">Verifica las dos pestañas, que Mi cuenta esté abierta al empezar y que Configuración esté vacía.</td></tr>
+<tr><th align="left">Título</th><td colspan="2">La pestaña de Mi cuenta</td></tr>
+<tr><th align="left">Descripción</th><td colspan="2">Verifica que la pestaña Mi cuenta esté abierta al empezar, con su panel y los datos a la vista, y que al tocarla se marque y muestre su panel sin ir al servidor.</td></tr>
 <tr><th align="left">Tipo de prueba</th><td colspan="2">Integración (vista, formulario, plantilla, modelo y anuncios), caja negra</td></tr>
-<tr><th align="left">Referencias</th><td colspan="2">D-698</td></tr>
+<tr><th align="left">Referencias</th><td colspan="2">D-698, D-1300</td></tr>
 <tr><th align="left">Precondición</th><td colspan="2">Hay una sesión iniciada con Juan Pérez (DNI 30123456, juan@gama.com, teléfono 3874123456, dirección &quot;Av. Belgrano 1250, Salta&quot;, contraseña &quot;Ferre#2026&quot;), activo, con los roles Empleado y Cajero.</td></tr>
 <tr><th align="left">Datos de prueba</th><td colspan="2">Existe además el gerente, Ricardo Lovera (DNI 11222333).</td></tr>
 <tr><th rowspan="2" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>Pedir Mi cuenta.</td></tr>
-<tr><th align="left">Resultado esperado</th><td colspan="2">La ventana tiene las pestañas &quot;Mi cuenta&quot; (marcada como abierta) y &quot;Configuración&quot;, cada una con su panel: el de Mi cuenta, visible, con los datos; el de Configuración, oculto y vacío. Las dos cambian de panel sin ir al servidor.</td></tr>
+<tr><th align="left">Resultado esperado</th><td colspan="2">La ventana tiene una pestaña, &quot;Mi cuenta&quot;, marcada como abierta, y su panel, visible, con los datos de la cuenta. Al tocar la pestaña, la función de las pestañas la marca como abierta y muestra su panel, sin ir al servidor.</td></tr>
 <tr><th align="left">Estado de la prueba</th><td colspan="2">Aprobada</td></tr>
 </table>
 
@@ -2446,6 +2447,7 @@ Los casos y las decisiones continúan la numeración global (CP-1141 y D-583 en 
 | D-948 | CP-1701, CP-1702 |
 | RNF-12 | CP-2269 |
 | D-1297 (en docs/general/pruebas/PRUEBAS_general.md) | CP-2269 |
+| D-1300 | CP-1303 |
 
 Decisiones generales, que no prueba un caso en particular y por eso no están en la tabla: el plan del módulo, D-583, D-594 y D-603; cómo se prueba, D-593, D-602, D-649, D-657, D-665, D-674, D-689 y D-697.
 

@@ -279,6 +279,19 @@
                 {% endif %}
 
                 <div class="modal-acciones">
+                    {# Boton extra: completa el formulario con datos de prueba, sin dar el alta. #}
+                    <button type="button" class="btn-icono btn-autocompletar"
+                            onclick="autocompletarAlta()"
+                            title="Completar con datos de prueba"
+                            aria-label="Completar con datos de prueba">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                             stroke-width="1.5" aria-hidden="true">
+                            <path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"></path>
+                            <polyline points="14 2 14 8 20 8"></polyline>
+                            <line x1="8" y1="13" x2="16" y2="13"></line>
+                            <line x1="8" y1="17" x2="16" y2="17"></line>
+                        </svg>
+                    </button>
                     <button type="submit" class="btn btn-primario">Agregar</button>
                     <button type="button" class="btn btn-secundario"
                             onclick="cerrarModal()">Cancelar</button>
@@ -324,4 +337,25 @@
     // Se ejecuta al cargar el modal para reflejar el estado de la casilla, que
     // puede venir marcada si el envio anterior fallo la validacion.
     alternarCodigoFraccionado();
+
+    /**
+     * Completa el formulario con datos de prueba fijos, sin enviarlo: el alta
+     * se hace recien con "Agregar". La marca, el modelo, la categoria, el
+     * tamano, la medicion, el umbral y la reposicion quedan como estaban.
+     *
+     * Las casillas se marcan antes del codigo del fraccionado, porque ese campo
+     * se habilita al marcar "Fraccionable" y se vacia al desmarcarla.
+     */
+    function autocompletarAlta() {
+        document.getElementById("id_nombre").value = "Producto de prueba";
+        document.getElementById("id_cod_producto").value = "P1234";
+        document.getElementById("id_cant_stock").value = "100";
+        document.getElementById("id_precio_compra").value = "5500";
+        document.getElementById("id_cant_paquete").value = "20";
+
+        document.getElementById("id_es_expirable").checked = true;
+        document.getElementById("id_es_fraccionable").checked = true;
+        alternarCodigoFraccionado();
+        document.getElementById("id_cod_fraccionable").value = "P1234F";
+    }
 </script>

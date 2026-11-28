@@ -2,10 +2,11 @@
   MI CUENTA - Gestion Gama
   ----------------------------------------------------------------------------
   La ventana con la informacion de la cuenta del usuario que tiene la sesion
-  iniciada, sin la contrasena, y sus roles. A la izquierda, las pestanas "Mi
-  cuenta" (los datos) y "Configuracion" (por ahora vacia), que se cambian sin
-  ir al servidor. Desde aca se piden los cambios ("Modificar datos"); la X de
-  arriba cierra la ventana.
+  iniciada, sin la contrasena, y sus roles. A la izquierda, la columna de
+  pestanas, por ahora solo con "Mi cuenta" (los datos): para agregar otra
+  alcanza con sumar su boton y su panel, que se cambian sin ir al servidor.
+  Desde aca se piden los cambios ("Modificar datos"); la X de arriba cierra
+  la ventana.
 
   Si la cuenta no esta vinculada a Google, "Vincular cuenta de Google" es un
   enlace comun (no de HTMX), porque se sale del sistema hacia Google; si ya
@@ -29,8 +30,6 @@
                 <div class="mi-cuenta-pestanas">
                     <button type="button" class="mi-cuenta-pestana activa"
                             data-panel="panel-mi-cuenta" onclick="mostrarPestanaMiCuenta(this)">Mi cuenta</button>
-                    <button type="button" class="mi-cuenta-pestana"
-                            data-panel="panel-configuracion" onclick="mostrarPestanaMiCuenta(this)">Configuración</button>
                 </div>
 
                 <div class="mi-cuenta-panel" id="panel-mi-cuenta">
@@ -96,8 +95,6 @@
                                 data-sin-carga>Modificar datos</button>
                     </div>
                 </div>
-
-                <div class="mi-cuenta-panel" id="panel-configuracion" hidden></div>
             </div>
         </div>
     </div>

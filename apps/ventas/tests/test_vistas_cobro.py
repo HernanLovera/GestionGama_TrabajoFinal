@@ -189,7 +189,7 @@ def esperando(navegador, productos):
     """
     Se cargaron 2 unidades de TOR001, se eligió Mercado Pago con el comentario
     "Retira en mostrador" y se confirmó: la orden quedó pendiente (vence a las
-    10:35) y TOR001 con 38. Devuelve la confirmación.
+    10:35) y TOR001 siguió con 40 (2 en cobro). Devuelve la confirmación.
     """
     return confirmar_con_mercado_pago(navegador, cargar(navegador, ("TOR001", "2")))
 
@@ -213,7 +213,7 @@ class TestConfirmarConMercadoPago:
         orden = la_orden()
         assert (orden.estado, orden.usuario) == ("Pendiente", ana)
         assert orden.fecha_hora_vencimiento == momento(27, 10, 35)
-        assert stock("TOR001") == 38
+        assert stock("TOR001") == 40
         assert "tornillo 6 mm 2 $ 224,00 20 % $ 358,40" in visible
         assert all(
             dato in visible
@@ -302,7 +302,7 @@ class TestElResultadoDelCobro:
         assert respuesta.status_code == 204
         assert respuesta.content == b""
         assert la_orden().estado == "Pendiente"
-        assert stock("TOR001") == 38
+        assert stock("TOR001") == 40
         assert anuncios == []
 
     def test_simular_el_pago_aprobado(self, navegador, reloj, ana, clave, anuncios):
@@ -325,7 +325,7 @@ class TestElResultadoDelCobro:
         )
         assert str(venta.clave_cobro) == clave
         assert la_orden().estado == "Aprobada"
-        assert stock("TOR001") == 38
+        assert stock("TOR001") == 38  # se descuenta al aprobar
         assert respuesta.headers.get("HX-Refresh") == "true"
         assert [(a["usuario"], a["operacion"], a["detalle"], a["exito"]) for a in anuncios] == [
             (ana, "Registro de venta", "Total $ 358,40 con Mercado Pago", True)
@@ -481,7 +481,7 @@ class TestElWebhook:
             r.levelname == "WARNING" and r.name.startswith("apps.ventas") for r in caplog.records
         )
         assert la_orden().estado == "Pendiente"
-        assert stock("TOR001") == 38
+        assert stock("TOR001") == 40
         assert not Venta.objects.exists()
         assert anuncios == []
 
@@ -522,7 +522,7 @@ class TestElWebhook:
 
         assert respuesta.status_code == esperado
         assert la_orden().estado == "Pendiente"
-        assert stock("TOR001") == 38
+        assert stock("TOR001") == 40
         assert not Venta.objects.exists()
         assert anuncios == []
 
@@ -558,7 +558,7 @@ class TestAccesoAlCobro:
             assert ROTO in texto(respuesta)
             assert cargadas(respuesta) == []
         assert set(OrdenPago.objects.values_list("estado", flat=True)) == {"Pendiente"}
-        assert stock("TOR001") == 37
+        assert stock("TOR001") == 40
         assert not Venta.objects.exists()
 
     def test_sin_sesion(self, clave):

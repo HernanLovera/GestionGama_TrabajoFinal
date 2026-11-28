@@ -22,6 +22,8 @@ from apps.ventas.servicios import (
     cancelar_reservas_vencidas,
     producto_en_cobro_pendiente,
     producto_en_reserva_pendiente,
+    unidades_en_cobro,
+    unidades_en_cobro_por_lote,
     unidades_reservadas,
     unidades_reservadas_por_lote,
     vencer_cobros_pendientes,
@@ -906,7 +908,8 @@ class Producto(models.Model):
         """
         Descuenta unidades de los lotes, desde el que vence primero, salteando
         las unidades de cada lote reservadas por las reservas pendientes con
-        descuento por expiración (las reservas por plazo no ocupan lotes); si un
+        descuento por expiración (las reservas por plazo no ocupan lotes) y las
+        apartadas por los cobros con Mercado Pago pendientes; si un
         lote no alcanza, sigue con el siguiente, y el que queda sin unidades se
         elimina. Si se pide más de lo que hay sin reservar (hay unidades sin
         cargar), descuenta todo lo que puede y sigue, sin error: el stock ya
@@ -921,6 +924,8 @@ class Producto(models.Model):
         pendiente = Decimal(cantidad)
         descontados = []
         reservadas = unidades_reservadas_por_lote(self)
+        for vence, unidades in unidades_en_cobro_por_lote(self).items():
+            reservadas[vence] = reservadas.get(vence, 0) + unidades
         with transaction.atomic():
             for lote in self.lotes.select_for_update().order_by("fecha_expiracion", "pk"):
                 if pendiente <= 0:
@@ -956,30 +961,6 @@ class Producto(models.Model):
             else:
                 lote.cant_unidades -= Decimal(cantidad)
                 lote.save()
-            actualizar_descuento_expiracion(self, None, timezone.localdate())
-
-    def devolver_a_lotes(self, lotes):
-        """
-        Devuelve a los lotes las unidades que se les descontaron, cuando vuelven
-        al stock (por ejemplo, una orden de Mercado Pago que no se aprobó). Recibe
-        pares (fecha de vencimiento, cantidad): suma la cantidad al lote de esa
-        fecha o, si ya no existe, lo vuelve a crear, aunque la fecha haya pasado
-        (lo elimina después la venta siguiente o la tarea diaria). No cambia el
-        stock. En un producto no expirable o dado de baja no hace nada.
-        """
-        if self.baja or not self.es_expirable or not lotes:
-            return
-        with transaction.atomic():
-            for vence, cantidad in lotes:
-                lote = self.lotes.filter(fecha_expiracion=vence).first()
-                if lote is None:
-                    Lote.objects.create(
-                        producto=self, cant_unidades=cantidad, fecha_expiracion=vence
-                    )
-                else:
-                    lote.cant_unidades += cantidad
-                    lote.save()
-            # Sin los lotes de antes: devolver unidades no vuelve a mandar la promoción.
             actualizar_descuento_expiracion(self, None, timezone.localdate())
 
     def quitar_lotes_vencidos(self, fecha=None):
@@ -1393,7 +1374,7 @@ class ProductoEmpaquetado(Producto):
             raise ValidationError(
                 {"cantidad_a_fraccionar": "La cantidad a fraccionar debe ser al menos 1."}
             )
-        if cantidad > self.cant_stock - unidades_reservadas(self):
+        if cantidad > self.cant_stock - unidades_reservadas(self) - unidades_en_cobro(self):
             raise ValidationError(
                 {"cantidad_a_fraccionar": "La cantidad a fraccionar supera el stock disponible."}
             )

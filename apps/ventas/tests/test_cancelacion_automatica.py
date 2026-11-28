@@ -752,7 +752,7 @@ class TestUnidadesReservadas:
         assert reservadas(datos, en_hora(2026, 11, 12, 9)) == (Decimal("0"), Decimal("0"))
         assert estados() == PENDIENTES
 
-    def test_una_reserva_con_un_cobro_en_curso_no_cuenta(self, datos, pasarela):
+    def test_una_reserva_con_un_cobro_en_curso_sigue_reservada(self, datos, pasarela):
         """[CP-1662]"""
         diez = en_hora(2026, 11, 10, 10)
         with freeze_time(diez):
@@ -760,8 +760,10 @@ class TestUnidadesReservadas:
                 datos.cajero, Reserva.objects.get(pk=datos.primera.pk)
             )
         datos.tornillos.refresh_from_db()
-        assert datos.tornillos.cant_stock == Decimal("28")
-        assert servicios.unidades_reservadas(datos.tornillos, ahora=diez) == Decimal("0")
+        assert datos.tornillos.cant_stock == Decimal("30")
+        assert servicios.unidades_reservadas(datos.tornillos, ahora=diez) == Decimal("2")
+        # La orden de una reserva no suma nada en cobro.
+        assert servicios.unidades_en_cobro(datos.tornillos) == Decimal("0")
 
         with freeze_time(diez):
             orden.terminar(OrdenPago.Estado.CANCELADA)

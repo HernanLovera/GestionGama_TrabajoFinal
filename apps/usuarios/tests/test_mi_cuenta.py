@@ -292,10 +292,11 @@ class TestLaConsulta:
             "Sin roles asignados."
         ]
 
-    def test_las_pestanas(self, cliente, perez):
+    def test_la_pestana(self, cliente, perez):
         """[CP-1303]"""
         crudo = consulta(cliente).content.decode()
 
+        # Una sola pestaña, abierta, que al tocarla llama a la función con su panel.
         pestanas = re.findall(
             r'<button type="button" class="mi-cuenta-pestana( activa)?"\s+'
             r'data-panel="([^"]+)"\s+onclick="mostrarPestanaMiCuenta\(this\)">\s*([^<]*?)\s*</button>',
@@ -303,16 +304,25 @@ class TestLaConsulta:
         )
         assert [(texto_pestana, bool(activa)) for activa, _, texto_pestana in pestanas] == [
             ("Mi cuenta", True),
-            ("Configuración", False),
         ]
-        (_, mi_cuenta, _), (_, configuracion, _) = pestanas
+        ((_, mi_cuenta, _),) = pestanas
+
+        # Su panel, a la vista (sin hidden), con los datos de la cuenta.
         abierto = re.search(rf'<div class="mi-cuenta-panel" id="{mi_cuenta}">', crudo)
         assert abierto
         assert "mi-cuenta-datos" in crudo[abierto.end() :]
-        assert re.search(
-            rf'<div class="mi-cuenta-panel" id="{configuracion}" hidden>\s*</div>', crudo
+
+        # La función marca la pestaña tocada y muestra solo su panel, sin ir al servidor.
+        funcion = re.search(
+            r"function mostrarPestanaMiCuenta\(boton\) \{(.*?)\n        \}", crudo, re.S
         )
-        assert "function mostrarPestanaMiCuenta(boton)" in crudo
+        assert funcion
+        cuerpo = funcion.group(1)
+        assert 'document.querySelectorAll(".mi-cuenta-pestana")' in cuerpo
+        assert "const activa = pestana === boton;" in cuerpo
+        assert 'pestana.classList.toggle("activa", activa);' in cuerpo
+        assert "document.getElementById(pestana.dataset.panel).hidden = !activa;" in cuerpo
+        assert "htmx" not in cuerpo and "fetch" not in cuerpo
 
 
 @pytest.mark.django_db

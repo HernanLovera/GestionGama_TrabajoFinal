@@ -2338,7 +2338,8 @@ class TestCobrosPendientes(CobrosPendientes):
     def test_fraccionar_vence_primero_las_ordenes(self, reloj, cajero, bolsa):
         """[CP-736]"""
         orden = OrdenPago.crear(cajero, [("CEM001", Decimal("10"))], "")
-        assert stock_en_la_base(bolsa) == 0
+        # La orden no descuenta el stock: las 10 bolsas quedan en cobro.
+        assert stock_en_la_base(bolsa) == 10
         reloj.move_to("2026-10-27 13:36:00")
 
         ProductoEmpaquetado.objects.get(pk=bolsa.pk).fraccionar(1)
@@ -2378,7 +2379,7 @@ class TestBajaYOrdenSimultaneas(CobrosPendientes):
             "No se puede dar de baja: el producto está en un cobro pendiente."
         ]
         leido = Producto.objects.get(pk=tornillo.pk)
-        assert (leido.baja, leido.cant_stock) == (False, 38)
+        assert (leido.baja, leido.cant_stock) == (False, 40)
 
     def test_la_orden_espera_a_la_baja(self, cajero, tornillo):
         """[CP-735]"""
@@ -2567,37 +2568,6 @@ class TestModificacionesConElStockDeLaBase(ModificacionesSimultaneas):
             "Bolsa de cemento 25 kg - a granel",
             50,
         )
-
-
-class TestModificacionConUnaOrdenVencida(ModificacionesSimultaneas):
-    @pytest.fixture(autouse=True)
-    def reloj(self):
-        with freeze_time("2026-11-10 13:30:00") as congelado:  # 10:30 en la hora local
-            yield congelado
-
-    def test_la_modificacion_no_descuenta_lotes_si_el_stock_subio(
-        self, reloj, cajero, bolsa, descuento
-    ):
-        """[CP-1021]"""
-        orden = OrdenPago.crear(cajero, [("CEM001", Decimal("2"))], "")
-        assert lotes_de(descuento) == [(Decimal("2"), 60), (Decimal("6"), 90)]
-        antes = leido(bolsa)
-        assert antes.cant_stock == 8
-        reloj.move_to("2026-11-10 13:36:00")
-
-        OrdenPago.vencer_pendientes()
-        assert OrdenPago.objects.get(pk=orden.pk).estado == "Vencida"
-        assert leido(bolsa).cant_stock == 10
-        assert lotes_de(descuento) == [(Decimal("4"), 60), (Decimal("6"), 90)]
-
-        antes.modificar(**datos_modificacion(antes, nombre="Bolsa de cemento portland 25 kg"))
-
-        en_la_base = leido(bolsa)
-        assert (en_la_base.nombre, en_la_base.cant_stock) == (
-            "Bolsa de cemento portland 25 kg",
-            10,
-        )
-        assert lotes_de(descuento) == [(Decimal("4"), 60), (Decimal("6"), 90)]
 
 
 @pytest.mark.django_db(transaction=True)

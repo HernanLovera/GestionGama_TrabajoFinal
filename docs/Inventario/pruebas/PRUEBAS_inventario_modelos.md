@@ -165,7 +165,7 @@ Resuelven contradicciones o vacíos de la documentación. Tienen prioridad sobre
 | D-712 | **Qué productos admiten la carga** (decisión del autor, 13/11/2026). `cargar_lotes` se rechaza, con un error general y sin cambiar nada, en un producto no expirable (&quot;El producto no es expirable.&quot;) y en uno dado de baja (&quot;El producto está dado de baja.&quot;; antes, &quot;El descuento está dado de baja.&quot;). |
 | D-713 | **Los lotes de un producto dado de baja quedan congelados** (decisión del autor, 13/11/2026; reemplaza D-269 en lo que se refiere a los lotes). Al dar de baja un producto expirable, sus lotes se conservan sin cambios: `descontar_lotes`, `descontar_del_lote`, `devolver_a_lotes` y `quitar_lotes_vencidos` no hacen nada (descontar devuelve una lista vacía) y la tarea diaria no lo procesa. Dar de baja un **descuento** ya no congela lotes: los lotes son del producto y se siguen cargando, descontando y venciendo como siempre; el descuento dado de baja solo deja de aplicarse. |
 | D-714 | **Descontar más de lo cargado** (decisión del autor, 13/11/2026; corrige D-161 y lo unifica con D-172). `descontar_lotes` descuenta hasta lo cargado: si se pide descontar más unidades que las que hay en los lotes (porque hay unidades sin cargar), descuenta todos los lotes y sigue, sin informar un error, porque el stock ya cambió. Antes había dos reglas: el método del descuento rechazaba (&quot;No hay tantas unidades cargadas en los lotes.&quot;) y el servicio que usa el sistema recortaba la cantidad antes de llamarlo, así que el rechazo nunca ocurría. Devuelve los lotes descontados, como pares (fecha de vencimiento, cantidad). |
-| D-715 | **Devolver unidades a los lotes** (`devolver_a_lotes(lotes)`, nombre aprobado por el autor, 13/11/2026; reemplaza al servicio `devolver_unidades_a_lotes` de descuentos, D-375). Recibe pares (fecha de vencimiento, cantidad), los que se descontaron al apartar el stock de una orden de Mercado Pago que no se aprobó: suma la cantidad al lote de esa fecha o, si ya no existe, lo vuelve a crear, aunque la fecha haya pasado (lo elimina después la venta siguiente o la tarea diaria). No cambia el stock. En un producto no expirable o dado de baja no hace nada. No pide la notificación de la promoción (D-717). |
+| D-715 | **(Deja de valer: D-1308 y D-1313, 27/11/2026: ya no se devuelve nada a los lotes.)** **Devolver unidades a los lotes** (`devolver_a_lotes(lotes)`, nombre aprobado por el autor, 13/11/2026; reemplaza al servicio `devolver_unidades_a_lotes` de descuentos, D-375). Recibe pares (fecha de vencimiento, cantidad), los que se descontaron al apartar el stock de una orden de Mercado Pago que no se aprobó: suma la cantidad al lote de esa fecha o, si ya no existe, lo vuelve a crear, aunque la fecha haya pasado (lo elimina después la venta siguiente o la tarea diaria). No cambia el stock. En un producto no expirable o dado de baja no hace nada. No pide la notificación de la promoción (D-717). |
 | D-716 | **Los servicios de lotes de descuentos se eliminan** (decisión del autor, 13/11/2026; reemplaza DEP-07c, DEP-07d y `devolver_unidades_a_lotes`). Los lotes ya no son de descuentos, así que inventario y ventas usan directamente las operaciones del producto: al disminuir el stock de un producto expirable activo (D-77), `descontar_lotes(diferencia)`; al fraccionar, `paquete.descontar_lotes(cantidad)` y, con lo descontado, `fraccionado.calcular_propuesta_lotes(...)`; ventas, `descontar_lotes`, `descontar_del_lote` y `devolver_a_lotes`. **Al fraccionar** un paquete expirable (su fraccionado también lo es), `fraccionar` devuelve siempre una lista como propuesta, tengan o no descuento el paquete y el fraccionado: los lotes de la propuesta, o una lista vacía si no se descontó ningún lote (el paquete no tenía lotes cargados); con un paquete no expirable, ninguna propuesta (`None`), como antes. |
 | D-717 | **El punto de contacto con descuentos: `actualizar_descuento_expiracion(producto, antes, fecha)`** (DEP-11, en `descuentos/servicios.py`; aprobado por el autor, 13/11/2026). Cuando cambian los lotes de un producto, el estado de su descuento por expiración y la promoción los resuelve descuentos. Lo llaman, al final y dentro de su misma transacción, las operaciones que cambian lotes: `cargar_lotes`, `descontar_lotes`, `descontar_del_lote`, `quitar_lotes_vencidos` (si quitó alguno) y `devolver_a_lotes`. `antes` son todos los lotes del producto antes del cambio, como {fecha de vencimiento: unidades}: solo los pasa `cargar_lotes`, la única que puede sumar unidades por vencer; las demás pasan `None`. Si el producto tiene un descuento por expiración no dado de baja, recalcula su estado con los lotes y la fecha (D-155, D-156) y, si recibió `antes`, pide la notificación de la promoción cuando hay dentro de la anticipación un lote que antes no estaba o más unidades de uno que estaba (D-455). Sin un descuento vigente, no hace nada. Si falla, la operación de lotes se deshace entera, también el stock (D-48). `devolver_a_lotes` pasa `None` por decisión del autor: avisar de nuevo mandaría otro enlace y anularía los anteriores (D-582). |
 | D-718 | **Las reservas que se quedan sin su lote.** Como hasta ahora, `cargar_lotes`, `quitar_lotes_vencidos` y la disminución de stock al guardar (D-77) piden a ventas, dentro de su transacción, que cancele las reservas que dejaron de tener su lote o su descuento vigente (`cancelar_reservas_obsoletas`); `descontar_lotes` y `descontar_del_lote` no lo piden: lo hace ventas al terminar la venta o la confirmación de la reserva. |
@@ -173,7 +173,7 @@ Resuelven contradicciones o vacíos de la documentación. Tienen prioridad sobre
 | D-720 | **El admin de los lotes** pasa al de inventario, solo de consulta, como antes (D-279): se ven el producto, la cantidad y la fecha de vencimiento; no se agregan, modifican ni borran lotes desde ahí. El admin de descuentos ya no tiene lotes. |
 | D-721 | **Los datos de ejemplo** (decisión del autor, 13/11/2026). `poblar_inventario` carga los lotes de todos los productos expirables activos con stock, con `cargar_lotes`: hasta tres lotes, fechados desde hoy, que suman el stock; en algunos se quita el último lote, para que queden unidades por cargar. Repetirlo no duplica lotes. `poblar_descuentos` ya no crea lotes (D-727). |
 | D-722 | **Los lotes que ya existen en la base** (decisión del autor, 13/11/2026). La migración pasa los lotes de cada descuento por expiración **no dado de baja** a su producto, con la misma cantidad y fecha. Los de los descuentos dados de baja se descartan: quedaron congelados, sin seguir las ventas, y no coinciden con el stock. Un producto expirable que queda sin lotes conserva su stock como unidades por cargar. Antes de aplicarla a la base real se hace un respaldo, con permiso del autor. |
-| D-723 | **Las pruebas que cambian** (como D-684). Las pruebas de las operaciones de lotes del documento del modelo de descuentos pasan a este documento con el mismo número (sección 25), con el producto en lugar del descuento: CP-312 a CP-321, CP-323 a CP-329, CP-341 a CP-348, CP-493, CP-507, CP-508, CP-525, CP-529, CP-629 a CP-631, CP-738 a CP-740 y CP-805 a CP-809. Esperan lo mismo que antes, salvo las que se reescriben por una regla nueva: CP-321 (D-712), CP-325 (D-714), CP-341 a CP-347 (D-713, D-716: con o sin descuento), CP-507 y CP-508 (D-713), CP-525 (D-719), CP-739 (D-713, D-715) y CP-807 (D-710). De este documento se reescriben CP-103 a CP-105, CP-120, CP-122 a CP-127, porque simulaban los servicios eliminados (D-716) o pedían un descuento (CP-125, encontrado al escribir las pruebas: simula que falla DEP-11 en lugar de DEP-07c). Del documento de pantallas de inventario se reescriben CP-490 a CP-492, que también simulaban DEP-07c: el paquete tiene sus lotes reales y, como la propuesta existe siempre (D-716), en CP-491 desaparece el caso del fraccionado sin descuento (era igual al de DEP-07b sin ventana). Del documento del modelo de ventas se reescribe CP-728: al cancelar una orden de Mercado Pago, las unidades vuelven a los lotes aunque el descuento esté dado de baja (D-713, D-715). En el resto de los documentos, donde una precondición dice que **el descuento** tiene lotes, se lee que **su producto** los tiene: el resultado esperado no cambia; las pruebas los cargan con las operaciones del producto. |
+| D-723 | **Las pruebas que cambian** (como D-684). Las pruebas de las operaciones de lotes del documento del modelo de descuentos pasan a este documento con el mismo número (sección 25), con el producto en lugar del descuento: CP-312 a CP-321, CP-323 a CP-329, CP-341 a CP-348, CP-493, CP-507, CP-508, CP-525, CP-529, CP-629 a CP-631 a CP-740 y CP-805 a CP-809. Esperan lo mismo que antes, salvo las que se reescriben por una regla nueva: CP-321 (D-712), CP-325 (D-714), CP-341 a CP-347 (D-713, D-716: con o sin descuento), CP-507 y CP-508 (D-713), CP-525 (D-719) (D-713, D-715) y CP-807 (D-710). De este documento se reescriben CP-103 a CP-105, CP-120, CP-122 a CP-127, porque simulaban los servicios eliminados (D-716) o pedían un descuento (CP-125, encontrado al escribir las pruebas: simula que falla DEP-11 en lugar de DEP-07c). Del documento de pantallas de inventario se reescriben CP-490 a CP-492, que también simulaban DEP-07c: el paquete tiene sus lotes reales y, como la propuesta existe siempre (D-716), en CP-491 desaparece el caso del fraccionado sin descuento (era igual al de DEP-07b sin ventana). Del documento del modelo de ventas se reescribe CP-728: al cancelar una orden de Mercado Pago, las unidades vuelven a los lotes aunque el descuento esté dado de baja (D-713, D-715). En el resto de los documentos, donde una precondición dice que **el descuento** tiene lotes, se lee que **su producto** los tiene: el resultado esperado no cambia; las pruebas los cargan con las operaciones del producto. |
 | D-724 | **Cómo se prueba.** Pruebas unitarias del modelo sobre la base de prueba, en un archivo nuevo, `apps/inventario/tests/test_lotes.py`, con el módulo de descuentos real, salvo en CP-1315 y CP-1316, que simulan el punto de contacto para verificar cuándo y con qué datos se lo llama y qué pasa si falla. La tarea, en `apps/inventario/tests/test_tareas.py` (nuevo), ejecutándola directamente con la fecha. La migración (CP-1322), llevando la base de prueba a la migración anterior, cargando los lotes como estaban y aplicando la nueva. Las fechas se reciben como dato; la de referencia es el 18/10/2026. |
 | D-879 | **Aplicar un precio de compra desde el gráfico de precios** (CU-40; CO-46 y su DSD; respuestas del autor, 15/11/2026; la pantalla, en el documento de pantallas de proveedores, D-870 a D-880). `ProductoEmpaquetado.aplicar_precio_compra(precio_compra, nombre=None)` cambia el precio de compra y, al guardar, se recalculan el precio de venta del paquete y el de su fraccionado. Con un nombre, cambia también el nombre del paquete y el de su fraccionado (&quot;&lt;nombre&gt; - a granel&quot;). Como la modificación (D-530), se hace con el producto bloqueado y releído: uno dado de baja mientras tanto no se modifica (&quot;No se puede modificar: el producto está dado de baja.&quot;). Todo en una transacción: si algo falla (el precio de venta superaría el máximo, el nombre del fraccionado superaría los 100 caracteres), no cambia nada. Devuelve el producto. |
 | D-898 | **La consulta pendiente real** (paso 7 del módulo de proveedores; respuestas del autor, 15/11/2026; la decisión completa está en <a href="../../Proveedores/pruebas/PRUEBAS_proveedores_pantallas.md">PRUEBAS_proveedores_pantallas.md</a>). `producto_en_consulta_pendiente` (DEP-02) deja de ser provisoria (D-679): un empaquetado está en una consulta pendiente si es un item de alguna consulta de disponibilidad con estado Pendiente. CP-107 deja de estar omitida: arma su consulta con la operación real (`Consulta.consultar`, CU-32). |
@@ -183,6 +183,7 @@ Resuelven contradicciones o vacíos de la documentación. Tienen prioridad sobre
 | D-940 | **Descontar los lotes salteando lo reservado** (reserva pasiva, paso 2, D-928 en el documento del modelo de ventas; respuestas 312 y 315). `descontar_lotes` descuenta, desde el lote que vence primero, solo las unidades que cada lote tiene sin reservar: deja las unidades reservadas por las reservas pendientes con descuento por expiración, que guardan su lote (`unidades_reservadas_por_lote`, D-930 en ventas). Por ejemplo, con 4 lotes de 5 y una reserva de 5 unidades del primero y 1 del segundo, una venta de 4 las toma del segundo y, si necesita más, sigue con el tercero y el cuarto. Una reserva por plazo no ocupa lotes: sus unidades salen de los lotes desde el que vence primero, como siempre; mientras el stock alcance, no importa de qué lote (respuesta 315). Lo usan la venta, la orden de Mercado Pago y, en el paso 3, el fraccionamiento. Si no alcanzan las unidades sin reservar (unidades sin cargar), sigue como antes, sin error. Por eso una venta (o una orden de Mercado Pago) ya no termina un lote reservado ni cancela su reserva; la cancelación por un lote eliminado sigue valiendo para las demás operaciones (cargar los lotes, quitar los vencidos, modificar el descuento). Al confirmar una reserva por plazo, sus unidades también salen del lote no reservado que vence primero (respuesta 319 d). Cambian, por esto, CP-950, CP-953, CP-983 y CP-1008 (en el documento del modelo de ventas). |
 | D-941 | **Fraccionar solo lo no reservado** (reserva pasiva, paso 3, D-928 en el documento del modelo de ventas; respuestas 294 a y 327). `fraccionar` cancela antes las reservas vencidas (`cancelar_reservas_vencidas`, como la venta, D-937 en ventas) y, al descontar los paquetes, controla que la cantidad no supere los disponibles: el stock del paquete menos sus unidades reservadas (`unidades_reservadas`, D-929 en ventas). Si los supera, el error es el de siempre (&quot;La cantidad a fraccionar supera el stock disponible.&quot;), y no cambia nada. Los lotes del paquete ya saltean lo reservado (D-940). Las pruebas, en `apps/ventas/tests/test_reserva_pasiva.py`, porque necesitan reservas (como D-938 en ventas). |
 | D-1000 | **Aumentar el stock de un empaquetado** (paso 1 de pedidos; respuesta del autor 535, 19/11/2026). `ProductoEmpaquetado.aumentar_stock(cantidad)`: con el producto bloqueado y releído, suma la cantidad (un entero mayor a 0: &quot;La cantidad a aumentar debe ser mayor a 0.&quot;, como el del fraccionado) y guarda, lo que recalcula el estado del stock; suma sobre el stock de la base, aunque haya cambiado después de leer el producto (CP-1853 paso 3, respuesta 544). No controla la baja: la usa recibir un pedido, y mientras el pedido está pendiente sus productos no se pueden dar de baja (respuesta del autor 541). En los que vencen no crea lotes: las unidades nuevas quedan por cargar, y la carga la pide la pantalla (como el alta y el fraccionamiento, con `solicitar_carga_de_lotes`). Si algo falla, no cambia nada. La usa recibir un pedido (D-995 en el documento del modelo de pedidos). |
+| D-1313 | **La baja, el fraccionamiento y los lotes con la orden pasiva** (D-1301 en el documento del modelo de ventas; cambia D-374, D-715, D-940 y D-941). La baja sigue rechazando un producto en un cobro pendiente (`producto_en_cobro_pendiente`, que consulta los items de las órdenes pendientes de las ventas comunes; una reserva con cobro ya la rechaza como reserva pendiente). `fraccionar` controla que la cantidad no supere los paquetes disponibles: el stock menos los reservados y los que están en un cobro pendiente. `descontar_lotes` saltea, además de lo reservado, lo apartado por los cobros pendientes de cada lote (`unidades_en_cobro_por_lote`). Se quita `devolver_a_lotes` (D-715): ya no se devuelve nada a los lotes. La baja, `fraccionar` y la pantalla de inventario siguen venciendo antes las órdenes pasadas de plazo, aunque vencerlas ya no cambia el stock. |
 
 ---
 
@@ -2314,18 +2315,18 @@ Cada caso pertenece a una sección temática (ver 6.2). Los casos agregados desp
 <tr><th align="left">Estado de la prueba</th><td colspan="2">Aprobada</td></tr>
 </table>
 
-#### CP-508 — Un producto dado de baja: sus lotes no se descuentan ni se devuelven
+#### CP-508 — Un producto dado de baja: sus lotes no se descuentan
 
 <table style="width:100%">
 <tr><th colspan="3" align="left">Identificador del caso de prueba (CP-508)</th></tr>
-<tr><th align="left">Título</th><td colspan="2">Un producto dado de baja: sus lotes no se descuentan ni se devuelven</td></tr>
+<tr><th align="left">Título</th><td colspan="2">Un producto dado de baja: sus lotes no se descuentan</td></tr>
 <tr><th align="left">Descripción</th><td colspan="2">Verifica que los lotes de un producto dado de baja no cambien.</td></tr>
 <tr><th align="left">Tipo de prueba</th><td colspan="2">Unitaria (modelo), caja negra</td></tr>
-<tr><th align="left">Referencias</th><td colspan="2">RNF-05; D-713, D-715, D-908</td></tr>
+<tr><th align="left">Referencias</th><td colspan="2">RNF-05; D-713, D-908, D-1313</td></tr>
 <tr><th align="left">Precondición</th><td colspan="2">Fecha de referencia (HOY): 18/10/2026.</td></tr>
 <tr><th align="left">Datos de prueba</th><td colspan="2">Existe el empaquetado expirable LAT004 (stock 30), dado de baja, con lotes de 10 (vence en 3 días) y 20 (en 60).</td></tr>
-<tr><th rowspan="4" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>Descontar 5 unidades de los lotes de LAT004.</td></tr><tr><td>2</td><td>Descontar 2 unidades del lote que vence en 60 días.</td></tr><tr><td>3</td><td>Devolver 5 unidades al lote que vence en 60 días.</td></tr>
-<tr><th align="left">Resultado esperado</th><td colspan="2">Paso 1: devuelve una lista vacía. En los tres pasos los lotes no cambian.</td></tr>
+<tr><th rowspan="3" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>Descontar 5 unidades de los lotes de LAT004.</td></tr><tr><td>2</td><td>Descontar 2 unidades del lote que vence en 60 días.</td></tr>
+<tr><th align="left">Resultado esperado</th><td colspan="2">Paso 1: devuelve una lista vacía. En los dos pasos los lotes no cambian.</td></tr>
 <tr><th align="left">Estado de la prueba</th><td colspan="2">Aprobada</td></tr>
 </table>
 
@@ -2726,11 +2727,11 @@ Cada caso pertenece a una sección temática (ver 6.2). Los casos agregados desp
 <tr><th align="left">Título</th><td colspan="2">La baja y una orden simultáneas se esperan</td></tr>
 <tr><th align="left">Descripción</th><td colspan="2">Verifica que la baja bloquee el producto: una orden en curso hace esperar a la baja, y una baja en curso hace esperar a la orden.</td></tr>
 <tr><th align="left">Tipo de prueba</th><td colspan="2">Integración (base de datos, dos conexiones simultáneas)</td></tr>
-<tr><th align="left">Referencias</th><td colspan="2">CU-03; D-374, D-367</td></tr>
+<tr><th align="left">Referencias</th><td colspan="2">CU-03; D-374, D-367, D-1313</td></tr>
 <tr><th align="left">Precondición</th><td colspan="2">Fecha y hora de referencia: martes 27/10/2026 10:30. Plazo del cobro: 5 minutos. Los módulos de ventas, descuentos, pedidos y proveedores son los reales, sin pedidos ni consultas pendientes.</td></tr>
 <tr><th align="left">Datos de prueba</th><td colspan="2">Fórmula vigente: IVA 21 % y ganancia 103 % (factor 2,24). Existen el usuario cajero1, TOR001 (Tornillo 6 mm, por unidades, precio de venta 224,00, stock 40) y la bolsa CEM001 (25 kg, stock 10) con su fraccionado CEM001F (89,60 el kg, stock 50 kg).</td></tr>
 <tr><th rowspan="3" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>Crear la orden de 2 unidades de TOR001 sin terminar su transacción; desde otra conexión, dar de baja TOR001; terminar la transacción de la orden.</td></tr><tr><td>2</td><td>En otra ejecución: dar de baja TOR001 sin terminar su transacción; desde otra conexión, crear la orden de 2 unidades de TOR001; terminar la transacción de la baja.</td></tr>
-<tr><th align="left">Resultado esperado</th><td colspan="2">Paso 1: la baja espera y después se rechaza por el cobro pendiente; TOR001 sigue activo, con 38. Paso 2: la orden espera y después se rechaza con El producto no fue encontrado.; TOR001 queda dado de baja, con 40.</td></tr>
+<tr><th align="left">Resultado esperado</th><td colspan="2">Paso 1: la baja espera y después se rechaza por el cobro pendiente; TOR001 sigue activo, con 40. Paso 2: la orden espera y después se rechaza con El producto no fue encontrado.; TOR001 queda dado de baja, con 40.</td></tr>
 <tr><th align="left">Estado de la prueba</th><td colspan="2">Aprobada</td></tr>
 </table>
 
@@ -2741,41 +2742,11 @@ Cada caso pertenece a una sección temática (ver 6.2). Los casos agregados desp
 <tr><th align="left">Título</th><td colspan="2">Fraccionar y dar de baja vencen primero las órdenes</td></tr>
 <tr><th align="left">Descripción</th><td colspan="2">Verifica que, aunque la tarea no haya corrido, fraccionar y dar de baja vencen antes las órdenes pasadas de plazo.</td></tr>
 <tr><th align="left">Tipo de prueba</th><td colspan="2">Integración (inventario con ventas reales), caja negra (partición de equivalencias)</td></tr>
-<tr><th align="left">Referencias</th><td colspan="2">CU-03; CU-25; D-371, D-374</td></tr>
+<tr><th align="left">Referencias</th><td colspan="2">CU-03; CU-25; D-371, D-374, D-1313</td></tr>
 <tr><th align="left">Precondición</th><td colspan="2">Fecha y hora de referencia: martes 27/10/2026 10:30. Plazo del cobro: 5 minutos. Los módulos de ventas, descuentos, pedidos y proveedores son los reales, sin pedidos ni consultas pendientes.</td></tr>
-<tr><th align="left">Datos de prueba</th><td colspan="2">Fórmula vigente: IVA 21 % y ganancia 103 % (factor 2,24). Existen el usuario cajero1, TOR001 (Tornillo 6 mm, por unidades, precio de venta 224,00, stock 40) y la bolsa CEM001 (25 kg, stock 10) con su fraccionado CEM001F (89,60 el kg, stock 50 kg). Se crearon a las 10:30 las órdenes de cajero1 de 10 bolsas CEM001 (CEM001 quedó con 0) y de 2 unidades de TOR001 (TOR001 quedó con 38).</td></tr>
+<tr><th align="left">Datos de prueba</th><td colspan="2">Fórmula vigente: IVA 21 % y ganancia 103 % (factor 2,24). Existen el usuario cajero1, TOR001 (Tornillo 6 mm, por unidades, precio de venta 224,00, stock 40) y la bolsa CEM001 (25 kg, stock 10) con su fraccionado CEM001F (89,60 el kg, stock 50 kg). Se crearon a las 10:30 las órdenes de cajero1 de 10 bolsas CEM001 (CEM001 siguió con 10, todas en cobro) y de 2 unidades de TOR001 (TOR001 siguió con 40).</td></tr>
 <tr><th rowspan="3" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>A las 10:36, fraccionar 1 bolsa de CEM001.</td></tr><tr><td>2</td><td>A las 10:36, dar de baja TOR001.</td></tr>
-<tr><th align="left">Resultado esperado</th><td colspan="2">Paso 1: la orden de CEM001 queda &quot;Vencida&quot; y el fraccionamiento se hace: CEM001 queda con 9 y CEM001F con 75 kg. Paso 2: la orden de TOR001 queda &quot;Vencida&quot;, TOR001 vuelve a 40 y queda dado de baja.</td></tr>
-<tr><th align="left">Estado de la prueba</th><td colspan="2">Aprobada</td></tr>
-</table>
-
-#### CP-738 — Devolver unidades a los lotes
-
-<table style="width:100%">
-<tr><th colspan="3" align="left">Identificador del caso de prueba (CP-738)</th></tr>
-<tr><th align="left">Título</th><td colspan="2">Devolver unidades a los lotes</td></tr>
-<tr><th align="left">Descripción</th><td colspan="2">Verifica que se devuelvan las unidades a sus lotes sin cambiar el stock y sin pedir la promoción.</td></tr>
-<tr><th align="left">Tipo de prueba</th><td colspan="2">Unitaria (modelo), caja negra</td></tr>
-<tr><th align="left">Referencias</th><td colspan="2">RNF-05; RNF-07; D-375, D-715, D-717</td></tr>
-<tr><th align="left">Precondición</th><td colspan="2">Fecha de referencia: 27/10/2026. El punto de contacto `notificar_promocion` de clientes se simula.</td></tr>
-<tr><th align="left">Datos de prueba</th><td colspan="2">Existe el empaquetado expirable LAT001 (Látex interior 4 L, por unidades, precio de venta 224,00), con stock 10 y solo el lote B de 10 que vence el 06/12/2026, y su descuento por expiración "Liquidación látex" (30 %, 5 días de anticipación), inactivo.</td></tr>
-<tr><th rowspan="3" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>Devolver a LAT001 6 unidades del 30/10/2026 y 4 del 06/12/2026.</td></tr><tr><td>2</td><td>Devolver 2 unidades del 20/10/2026 (fecha pasada).</td></tr>
-<tr><th align="left">Resultado esperado</th><td colspan="2">Paso 1: LAT001 queda con el lote de 6 del 30/10/2026 (nuevo) y el lote B con 14; el descuento queda activo y no se pide la notificación. Paso 2: se crea un lote de 2 del 20/10/2026. El stock de LAT001 no cambia (10).</td></tr>
-<tr><th align="left">Estado de la prueba</th><td colspan="2">Aprobada</td></tr>
-</table>
-
-#### CP-739 — Devolver sin descuento, en un no expirable o en un dado de baja
-
-<table style="width:100%">
-<tr><th colspan="3" align="left">Identificador del caso de prueba (CP-739)</th></tr>
-<tr><th align="left">Título</th><td colspan="2">Devolver sin descuento, en un no expirable o en un dado de baja</td></tr>
-<tr><th align="left">Descripción</th><td colspan="2">Verifica que la devolución no dependa del descuento y no cambie un producto no expirable o dado de baja.</td></tr>
-<tr><th align="left">Tipo de prueba</th><td colspan="2">Unitaria (modelo), caja negra</td></tr>
-<tr><th align="left">Referencias</th><td colspan="2">D-713, D-715</td></tr>
-<tr><th align="left">Precondición</th><td colspan="2">Fecha de referencia: 27/10/2026.</td></tr>
-<tr><th align="left">Datos de prueba</th><td colspan="2">LAT001 (stock 10) tiene el lote B de 10 que vence el 06/12/2026 y su descuento "Liquidación látex" está dado de baja. TOR001 (no expirable) tiene stock 40. LAT002 (expirable, stock 5) tiene un lote de 5 que vence el 06/12/2026 y está dado de baja.</td></tr>
-<tr><th rowspan="4" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>Devolver a LAT001 6 unidades del 30/10/2026.</td></tr><tr><td>2</td><td>Devolver a TOR001 2 unidades del 30/10/2026.</td></tr><tr><td>3</td><td>Devolver a LAT002 2 unidades del 06/12/2026.</td></tr>
-<tr><th align="left">Resultado esperado</th><td colspan="2">Paso 1: LAT001 queda con el lote de 6 del 30/10/2026 y el lote B con 10. Paso 2: no se crea ningún lote. Paso 3: LAT002 sigue con su lote de 5. El stock no cambia.</td></tr>
+<tr><th align="left">Resultado esperado</th><td colspan="2">Paso 1: la orden de CEM001 queda &quot;Vencida&quot; y el fraccionamiento se hace: CEM001 queda con 9 y CEM001F con 75 kg. Paso 2: la orden de TOR001 queda &quot;Vencida&quot;, TOR001 sigue con 40 y queda dado de baja.</td></tr>
 <tr><th align="left">Estado de la prueba</th><td colspan="2">Aprobada</td></tr>
 </table>
 
@@ -2784,11 +2755,11 @@ Cada caso pertenece a una sección temática (ver 6.2). Los casos agregados desp
 <table style="width:100%">
 <tr><th colspan="3" align="left">Identificador del caso de prueba (CP-740)</th></tr>
 <tr><th align="left">Título</th><td colspan="2">La carga de lotes vence primero las órdenes</td></tr>
-<tr><th align="left">Descripción</th><td colspan="2">Verifica que la carga devuelva antes el stock de las órdenes vencidas.</td></tr>
+<tr><th align="left">Descripción</th><td colspan="2">Verifica que la carga venza antes las órdenes pasadas de plazo.</td></tr>
 <tr><th align="left">Tipo de prueba</th><td colspan="2">Integración (base de datos)</td></tr>
-<tr><th align="left">Referencias</th><td colspan="2">CU-91; D-340, D-371, D-375, D-711</td></tr>
+<tr><th align="left">Referencias</th><td colspan="2">CU-91; D-340, D-371, D-711, D-1313</td></tr>
 <tr><th align="left">Precondición</th><td colspan="2">Fecha y hora de referencia: martes 27/10/2026 10:30. Plazo del cobro: 5 minutos.</td></tr>
-<tr><th align="left">Datos de prueba</th><td colspan="2">Existen el usuario cajero1 y LAT001 (precio de venta 224,00, stock 16) con el lote A de 6 que vence el 30/10/2026 y el lote B de 10 que vence el 06/12/2026. Se creó a las 10:30 la orden de 6 unidades de LAT001: LAT001 quedó con 10, solo con el lote B.</td></tr>
+<tr><th align="left">Datos de prueba</th><td colspan="2">Existen el usuario cajero1 y LAT001 (precio de venta 224,00, stock 16) con el lote A de 6 que vence el 30/10/2026 y el lote B de 10 que vence el 06/12/2026. Se creó a las 10:30 la orden de 6 unidades de LAT001: el stock no cambió (16, con los lotes A y B).</td></tr>
 <tr><th rowspan="2" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>A las 10:36, confirmar la carga de un lote de 16 unidades que vence el 10/12/2026.</td></tr>
 <tr><th align="left">Resultado esperado</th><td colspan="2">La orden queda "Vencida" y la carga se acepta: LAT001 tiene 16 y queda con un solo lote, de 16 del 10/12/2026.</td></tr>
 <tr><th align="left">Estado de la prueba</th><td colspan="2">Aprobada</td></tr>
@@ -2881,20 +2852,6 @@ Cada caso pertenece a una sección temática (ver 6.2). Los casos agregados desp
 <tr><th align="left">Datos de prueba</th><td colspan="2">Fórmula vigente: IVA 21 % y ganancia 103 % (factor 2,24). Existen el usuario cajero1, una categoría, una marca, un modelo y un tamaño activos, y la bolsa CEM001 (Bolsa de cemento 25 kg, empaquetado expirable y fraccionable por peso, precio de compra 5000,00, precio de venta 11200,00, umbral 5, reposición 20), con stock 10, y su fraccionado CEM001F (Bolsa de cemento 25 kg - a granel, 448,00 el kg), con 50 kg. La bolsa tiene el descuento por expiración &quot;Vencimiento cemento&quot; (20 %, 10 días de anticipación), con un lote de 4 bolsas que vence dentro de 60 días y uno de 6 que vence dentro de 90.</td></tr>
 <tr><th rowspan="4" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>Leer CEM001.</td></tr><tr><td>2</td><td>Registrar una venta de 1 bolsa de CEM001.</td></tr><tr><td>3</td><td>Con la bolsa leída en el paso 1, modificarla con el nombre &quot;Bolsa de cemento portland 25 kg&quot; y el precio de compra 6000,00; los demás datos, sin cambios.</td></tr>
 <tr><th align="left">Resultado esperado</th><td colspan="2">CEM001 queda con el nombre &quot;Bolsa de cemento portland 25 kg&quot;, el precio de compra 6000,00, el precio de venta 13440,00 y stock 9, y sus lotes suman 9 (3 que vencen dentro de 60 días y 6 dentro de 90). CEM001F queda con 537,60 el kg y 50 kg.</td></tr>
-<tr><th align="left">Estado de la prueba</th><td colspan="2">Aprobada</td></tr>
-</table>
-#### CP-1021 — La modificación no descuenta lotes si el stock subió
-
-<table style="width:100%">
-<tr><th colspan="3" align="left">Identificador del caso de prueba (CP-1021)</th></tr>
-<tr><th align="left">Título</th><td colspan="2">La modificación no descuenta lotes si el stock subió</td></tr>
-<tr><th align="left">Descripción</th><td colspan="2">Verifica que, si una orden vencida devolvió unidades después de leer el producto, la modificación guarde el stock de la base y no lo tome como una disminución.</td></tr>
-<tr><th align="left">Tipo de prueba</th><td colspan="2">Integración (inventario con ventas y descuentos reales), caja negra</td></tr>
-<tr><th align="left">Referencias</th><td colspan="2">CU-02; CO-04; D-371, D-530</td></tr>
-<tr><th align="left">Precondición</th><td colspan="2">Fecha y hora de referencia: martes 10/11/2026 10:30. Plazo del cobro: 5 minutos. Los módulos de ventas, descuentos, pedidos y proveedores son los reales, sin pedidos ni consultas pendientes.</td></tr>
-<tr><th align="left">Datos de prueba</th><td colspan="2">Fórmula vigente: IVA 21 % y ganancia 103 % (factor 2,24). Existen el usuario cajero1, una categoría, una marca, un modelo y un tamaño activos, y la bolsa CEM001 (Bolsa de cemento 25 kg, empaquetado expirable y fraccionable por peso, precio de compra 5000,00, precio de venta 11200,00, umbral 5, reposición 20), con stock 10, y su fraccionado CEM001F (Bolsa de cemento 25 kg - a granel, 448,00 el kg), con 50 kg. La bolsa tiene el descuento por expiración &quot;Vencimiento cemento&quot; (20 %, 10 días de anticipación), con un lote de 4 bolsas que vence dentro de 60 días y uno de 6 que vence dentro de 90.</td></tr>
-<tr><th rowspan="5" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>A las 10:30, crear la orden de cobro de cajero1 de 2 bolsas de CEM001 (CEM001 queda con 8 y sus lotes, con 2 y 6).</td></tr><tr><td>2</td><td>Leer CEM001.</td></tr><tr><td>3</td><td>A las 10:36, vencer las órdenes pasadas de plazo.</td></tr><tr><td>4</td><td>Con la bolsa leída en el paso 2, modificarla con el nombre &quot;Bolsa de cemento portland 25 kg&quot;; los demás datos, sin cambios.</td></tr>
-<tr><th align="left">Resultado esperado</th><td colspan="2">Paso 3: la orden queda &quot;Vencida&quot; y CEM001 vuelve a 10, con sus lotes en 4 y 6. Paso 4: CEM001 queda con el nombre &quot;Bolsa de cemento portland 25 kg&quot; y stock 10, y sus lotes siguen en 4 (dentro de 60 días) y 6 (dentro de 90).</td></tr>
 <tr><th align="left">Estado de la prueba</th><td colspan="2">Aprobada</td></tr>
 </table>
 #### CP-1022 — La modificación y una venta simultáneas se esperan
@@ -3047,11 +3004,11 @@ Cada caso pertenece a una sección temática (ver 6.2). Los casos agregados desp
 <tr><th align="left">Título</th><td colspan="2">Las operaciones de lotes avisan a descuentos</td></tr>
 <tr><th align="left">Descripción</th><td colspan="2">Verifica cuándo y con qué datos las operaciones de lotes llaman al punto de contacto con descuentos.</td></tr>
 <tr><th align="left">Tipo de prueba</th><td colspan="2">Unitaria con simuladores</td></tr>
-<tr><th align="left">Referencias</th><td colspan="2">DEP-11; D-717</td></tr>
+<tr><th align="left">Referencias</th><td colspan="2">DEP-11; D-717, D-1313</td></tr>
 <tr><th align="left">Precondición</th><td colspan="2">El punto de contacto `actualizar_descuento_expiracion` de descuentos se simula y registra con qué datos se lo llama. Fecha de referencia (HOY): 18/10/2026.</td></tr>
 <tr><th align="left">Datos de prueba</th><td colspan="2">Existe el empaquetado activo expirable LAT004 "Latex interior 4 L" (por unidades, stock 30, precio de venta 2240,00), con lotes de 10 unidades (vence en 5 días) y de 20 (vence en 60).</td></tr>
-<tr><th rowspan="8" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>Cargar en LAT004 los lotes de 10 (vence en 5 días) y de 20 (vence en 40).</td></tr><tr><td>2</td><td>Descontar 5 unidades de los lotes.</td></tr><tr><td>3</td><td>Descontar 2 unidades del lote que vence en 5 días.</td></tr><tr><td>4</td><td>Devolver 1 unidad al lote que vence en 5 días.</td></tr><tr><td>5</td><td>Quitar los lotes vencidos a los 6 días.</td></tr><tr><td>6</td><td>Quitar los lotes vencidos a HOY (no hay vencidos).</td></tr><tr><td>7</td><td>Sin ningún lote en LAT004, descontar 5 unidades (agregado por la mutación del paso 1 de los lotes, aprobado por el autor, 13/11/2026).</td></tr>
-<tr><th align="left">Resultado esperado</th><td colspan="2">Pasos 1 a 5: se llama una vez en cada uno, con LAT004 y la fecha; en el paso 1, con los lotes de antes de la carga ({en 5 días: 10, en 60 días: 20}); en los pasos 2 a 5, con `None`. Pasos 6 y 7: no se llama (no cambió ningún lote).</td></tr>
+<tr><th rowspan="7" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>Cargar en LAT004 los lotes de 10 (vence en 5 días) y de 20 (vence en 40).</td></tr><tr><td>2</td><td>Descontar 5 unidades de los lotes.</td></tr><tr><td>3</td><td>Descontar 2 unidades del lote que vence en 5 días.</td></tr><tr><td>4</td><td>Quitar los lotes vencidos a los 6 días.</td></tr><tr><td>5</td><td>Quitar los lotes vencidos a HOY (no hay vencidos).</td></tr><tr><td>6</td><td>Sin ningún lote en LAT004, descontar 5 unidades (agregado por la mutación del paso 1 de los lotes, aprobado por el autor, 13/11/2026).</td></tr>
+<tr><th align="left">Resultado esperado</th><td colspan="2">Pasos 1 a 4: se llama una vez en cada uno, con LAT004 y la fecha; en el paso 1, con los lotes de antes de la carga ({en 5 días: 10, en 60 días: 20}); en los pasos 2 a 4, con `None`. Pasos 5 y 6: no se llama (no cambió ningún lote).</td></tr>
 <tr><th align="left">Estado de la prueba</th><td colspan="2">Aprobada</td></tr>
 </table>
 
@@ -3062,10 +3019,10 @@ Cada caso pertenece a una sección temática (ver 6.2). Los casos agregados desp
 <tr><th align="left">Título</th><td colspan="2">Si falla el aviso a descuentos, la operación de lotes se deshace</td></tr>
 <tr><th align="left">Descripción</th><td colspan="2">Verifica que una falla del punto de contacto deshaga la operación entera.</td></tr>
 <tr><th align="left">Tipo de prueba</th><td colspan="2">Integración (base de datos)</td></tr>
-<tr><th align="left">Referencias</th><td colspan="2">DEP-11; D-48, D-717</td></tr>
+<tr><th align="left">Referencias</th><td colspan="2">DEP-11; D-48, D-717, D-1313</td></tr>
 <tr><th align="left">Precondición</th><td colspan="2">El punto de contacto `actualizar_descuento_expiracion` falla (&quot;conexión perdida&quot;). Fecha de referencia (HOY): 18/10/2026.</td></tr>
 <tr><th align="left">Datos de prueba</th><td colspan="2">Existe el empaquetado activo expirable LAT004 "Latex interior 4 L" (por unidades, stock 30, precio de venta 2240,00), con lotes de 10 unidades (vence en 3 días) y de 20 (vence en 60).</td></tr>
-<tr><th rowspan="5" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>Cargar los lotes de 15 (vence en 40 días) y de 15 (vence en 80).</td></tr><tr><td>2</td><td>Descontar 5 unidades de los lotes.</td></tr><tr><td>3</td><td>Devolver 1 unidad al lote que vence en 60 días.</td></tr><tr><td>4</td><td>Quitar los lotes vencidos a los 4 días.</td></tr>
+<tr><th rowspan="4" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>Cargar los lotes de 15 (vence en 40 días) y de 15 (vence en 80).</td></tr><tr><td>2</td><td>Descontar 5 unidades de los lotes.</td></tr><tr><td>3</td><td>Quitar los lotes vencidos a los 4 días.</td></tr>
 <tr><th align="left">Resultado esperado</th><td colspan="2">Cada paso informa el error. LAT004 sigue con stock 30 y con sus lotes de 10 (vence en 3 días) y de 20 (vence en 60).</td></tr>
 <tr><th align="left">Estado de la prueba</th><td colspan="2">Aprobada</td></tr>
 </table>
@@ -3376,9 +3333,9 @@ Cada caso pertenece a una sección temática (ver 6.2). Los casos agregados desp
 | 20. Historial de cambios del producto | CP-537 a CP-550 |
 | 21. Fraccionamientos simultáneos con ventas | CP-632 a CP-636 |
 | 22. Cobros pendientes de ventas | CP-734 a CP-736 |
-| 23. Modificaciones simultáneas con otras operaciones | CP-1020 a CP-1028, CP-1031 |
+| 23. Modificaciones simultáneas con otras operaciones | CP-1020, CP-1022 a CP-1028, CP-1031 |
 | 24. Los números fuera de rango | CP-1308 |
-| 25. Lotes del producto (pasaron del documento de descuentos con el mismo número, D-723) | CP-312, CP-313, CP-314, CP-315, CP-316, CP-317, CP-809, CP-319, CP-320, CP-321, CP-323, CP-324, CP-325, CP-326, CP-327, CP-328, CP-1318, CP-104, CP-343, CP-344, CP-347, CP-348, CP-493, CP-508, CP-529, CP-629, CP-630, CP-631, CP-738, CP-739, CP-740, CP-805, CP-806, CP-807, CP-808, CP-1314, CP-1315, CP-1316, CP-1321, CP-1322 |
+| 25. Lotes del producto (pasaron del documento de descuentos con el mismo número, D-723) | CP-312, CP-313, CP-314, CP-315, CP-316, CP-317, CP-809, CP-319, CP-320, CP-321, CP-323, CP-324, CP-325, CP-326, CP-327, CP-328, CP-1318, CP-104, CP-343, CP-344, CP-347, CP-348, CP-493, CP-508, CP-529, CP-629, CP-630, CP-631, CP-740, CP-805, CP-806, CP-807, CP-808, CP-1314, CP-1315, CP-1316, CP-1321, CP-1322 |
 | 26. Tarea diaria de los lotes | CP-525, CP-1317, CP-1318, CP-1319, CP-1320 |
 | 27. Aplicar un precio de compra desde el gráfico de precios | CP-1548 a CP-1552 |
 | 28. Caja blanca de las operaciones | CP-1632 |
@@ -3395,7 +3352,7 @@ Cada caso pertenece a una sección temática (ver 6.2). Los casos agregados desp
 | Elemento | CP |
 |---|---|
 | CU-01 | CP-33, CP-34, CP-35, CP-37, CP-38, CP-39, CP-40, CP-42, CP-43, CP-44, CP-45, CP-46, CP-47, CP-55, CP-56, CP-57, CP-58, CP-87, CP-98, CP-105, CP-113, CP-114, CP-537, CP-538, CP-547, CP-1031 |
-| CU-02 | CP-61, CP-63, CP-65, CP-67, CP-98, CP-105, CP-115, CP-539, CP-540, CP-541, CP-542, CP-547, CP-1020, CP-1021, CP-1022, CP-1023, CP-1027, CP-1028 |
+| CU-02 | CP-61, CP-63, CP-65, CP-67, CP-98, CP-105, CP-115, CP-539, CP-540, CP-541, CP-542, CP-547, CP-1020, CP-1022, CP-1023, CP-1027, CP-1028 |
 | CU-03 | CP-81, CP-82, CP-88, CP-89, CP-90, CP-91, CP-92, CP-106, CP-107, CP-108, CP-546, CP-548, CP-734, CP-735, CP-736, CP-1023, CP-1028 |
 | CU-04 | CP-50, CP-51, CP-52, CP-53, CP-54, CP-59, CP-119, CP-538, CP-1031 |
 | CU-05 | CP-64, CP-76, CP-77, CP-542, CP-544, CP-1025, CP-1027, CP-1028 |
@@ -3421,7 +3378,7 @@ Cada caso pertenece a una sección temática (ver 6.2). Los casos agregados desp
 | CU-103 | CP-112 |
 | CU-121 | CP-537, CP-538, CP-539, CP-540, CP-541, CP-542, CP-543, CP-544, CP-545, CP-546, CP-547, CP-548, CP-549, CP-550 |
 | CO-02 | CP-33, CP-38, CP-48, CP-49, CP-50, CP-51, CP-52, CP-56, CP-113 |
-| CO-04 | CP-61, CP-62, CP-63, CP-65, CP-67, CP-115, CP-1020, CP-1021, CP-1022, CP-1023 |
+| CO-04 | CP-61, CP-62, CP-63, CP-65, CP-67, CP-115, CP-1020, CP-1022, CP-1023 |
 | CO-05 | CP-88, CP-89 |
 | CO-06 | CP-81, CP-82, CP-88, CP-89 |
 | CO-08 | CP-76, CP-77, CP-1025 |
@@ -3452,8 +3409,8 @@ Cada caso pertenece a una sección temática (ver 6.2). Los casos agregados desp
 | RF-03 | CP-37, CP-48, CP-49, CP-96, CP-97, CP-98, CP-99, CP-110, CP-125 |
 | RF-04 | CP-55, CP-70, CP-71, CP-121 |
 | RF-06 | CP-06, CP-08, CP-12, CP-34, CP-62, CP-114, CP-115, CP-116 |
-| RNF-05 | CP-104, CP-317, CP-323, CP-324, CP-325, CP-326, CP-328, CP-343, CP-508, CP-525, CP-630, CP-738, CP-1317, CP-1318, CP-1320, CP-1321 |
-| RNF-07 | CP-103, CP-104, CP-112, CP-317, CP-327, CP-738 |
+| RNF-05 | CP-104, CP-317, CP-323, CP-324, CP-325, CP-326, CP-328, CP-343, CP-508, CP-525, CP-630, CP-1317, CP-1318, CP-1320, CP-1321 |
+| RNF-07 | CP-103, CP-104, CP-112, CP-317, CP-327 |
 | RNF-10 | CP-1317, CP-1319 |
 | MR | CP-01, CP-02, CP-03, CP-04, CP-05, CP-16, CP-32, CP-41, CP-42, CP-43, CP-46, CP-60, CP-86, CP-87, CP-114, CP-115, CP-116, CP-313, CP-537, CP-540, CP-591, CP-807, CP-1314 |
 | DSD | CP-10, CP-11, CP-38, CP-48, CP-49, CP-50, CP-56, CP-63, CP-68, CP-69, CP-70, CP-71, CP-72, CP-73, CP-74, CP-76, CP-77, CP-88, CP-89, CP-113, CP-120, CP-121, CP-122, CP-124, CP-312, CP-313, CP-315, CP-323, CP-327, CP-344, CP-805 |
@@ -3541,14 +3498,13 @@ Cada caso pertenece a una sección temática (ver 6.2). Los casos agregados desp
 | D-341 | CP-632, CP-633, CP-634, CP-635, CP-636 |
 | D-349 | CP-108 |
 | D-367 | CP-735 |
-| D-371 | CP-736, CP-740, CP-1021 |
+| D-371 | CP-736, CP-740 |
 | D-372 | CP-734 |
 | D-374 | CP-734, CP-735, CP-736 |
-| D-375 | CP-738, CP-740 |
 | D-410 | CP-805, CP-806, CP-807 |
 | D-411 | CP-314, CP-805, CP-808, CP-809 |
 | D-412 | CP-806 |
-| D-530 | CP-1020, CP-1021, CP-1022, CP-1023, CP-1024, CP-1025, CP-1027, CP-1551 |
+| D-530 | CP-1020, CP-1022, CP-1023, CP-1024, CP-1025, CP-1027, CP-1551 |
 | D-531 | CP-1023, CP-1024, CP-1025, CP-1028 |
 | D-532 | CP-1026 |
 | D-533 | CP-1027, CP-1028, CP-1031 |
@@ -3556,11 +3512,10 @@ Cada caso pertenece a una sección temática (ver 6.2). Los casos agregados desp
 | D-710 | CP-312, CP-313, CP-807, CP-1314, CP-1322 |
 | D-711 | CP-312, CP-313, CP-314, CP-315, CP-316, CP-317, CP-319, CP-320, CP-323, CP-324, CP-326, CP-327, CP-328, CP-629, CP-630, CP-631, CP-740, CP-805, CP-806, CP-808, CP-809, CP-1318 |
 | D-712 | CP-321 |
-| D-713 | CP-104, CP-321, CP-344, CP-508, CP-739, CP-1318 |
+| D-713 | CP-104, CP-321, CP-344, CP-508, CP-1318 |
 | D-714 | CP-325, CP-343, CP-348 |
-| D-715 | CP-508, CP-738, CP-739 |
 | D-716 | CP-103, CP-104, CP-105, CP-120, CP-122, CP-124, CP-127, CP-343, CP-344, CP-347, CP-348, CP-493 |
-| D-717 | CP-123, CP-124, CP-125, CP-126, CP-313, CP-326, CP-328, CP-738, CP-1315, CP-1316 |
+| D-717 | CP-123, CP-124, CP-125, CP-126, CP-313, CP-326, CP-328, CP-1315, CP-1316 |
 | D-719 | CP-525, CP-1317, CP-1318, CP-1319, CP-1320 |
 | D-720 | CP-529 |
 | D-721 | CP-1321 |
@@ -3575,6 +3530,7 @@ Cada caso pertenece a una sección temática (ver 6.2). Los casos agregados desp
 | D-940 | CP-1677, CP-1680; CP-1675 (en PRUEBAS_ventas_modelos.md) |
 | D-941 | CP-1681, CP-1682; CP-1683, CP-1684, CP-1685 (en PRUEBAS_inventario_pantallas.md) |
 | D-1000 | CP-1853, CP-1854; CP-1843, CP-1845 (en PRUEBAS_pedidos_modelos.md) |
+| D-1313 | CP-508, CP-735, CP-736, CP-740, CP-1315, CP-1316; CP-2290 (en PRUEBAS_ventas_modelos.md) |
 
 ---
 

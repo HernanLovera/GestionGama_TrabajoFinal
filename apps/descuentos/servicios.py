@@ -125,7 +125,8 @@ def repartir_en_descuentos(producto, cantidad, fecha):
     Se aplica siempre el mayor porcentaje. El descuento por expiración alcanza
     solo a las unidades de los lotes que vencen desde la fecha hasta tantos días
     como su anticipación (los vencidos no cuentan), sin las unidades de cada
-    lote reservadas por las reservas pendientes; como los lotes se descuentan
+    lote reservadas por las reservas pendientes ni las apartadas por los
+    cobros con Mercado Pago pendientes; como los lotes se descuentan
     desde el que vence primero, son las primeras unidades de la cantidad. Se
     evalúa con los lotes y la fecha, no con su estado guardado. Si empata con el
     mejor descuento por plazo, predomina la expiración. Entre descuentos por plazo
@@ -137,7 +138,7 @@ def repartir_en_descuentos(producto, cantidad, fecha):
     cantidad), primero la de mayor porcentaje; como mucho dos.
     """
     from apps.descuentos.models import DescPorExpiracion, DescPorPlazo
-    from apps.ventas.servicios import unidades_reservadas_por_lote
+    from apps.ventas.servicios import unidades_en_cobro_por_lote, unidades_reservadas_por_lote
 
     if producto.baja:
         return [(None, cantidad)]
@@ -154,6 +155,8 @@ def repartir_en_descuentos(producto, cantidad, fecha):
     por_vencer = Decimal("0")
     if expiracion is not None:
         reservadas = unidades_reservadas_por_lote(producto)
+        for vence, unidades in unidades_en_cobro_por_lote(producto).items():
+            reservadas[vence] = reservadas.get(vence, 0) + unidades
         por_vencer = sum(
             (
                 max(lote.cant_unidades - reservadas.get(lote.fecha_expiracion, 0), 0)

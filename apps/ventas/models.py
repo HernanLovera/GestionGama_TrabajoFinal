@@ -13,7 +13,7 @@ dato aunque se guarde sin validar.
 
 import logging
 import uuid
-from datetime import date, timedelta
+from datetime import timedelta
 from decimal import ROUND_HALF_UP, Decimal
 
 from django.conf import settings
@@ -28,7 +28,7 @@ from apps.descuentos.models import DescPorExpiracion
 from apps.descuentos.servicios import repartir_en_descuentos
 from apps.inventario.models import CENTAVOS, CERO, Producto, formatear_decimal
 
-from .servicios import cancelar_reservas_vencidas, unidades_reservadas
+from .servicios import cancelar_reservas_vencidas, unidades_en_cobro, unidades_reservadas
 
 NO_NEGATIVO = MinValueValidator(CERO, "El importe no puede ser negativo.")
 CANTIDAD_POSITIVA = MinValueValidator(CENTAVOS, "La cantidad debe ser mayor a 0.")
@@ -250,12 +250,12 @@ class Reserva(models.Model):
         anuncio y su correo, y queda cancelada) o que no haya stock. Si algo lo
         impide, lanza el error con el mensaje.
         """
-        from .servicios import cancelar_reservas_obsoletas, descuento_obsoleto, lotes_apartados
+        from .servicios import cancelar_reservas_obsoletas, descuento_obsoleto
 
         fecha = fecha or timezone.localdate()
         self.refresh_from_db()
         self.controlar_estado()
-        descuento = descuento_obsoleto(self, fecha, lotes_apartados())
+        descuento = descuento_obsoleto(self, fecha)
         if descuento is not None:
             cancelar_reservas_obsoletas(fecha)
             self.refresh_from_db()
@@ -348,13 +348,12 @@ class Reserva(models.Model):
 
     def apartar_stock(self):
         """
-        Descuenta el stock de los items: el de cada producto y, de los lotes,
-        los items con descuento por expiración de su lote y los demás, como
-        cualquier venta, desde el que vence primero.
+        Descuenta el stock de los items al confirmar la reserva (en efectivo o
+        al aprobarse el cobro con Mercado Pago): el de cada producto y, de los
+        lotes, los items con descuento por expiración de su lote y los demás,
+        como cualquier venta, desde el que vence primero.
 
         Se llama dentro de una transacción, con los productos bloqueados.
-        Devuelve lo descontado de cada lote, por código del producto, como pares
-        [fecha de vencimiento, cantidad]: para devolverlo si hace falta.
         """
         items = list(self.items.order_by("pk"))
         # El stock de cada producto, sin tocar los lotes: se descuentan aparte.
@@ -368,18 +367,11 @@ class Reserva(models.Model):
             producto.cant_stock -= cantidad
             producto.save(ajustar_lotes=False)
 
-        descontados = {}
         for item in items:
             if item.fecha_expiracion_lote is not None:
                 item.producto.descontar_del_lote(item.fecha_expiracion_lote, item.cantidad)
-                lotes = [(item.fecha_expiracion_lote, item.cantidad)]
             else:
-                lotes = item.producto.descontar_lotes(item.cantidad)
-            for vence, unidades in lotes:
-                descontados.setdefault(item.cod_producto, []).append(
-                    [vence.isoformat(), str(unidades)]
-                )
-        return descontados
+                item.producto.descontar_lotes(item.cantidad)
 
     def clean(self):
         """
@@ -585,7 +577,7 @@ class Venta(models.Model):
         lista de sus items, ninguno guardado: en el orden de carga y, dentro de
         un producto, primero el de mayor porcentaje.
         """
-        # Las unidades apartadas por órdenes de Mercado Pago vencidas vuelven antes,
+        # Las órdenes de Mercado Pago vencidas liberan antes sus unidades,
         # y las reservas vencidas se cancelan, con sus avisos.
         OrdenPago.vencer_pendientes()
         cancelar_reservas_vencidas()
@@ -622,17 +614,36 @@ class Venta(models.Model):
                 errores[codigo] = "La cantidad admite hasta dos decimales."
             else:
                 reservadas = unidades_reservadas(producto)
-                disponible = producto.cant_stock - reservadas
-                if sum(cantidades) > disponible and reservadas:
+                en_cobro = unidades_en_cobro(producto)
+                disponible = producto.cant_stock - reservadas - en_cobro
+                if sum(cantidades) > disponible and (reservadas or en_cobro):
                     # Un fraccionado por peso se lee en kilos; lo demás, en unidades.
-                    if producto.es_fraccionado and por_peso:
-                        hay = f"{formatear_decimal(disponible)} kg"
-                        en_reserva = f"{formatear_decimal(reservadas)} kg"
-                    else:
-                        hay, en_reserva = str(int(disponible)), str(int(reservadas))
-                    errores[codigo] = (
-                        f"No hay stock suficiente: hay {hay} disponibles para vender y "
-                        f"{en_reserva} en reserva."
+                    en_kilos = producto.es_fraccionado and por_peso
+
+                    def leer(cantidad):
+                        return (
+                            f"{formatear_decimal(cantidad)} kg" if en_kilos else str(int(cantidad))
+                        )
+
+                    apartado = []
+                    if reservadas:
+                        apartado.append(f"{leer(reservadas)} en reserva")
+                    if en_cobro:
+                        ordenes = (
+                            ItemOrdenPago.objects.filter(
+                                producto=producto, orden__estado=OrdenPago.Estado.PENDIENTE
+                            )
+                            .values("orden")
+                            .distinct()
+                            .count()
+                        )
+                        cobro = "en un cobro pendiente" if ordenes == 1 else "en cobros pendientes"
+                        apartado.append(f"{leer(en_cobro)} {cobro}")
+                    hay = f"hay {leer(disponible)} disponibles para vender"
+                    errores[codigo] = "No hay stock suficiente: " + (
+                        f"{hay} y {apartado[0]}."
+                        if len(apartado) == 1
+                        else f"{hay}, {apartado[0]} y {apartado[1]}."
                     )
                 elif sum(cantidades) > disponible:
                     errores[codigo] = f"No hay stock suficiente: hay {producto.cant_stock_texto}."
@@ -1321,12 +1332,15 @@ CAMPOS_ITEM = (
 class OrdenPago(models.Model):
     """
     Lo que se cobra con Mercado Pago mientras se espera la confirmación de la
-    pasarela. Al crearla se aparta el stock (y los lotes) para que nadie más lo
-    venda; si el pago se aprueba, se registra la venta con lo que se cobró; si se
-    rechaza, vence o se cancela, el stock vuelve.
+    pasarela (real o simulada). Aparta las unidades de forma pasiva, como una
+    reserva: el stock no cambia, pero lo que está en la orden no se puede usar
+    en otra venta, cobro, fraccionamiento o reserva. Si el pago se aprueba, se
+    descuenta el stock y se registra la venta con lo que se cobró; si se
+    rechaza, vence o se cancela, las unidades quedan libres.
 
-    Es temporal: sirve para la pasarela simulada y no está en el modelo
-    relacional. Con el Mercado Pago real se revisa si queda.
+    Los items de la orden de una venta común están en `ItemOrdenPago`, y de qué
+    lote sale cada unidad con descuento por expiración, en `LoteOrdenPago`. La
+    orden de una reserva no tiene items propios: son los de la reserva.
     """
 
     class Estado(models.TextChoices):
@@ -1349,13 +1363,6 @@ class OrdenPago(models.Model):
     comentario = models.CharField(  # noqa: DJ001
         "comentario", max_length=200, null=True, blank=True
     )
-    # Lo cargado, como pares [código, cantidad]: para volver a la carga.
-    cargas = models.JSONField("lo cargado", blank=True)
-    # Los items que se cobraron, con sus datos como texto.
-    items = models.JSONField("items", blank=True)
-    # Lo descontado de cada lote, por código del producto, como pares
-    # [fecha de vencimiento, cantidad]: para devolverlo.
-    lotes = models.JSONField("lotes apartados", blank=True, default=dict)
     precio_total = importe("precio total")
     fecha_hora_creacion = models.DateTimeField("fecha y hora de creación")
     fecha_hora_vencimiento = models.DateTimeField("fecha y hora de vencimiento")
@@ -1416,15 +1423,20 @@ class OrdenPago(models.Model):
         """
         Crea la orden de lo cargado, que vence a los minutos del plazo del cobro.
 
-        Bloquea los productos (en el orden de su clave, como registrar), arma la
-        venta con todos sus controles y aparta el stock: lo descuenta de cada
-        producto y, si tiene descuento por expiración, de sus lotes, desde el que
-        vence primero, guardando qué descontó de cada uno. Si el stock queda bajo
-        el umbral, inventario inicia la reposición. No registra la venta. Si algo
-        falla, no queda nada guardado ni apartado.
+        Bloquea los productos (en el orden de su clave, como registrar) y arma
+        la venta con todos sus controles (lo disponible ya descuenta lo
+        reservado y lo que está en otros cobros). Guarda los items, en el orden
+        de armar, y por cada item con descuento por expiración, de qué lotes
+        salen sus unidades: de los lotes en anticipación del descuento, desde el
+        que vence primero, solo lo que cada lote tiene sin reservar ni apartar
+        por otro cobro. No descuenta el stock ni los lotes, no inicia la
+        reposición y no registra la venta. Si algo falla, no queda nada
+        guardado.
 
         Devuelve la orden.
         """
+        from .servicios import unidades_en_cobro_por_lote, unidades_reservadas_por_lote
+
         with transaction.atomic():
             list(
                 Producto.objects.select_for_update()
@@ -1438,50 +1450,56 @@ class OrdenPago(models.Model):
                 usuario=usuario,
                 estado=cls.Estado.PENDIENTE,
                 comentario=comentario or None,
-                cargas=[[codigo, str(cantidad)] for codigo, cantidad in cargas],
-                items=[
-                    {campo: str(getattr(item, campo)) for campo in CAMPOS_ITEM} for item in items
-                ],
-                lotes={},
                 precio_total=venta.precio_total,
                 fecha_hora_creacion=ahora,
                 fecha_hora_vencimiento=ahora
                 + timedelta(minutes=settings.MERCADOPAGO_PLAZO_MINUTOS),
             )
             orden.full_clean()
-
-            por_codigo = {}
-            for item in items:
-                por_codigo[item.cod_producto] = (
-                    por_codigo.get(item.cod_producto, CERO) + item.cantidad
-                )
-            for codigo, cantidad in por_codigo.items():
-                producto = Producto.objects.get(cod_producto=codigo).obtener_inst_hija
-                producto.cant_stock -= cantidad
-                # Los lotes se descuentan aparte, para saber cuáles devolver.
-                producto.save(ajustar_lotes=False)
-                descontados = producto.descontar_lotes(cantidad)
-                if descontados:
-                    orden.lotes[codigo] = [
-                        [vence.isoformat(), str(unidades)] for vence, unidades in descontados
-                    ]
             orden.save()
+
+            fecha = timezone.localdate(ahora)
+            for item in items:
+                guardado = ItemOrdenPago(
+                    orden=orden,
+                    **{campo: getattr(item, campo) for campo in CAMPOS_ITEM},
+                )
+                guardado.full_clean()
+                guardado.save()
+                expiracion = DescPorExpiracion.objects.filter(pk=item.descuento_id).first()
+                if expiracion is None:
+                    continue
+                # Lo libre de cada lote: sin lo reservado ni lo apartado por los
+                # cobros, incluidos los items de esta orden ya guardados.
+                ocupadas = unidades_reservadas_por_lote(item.producto)
+                for vence, unidades in unidades_en_cobro_por_lote(item.producto).items():
+                    ocupadas[vence] = ocupadas.get(vence, CERO) + unidades
+                resto = item.cantidad
+                for vence, unidades in sorted(expiracion.lotes_en_anticipacion(fecha).items()):
+                    if resto <= 0:
+                        break
+                    libres = unidades - ocupadas.get(vence, CERO)
+                    if libres <= 0:
+                        continue
+                    parte = min(libres, resto)
+                    lote = LoteOrdenPago(item=guardado, fecha_expiracion_lote=vence, cantidad=parte)
+                    lote.full_clean()
+                    lote.save()
+                    resto -= parte
         return orden
 
     @classmethod
     def crear_de_reserva(cls, usuario, reserva):
         """
         Crea la orden de pago de la reserva, que vence a los minutos del plazo
-        del cobro: sus items son los de la reserva, copiados; lo cargado queda
-        vacío y el total es el de la reserva.
+        del cobro, con el total de la reserva y sin items propios: los items son
+        los de la reserva, que sigue apartando sus unidades.
 
         Antes controla lo que impide confirmar la reserva (una reserva obsoleta
         queda cancelada). Después, en una transacción, bloquea los productos (en
-        el orden de su id) y después la reserva, vuelve a controlar su estado
-        (también que no tenga otra orden pendiente) y el stock, y aparta el
-        stock como al confirmar, guardando lo descontado de cada lote. No
-        registra la venta: la reserva sigue pendiente. Si algo falla, no queda
-        nada guardado ni apartado.
+        el orden de su id) y después la reserva, y vuelve a controlar su estado
+        (también que no tenga otra orden pendiente) y el stock. No aparta nada:
+        la reserva sigue pendiente. Si algo falla, no queda nada guardado.
 
         Devuelve la orden.
         """
@@ -1492,18 +1510,11 @@ class OrdenPago(models.Model):
             reserva = Reserva.objects.select_for_update().get(pk=reserva.pk)
             reserva.controlar_estado()
             reserva.controlar_stock()
-
             ahora = timezone.now()
             orden = cls(
                 usuario=usuario,
                 estado=cls.Estado.PENDIENTE,
                 comentario=None,
-                cargas=[],
-                items=[
-                    {campo: str(getattr(item, campo)) for campo in CAMPOS_ITEM}
-                    for item in reserva.items.order_by("pk")
-                ],
-                lotes={},
                 precio_total=reserva.precio_total,
                 fecha_hora_creacion=ahora,
                 fecha_hora_vencimiento=ahora
@@ -1511,43 +1522,120 @@ class OrdenPago(models.Model):
                 reserva=reserva,
             )
             orden.full_clean()
-            orden.lotes = reserva.apartar_stock()
             orden.save()
         return orden
 
     def items_de_la_orden(self):
         """Los items que se cobraron, sin guardar, para registrar o mostrar la venta."""
         return [
-            ItemVenta(
-                producto_id=int(item["producto_id"]),
-                descuento_id=None if item["descuento_id"] == "None" else int(item["descuento_id"]),
-                nombre_producto=item["nombre_producto"],
-                cod_producto=item["cod_producto"],
-                tipo_producto=item["tipo_producto"],
-                cantidad=Decimal(item["cantidad"]),
-                precio_unit=Decimal(item["precio_unit"]),
-                porcentaje_desc=int(item["porcentaje_desc"]),
-                sub_total=Decimal(item["sub_total"]),
-                descuento_monto=Decimal(item["descuento_monto"]),
-                precio_total=Decimal(item["precio_total"]),
-            )
-            for item in self.items
+            ItemVenta(**{campo: getattr(item, campo) for campo in CAMPOS_ITEM})
+            for item in self.items.order_by("pk")
         ]
+
+    def cargas_de_la_orden(self):
+        """
+        Lo cargado, rearmado desde los items: un par (código, cantidad) por
+        producto, sumando sus items, en el orden en que se cargaron. La orden de
+        una reserva no tiene nada cargado.
+        """
+        cargas = {}
+        for item in self.items.order_by("pk"):
+            cargas[item.cod_producto] = cargas.get(item.cod_producto, CERO) + item.cantidad
+        return list(cargas.items())
+
+    def controlar_stock(self):
+        """
+        Que haya stock para cada producto de la orden y que cada lote del que
+        salen unidades con descuento por expiración las tenga. Si no, lanza el
+        error ("orden_sin_stock") con un renglón por cada producto que no
+        alcanza. Lee el stock y los lotes de la base.
+        """
+        from apps.inventario.models import Lote
+
+        items = list(self.items.order_by("pk"))
+        por_producto = {}
+        for item in items:
+            por_producto[item.producto_id] = (
+                por_producto.get(item.producto_id, CERO) + item.cantidad
+            )
+        faltan = []
+        for producto in Producto.objects.filter(pk__in=por_producto).order_by("pk"):
+            if por_producto[producto.pk] > producto.cant_stock:
+                faltan.append(f"{producto.cod_producto}: hay {producto.cant_stock_texto}.")
+        for item in items:
+            for parte in item.lotes.order_by("fecha_expiracion_lote"):
+                lote = Lote.objects.filter(
+                    producto_id=item.producto_id, fecha_expiracion=parte.fecha_expiracion_lote
+                ).first()
+                unidades = lote.cant_unidades if lote is not None else CERO
+                if parte.cantidad > unidades:
+                    faltan.append(
+                        f"{item.cod_producto}: el lote del "
+                        f"{parte.fecha_expiracion_lote:%d/%m/%Y} "
+                        f"tiene {formatear_decimal(unidades)}."
+                    )
+        if faltan:
+            raise ValidationError(
+                [
+                    ValidationError(mensaje, code="orden_sin_stock")
+                    for mensaje in ["No hay stock suficiente para registrar la venta.", *faltan]
+                ]
+            )
+
+    def descontar_stock(self):
+        """
+        Descuenta el stock de los items de la venta común: el de cada producto
+        (si queda bajo el umbral, inventario inicia la reposición) y, de los
+        lotes, primero las unidades que no salen de un lote apartado, como
+        cualquier venta, desde el lote libre que vence primero, y después las
+        de cada lote apartado, de ese lote.
+
+        Se llama dentro de una transacción, con los productos bloqueados.
+        """
+        items = list(self.items.order_by("pk"))
+        por_producto = {}
+        for item in items:
+            por_producto[item.producto_id] = (
+                por_producto.get(item.producto_id, CERO) + item.cantidad
+            )
+        for producto_id, cantidad in por_producto.items():
+            producto = Producto.objects.get(pk=producto_id).obtener_inst_hija
+            producto.cant_stock -= cantidad
+            producto.save(ajustar_lotes=False)
+
+        # Las unidades sin lote apartado primero: así saltean los lotes de esta
+        # orden, que todavía cuentan como apartados.
+        partes = {item.pk: list(item.lotes.all()) for item in items}
+        for item in items:
+            sin_lote = item.cantidad - sum((p.cantidad for p in partes[item.pk]), CERO)
+            if sin_lote > 0:
+                Producto.objects.get(pk=item.producto_id).obtener_inst_hija.descontar_lotes(
+                    sin_lote
+                )
+        for item in items:
+            for parte in partes[item.pk]:
+                Producto.objects.get(pk=item.producto_id).obtener_inst_hija.descontar_del_lote(
+                    parte.fecha_expiracion_lote, parte.cantidad
+                )
 
     def aprobar(self):
         """
-        El pago se aprobó: registra la venta con los items de la orden, tal como
-        se cobraron, aunque después hayan cambiado los precios o los descuentos.
-        No descuenta el stock: ya se apartó al crear la orden.
+        El pago se aprobó: descuenta el stock y registra la venta con los items
+        de la orden, tal como se cobraron, aunque después hayan cambiado los
+        precios o los descuentos. La de una reserva, como al confirmarla con
+        efectivo: la venta de la reserva, que queda confirmada.
 
         La orden queda bloqueada y se vuelve a leer: si dos avisos llegan a la
         vez, el segundo espera y se rechaza. Una orden que ya no está pendiente
         se rechaza (orden_no_pendiente) sin cambiar nada; una cuyo plazo terminó
-        se vence, devolviendo el stock, y se rechaza (orden_vencida). Si el
-        registro falla, la orden sigue pendiente.
+        se vence y se rechaza (orden_vencida). Antes de descontar se controla el
+        stock; si falta, se rechaza (orden_sin_stock) sin cambiar nada y la
+        orden sigue pendiente. Si el registro falla, la orden sigue pendiente.
 
         Devuelve la venta registrada.
         """
+        from .servicios import cancelar_reservas_obsoletas
+
         with transaction.atomic():
             orden = type(self).objects.select_for_update().get(pk=self.pk)
             if orden.estado != self.Estado.PENDIENTE:
@@ -1556,6 +1644,10 @@ class OrdenPago(models.Model):
             if vencida:
                 orden.terminar(self.Estado.VENCIDA)
             elif orden.reserva_id is None:
+                ids = sorted(orden.items.values_list("producto_id", flat=True).distinct())
+                list(Producto.objects.select_for_update().filter(pk__in=ids).order_by("pk"))
+                orden.controlar_stock()
+                orden.descontar_stock()
                 venta = Venta.guardar_venta(
                     orden.usuario,
                     orden.items_de_la_orden(),
@@ -1565,24 +1657,31 @@ class OrdenPago(models.Model):
                     orden.clave_cobro,
                 )
             else:
-                # La orden de una reserva: la venta de la reserva, que queda
-                # confirmada. La reserva se bloquea después de la orden.
+                # La orden de una reserva: como al confirmarla con efectivo. Los
+                # productos se bloquean antes que la reserva.
+                reserva = Reserva.objects.get(pk=orden.reserva_id)
+                ids = sorted(reserva.items.values_list("producto_id", flat=True).distinct())
+                list(Producto.objects.select_for_update().filter(pk__in=ids).order_by("pk"))
                 reserva = Reserva.objects.select_for_update().get(pk=orden.reserva_id)
+                try:
+                    reserva.controlar_stock()
+                except ValidationError as error:
+                    raise ValidationError(
+                        [ValidationError(m, code="orden_sin_stock") for m in error.messages]
+                    ) from error
                 venta = reserva.registrar_venta(
                     orden.usuario,
                     Venta.MetodoPago.MERCADO_PAGO,
                     timezone.now(),
                     orden.clave_cobro,
                 )
+                reserva.apartar_stock()
             if not vencida:
                 orden.estado = self.Estado.APROBADA
                 orden.venta = venta
                 orden.full_clean()
                 orden.save()
-                # Las unidades apartadas ya se vendieron: su lote puede haber
-                # dejado de existir para las reservas.
-                from .servicios import cancelar_reservas_obsoletas
-
+                # Un lote que se terminó puede dejar obsoletas otras reservas.
                 cancelar_reservas_obsoletas()
         self.refresh_from_db()
         # Fuera de la transacción: el vencimiento queda guardado.
@@ -1592,10 +1691,10 @@ class OrdenPago(models.Model):
 
     def terminar(self, estado):
         """
-        El pago se rechazó, la orden venció o el cajero la canceló: devuelve el
-        stock apartado y lo descontado de cada lote, y deja la orden en ese
-        estado. Una orden que ya no está pendiente se rechaza
-        (orden_no_pendiente) sin cambiar nada.
+        El pago se rechazó, la orden venció o el cajero la canceló: deja la
+        orden en ese estado y sus unidades quedan libres. No cambia el stock ni
+        los lotes, porque no se descontó nada. Una orden que ya no está
+        pendiente se rechaza (orden_no_pendiente) sin cambiar nada.
         """
         if estado not in (self.Estado.RECHAZADA, self.Estado.VENCIDA, self.Estado.CANCELADA):
             raise ValidationError("Una orden solo se rechaza, se vence o se cancela.")
@@ -1603,24 +1702,6 @@ class OrdenPago(models.Model):
             orden = type(self).objects.select_for_update().get(pk=self.pk)
             if orden.estado != self.Estado.PENDIENTE:
                 raise ValidationError(NO_PENDIENTE, code="orden_no_pendiente")
-
-            por_producto = {}
-            for item in orden.items_de_la_orden():
-                por_producto[item.producto_id] = (
-                    por_producto.get(item.producto_id, CERO) + item.cantidad
-                )
-            # En el orden de la clave, como al apartarlo.
-            productos = Producto.objects.select_for_update().filter(pk__in=por_producto)
-            for producto in productos.order_by("pk"):
-                producto = producto.obtener_inst_hija
-                producto.cant_stock += por_producto[producto.pk]
-                producto.save(ajustar_lotes=False)
-                producto.devolver_a_lotes(
-                    [
-                        (date.fromisoformat(vence), Decimal(unidades))
-                        for vence, unidades in orden.lotes.get(producto.cod_producto, [])
-                    ],
-                )
             orden.estado = estado
             orden.save()
         self.refresh_from_db()
@@ -1628,13 +1709,14 @@ class OrdenPago(models.Model):
     @classmethod
     def vencer_pendientes(cls):
         """
-        Vence las órdenes pendientes cuyo plazo terminó y devuelve su stock.
+        Vence las órdenes pendientes cuyo plazo terminó: sus unidades quedan
+        libres.
 
-        Nunca espera: si una orden o alguno de sus productos está bloqueado por
-        otra operación en curso, la saltea y la vence la llamada siguiente. Así
-        la pueden llamar, antes de usar el stock, las operaciones que lo usan,
-        sin trabarse con las que estén en curso. Si una orden falla, lo registra
-        en el log y sigue con las demás.
+        Nunca espera: si una orden está bloqueada por otra operación en curso,
+        la saltea y la vence la llamada siguiente. Así la pueden llamar, antes
+        de usar el stock, las operaciones que lo usan, sin trabarse con las que
+        estén en curso. Si una orden falla, lo registra en el log y sigue con
+        las demás.
         """
         vencidas = cls.objects.filter(
             estado=cls.Estado.PENDIENTE, fecha_hora_vencimiento__lte=timezone.now()
@@ -1649,12 +1731,129 @@ class OrdenPago(models.Model):
                     )
                     if orden is None:
                         continue
-                    productos = {int(item["producto_id"]) for item in orden.items}
-                    libres = Producto.objects.select_for_update(skip_locked=True).filter(
-                        pk__in=productos
-                    )
-                    if len(libres) != len(productos):
-                        continue
                     orden.terminar(cls.Estado.VENCIDA)
             except Exception:
                 registro.exception("No se pudo vencer la orden de pago %s.", pk)
+
+
+class ItemOrdenPago(models.Model):
+    """
+    Item de la orden de pago de una venta común, tal como se armó y se cobró:
+    la copia de los datos del producto, el descuento aplicado y los importes,
+    con las mismas reglas que el item de la venta.
+    """
+
+    orden = models.ForeignKey(
+        OrdenPago, on_delete=models.CASCADE, related_name="items", verbose_name="orden de pago"
+    )
+    producto = models.ForeignKey(
+        "inventario.Producto", on_delete=models.PROTECT, verbose_name="producto"
+    )
+    descuento = models.ForeignKey(
+        "descuentos.Descuento",
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        verbose_name="descuento",
+    )
+    cantidad = models.DecimalField(
+        "cantidad", max_digits=8, decimal_places=2, validators=[CANTIDAD_POSITIVA]
+    )
+    precio_unit = importe("precio unitario")
+    porcentaje_desc = models.IntegerField(
+        "porcentaje de descuento",
+        validators=[
+            MinValueValidator(0, "El porcentaje no puede ser negativo."),
+            MaxValueValidator(99, "El porcentaje no puede ser mayor a 99."),
+        ],
+    )
+    sub_total = importe("subtotal")
+    descuento_monto = importe("monto del descuento")
+    precio_total = importe("precio total")
+    nombre_producto = models.CharField("nombre del producto", max_length=100)
+    cod_producto = models.CharField("código del producto", max_length=20)
+    tipo_producto = models.CharField(
+        "tipo de producto", max_length=20, choices=Producto.TipoProducto.choices
+    )
+
+    class Meta:
+        verbose_name = "Item de la orden de pago"
+        verbose_name_plural = "Items de la orden de pago"
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(tipo_producto__in=Producto.TipoProducto.values),
+                name="itemordenpago_tipo_producto_valido",
+            ),
+            models.CheckConstraint(
+                condition=Q(cantidad__gt=0),
+                name="itemordenpago_cantidad_positiva",
+            ),
+            # Sin descuento, porcentaje 0; con descuento, de 1 a 99.
+            models.CheckConstraint(
+                condition=Q(descuento__isnull=True, porcentaje_desc=0)
+                | Q(descuento__isnull=False, porcentaje_desc__gte=1, porcentaje_desc__lte=99),
+                name="itemordenpago_porcentaje_segun_descuento",
+            ),
+            models.CheckConstraint(
+                condition=Q(
+                    precio_unit__gte=0,
+                    sub_total__gte=0,
+                    descuento_monto__gte=0,
+                    precio_total__gte=0,
+                ),
+                name="itemordenpago_importes_no_negativos",
+            ),
+            # Los importes cuadran, como en el item de la venta.
+            models.CheckConstraint(
+                condition=Q(sub_total=Round(F("precio_unit") * F("cantidad"), 2)),
+                name="itemordenpago_subtotal_igual_a_precio_por_cantidad",
+            ),
+            models.CheckConstraint(
+                condition=Q(descuento_monto=Round(F("sub_total") * F("porcentaje_desc") / 100, 2)),
+                name="itemordenpago_monto_igual_a_porcentaje_del_subtotal",
+            ),
+            models.CheckConstraint(
+                condition=Q(precio_total=F("sub_total") - F("descuento_monto")),
+                name="itemordenpago_total_igual_a_subtotal_menos_monto",
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.cod_producto} × {self.cantidad}"
+
+    def clean(self):
+        """Las reglas del item de la venta: la cantidad, el porcentaje y los importes."""
+        ItemVenta.clean(self)
+
+
+class LoteOrdenPago(models.Model):
+    """
+    De qué lote salen las unidades de un item de la orden con descuento por
+    expiración: la fecha de vencimiento identifica al lote, como en el item de
+    la reserva.
+    """
+
+    item = models.ForeignKey(
+        ItemOrdenPago, on_delete=models.CASCADE, related_name="lotes", verbose_name="item"
+    )
+    fecha_expiracion_lote = models.DateField("fecha de vencimiento del lote")
+    cantidad = models.DecimalField(
+        "cantidad", max_digits=8, decimal_places=2, validators=[CANTIDAD_POSITIVA]
+    )
+
+    class Meta:
+        verbose_name = "Lote de un item de la orden de pago"
+        verbose_name_plural = "Lotes de los items de la orden de pago"
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(cantidad__gt=0),
+                name="loteordenpago_cantidad_positiva",
+            ),
+            models.UniqueConstraint(
+                fields=["item", "fecha_expiracion_lote"],
+                name="loteordenpago_un_lote_por_item",
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.fecha_expiracion_lote:%d/%m/%Y} × {self.cantidad}"

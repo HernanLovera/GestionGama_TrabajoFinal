@@ -31,6 +31,7 @@ Los casos y las decisiones continúan la numeración global (CP-2080 y D-1152 en
 | D-1156 | **La venta con Mercado Pago** (respuestas del autor 938 y 941, 22/11/2026). Cuando el pago se aprueba, el stock ya se descontó al crear la orden. En el log de la venta (o de la confirmación de la reserva), cada producto figura antes con el stock actual más lo que apartó la orden, como un solo número, y sus lotes con lo apartado sumado a cada uno; después, con el stock y los lotes actuales. Así la diferencia es lo que se llevó la venta, aunque otra operación haya cambiado el stock mientras se esperaba el pago. |
 | D-1157 | **Las cancelaciones automáticas y la nueva reserva** (respuestas del autor 933, 934 y 937, 22/11/2026; con D-1140 y D-1148). Cada reserva que se cancela sola (por las 48 horas o porque su descuento dejó de estar vigente) deja su log, del sistema, junto con la cancelación, también cuando la dispara otra operación (por ejemplo, una modificación de lotes que quita el lote de la reserva), que no la incluye como afectada; si el log de una falla, esa reserva sigue pendiente, la falla queda en el registro del servidor y se sigue con las demás. La nueva reserva que hace el cliente desde el enlace deja su log, del sistema, junto con la reserva: si el log falla, la reserva no se registra, el enlace no se gasta y el cliente ve el aviso de que no se pudo. |
 | D-1158 | **Cómo se prueba** (respuestas del autor 939 y 940, 22/11/2026). Como en el paso 2b (D-1151): un archivo nuevo de pruebas en cada módulo, `apps/ventas/tests/test_auditoria.py` y `apps/clientes/tests/test_auditoria.py`; cada operación por su pantalla (o por su tarea, si es del sistema), verificando su log; Mercado Pago, con la pasarela simulada de las pruebas de ventas. Las instancias las arman `apps/ventas/auditoria.py` y `apps/clientes/auditoria.py`. |
+| D-1315 | **La venta con Mercado Pago, con la orden pasiva** (D-1301 en el documento del modelo de ventas; cambia D-1156). El stock se descuenta al aprobarse el pago, así que el log de la venta (o de la confirmación de la reserva) muestra cada producto antes con el stock y los lotes que tenía en ese momento, y después con los de después de la venta, como una venta en efectivo: ya no se suma lo apartado por la orden. Los logs viejos no cambian. |
 
 ---
 
@@ -58,13 +59,13 @@ Los casos y las decisiones continúan la numeración global (CP-2080 y D-1152 en
 <table style="width:100%">
 <tr><th colspan="3" align="left">Identificador del caso de prueba (CP-2081)</th></tr>
 <tr><th align="left">Título</th><td colspan="2">El registro de una venta con Mercado Pago</td></tr>
-<tr><th align="left">Descripción</th><td colspan="2">Verifica que la orden de pago no deje log y que el log de la venta muestre el stock de antes de la orden.</td></tr>
+<tr><th align="left">Descripción</th><td colspan="2">Verifica que la orden de pago no deje log y que el log de la venta muestre el stock que había al aprobarse el pago y el que quedó después.</td></tr>
 <tr><th align="left">Tipo de prueba</th><td colspan="2">Integración (pantalla, pasarela simulada, modelos y función de auditoría), caja negra</td></tr>
-<tr><th align="left">Referencias</th><td colspan="2">D-1152, D-1153, D-1154, D-1156</td></tr>
+<tr><th align="left">Referencias</th><td colspan="2">D-1152, D-1153, D-1154, D-1156, D-1315</td></tr>
 <tr><th align="left">Precondición</th><td colspan="2">Hay una sesión de la gerente Gabriela Gómez; el reloj marca el 22/11/2026 a las 10:00. La pasarela de Mercado Pago es la simulada.</td></tr>
 <tr><th align="left">Datos de prueba</th><td colspan="2">TOR001 y LAT001 de CP-2080.</td></tr>
-<tr><th rowspan="4" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>Cargar 5 unidades de TOR001 y 18 de LAT001 y elegir Mercado Pago (se crea la orden, que se lleva el lote entero del 25/11 y 3 del 15/01).</td></tr><tr><td>2</td><td>Antes de que llegue el pago, el stock de TOR001 pasa a 50, guardado directamente en la base (como si lo hubiera cambiado otra operación).</td></tr><tr><td>3</td><td>Llega el aviso del pago aprobado.</td></tr>
-<tr><th align="left">Resultado esperado</th><td colspan="2">Paso 1: ningún log (la orden no lo deja). Paso 3: un solo log de &quot;Registro de venta&quot;, con el método de pago &quot;Mercado Pago&quot;; TOR001 con stock &quot;55.00&quot; antes (los 50 más los 5 apartados) y &quot;50.00&quot; después; LAT001 con stock &quot;40.00&quot; y sus dos lotes antes, en orden (el del 25/11 con 15, que la orden se llevó entero, y el del 15/01/2027 con 25), &quot;22.00&quot; y solo el lote del 15/01/2027, con 22, después. Ningún log de la orden.</td></tr>
+<tr><th rowspan="4" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>Cargar 5 unidades de TOR001 y 18 de LAT001 y elegir Mercado Pago (se crea la orden, que aparta las 15 del lote del 25/11, con el descuento; el stock no cambia).</td></tr><tr><td>2</td><td>Antes de que llegue el pago, el stock de TOR001 pasa a 50, guardado directamente en la base (como si lo hubiera cambiado otra operación).</td></tr><tr><td>3</td><td>Llega el aviso del pago aprobado.</td></tr>
+<tr><th align="left">Resultado esperado</th><td colspan="2">Paso 1: ningún log (la orden no lo deja). Paso 3: un solo log de &quot;Registro de venta&quot;, con el método de pago &quot;Mercado Pago&quot;; TOR001 con stock &quot;50.00&quot; antes y &quot;45.00&quot; después; LAT001 con stock &quot;40.00&quot; y sus dos lotes antes, en orden (el del 25/11 con 15 y el del 15/01/2027 con 25), y &quot;22.00&quot; y solo el lote del 15/01/2027, con 22, después. Ningún log de la orden.</td></tr>
 <tr><th align="left">Estado de la prueba</th><td colspan="2">Aprobada</td></tr>
 </table>
 
@@ -79,7 +80,7 @@ Los casos y las decisiones continúan la numeración global (CP-2080 y D-1152 en
 <tr><th align="left">Precondición</th><td colspan="2">Hay una sesión de la gerente Gabriela Gómez; el reloj marca el 22/11/2026 a las 10:00. La pasarela de Mercado Pago es la simulada.</td></tr>
 <tr><th align="left">Datos de prueba</th><td colspan="2">TOR001 de CP-2080.</td></tr>
 <tr><th rowspan="4" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>Cargar 5 unidades de TOR001, elegir Mercado Pago y recibir el aviso del pago rechazado.</td></tr><tr><td>2</td><td>Repetirlo y cancelar el cobro.</td></tr><tr><td>3</td><td>Repetirlo y, pasado el plazo del cobro, correr la tarea que vence las órdenes.</td></tr>
-<tr><th align="left">Resultado esperado</th><td colspan="2">Después de cada paso, el stock de TOR001 vuelve a 40 y no hay ningún log.</td></tr>
+<tr><th align="left">Resultado esperado</th><td colspan="2">Después de cada paso, el stock de TOR001 sigue en 40 y no hay ningún log.</td></tr>
 <tr><th align="left">Estado de la prueba</th><td colspan="2">Aprobada</td></tr>
 </table>
 
@@ -118,9 +119,9 @@ Los casos y las decisiones continúan la numeración global (CP-2080 y D-1152 en
 <table style="width:100%">
 <tr><th colspan="3" align="left">Identificador del caso de prueba (CP-2085)</th></tr>
 <tr><th align="left">Título</th><td colspan="2">La confirmación de una reserva con Mercado Pago</td></tr>
-<tr><th align="left">Descripción</th><td colspan="2">Verifica los dos logs de la confirmación de una reserva con Mercado Pago, con el stock de antes de la orden.</td></tr>
+<tr><th align="left">Descripción</th><td colspan="2">Verifica los dos logs de la confirmación de una reserva con Mercado Pago, con el stock de antes y de después de aprobarse el pago.</td></tr>
 <tr><th align="left">Tipo de prueba</th><td colspan="2">Integración (pantalla, pasarela simulada, modelos y función de auditoría), caja negra</td></tr>
-<tr><th align="left">Referencias</th><td colspan="2">D-1152, D-1155, D-1156</td></tr>
+<tr><th align="left">Referencias</th><td colspan="2">D-1152, D-1155, D-1156, D-1315</td></tr>
 <tr><th align="left">Precondición</th><td colspan="2">Hay una sesión de la gerente Gabriela Gómez; el reloj marca el 22/11/2026 a las 10:00. La pasarela de Mercado Pago es la simulada.</td></tr>
 <tr><th align="left">Datos de prueba</th><td colspan="2">TOR001 y la reserva RVA-00000001 de CP-2084.</td></tr>
 <tr><th rowspan="3" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>Confirmar la reserva con Mercado Pago (se crea la orden).</td></tr><tr><td>2</td><td>Llega el aviso del pago aprobado.</td></tr>
@@ -214,7 +215,7 @@ Los casos y las decisiones continúan la numeración global (CP-2080 y D-1152 en
 <tr><th align="left">Precondición</th><td colspan="2">Hay una sesión de la gerente Gabriela Gómez; el reloj marca el 22/11/2026 a las 10:00. La pasarela de Mercado Pago es la simulada, con el plazo del cobro de 5 minutos.</td></tr>
 <tr><th align="left">Datos de prueba</th><td colspan="2">TOR001, LAT001 y la reserva RVA-00000001 de CP-2084.</td></tr>
 <tr><th rowspan="3" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>Confirmar la reserva con Mercado Pago (se crea la orden).</td></tr><tr><td>2</td><td>A las 10:06, pasado el plazo, llega el aviso del pago aprobado.</td></tr>
-<tr><th align="left">Resultado esperado</th><td colspan="2">La orden queda &quot;Vencida&quot;; el stock de TOR001 y de LAT001 vuelve a 40; la reserva sigue &quot;Pendiente&quot;; no hay ninguna venta ni ningún log.</td></tr>
+<tr><th align="left">Resultado esperado</th><td colspan="2">La orden queda &quot;Vencida&quot;; el stock de TOR001 y de LAT001 sigue en 40; la reserva sigue &quot;Pendiente&quot;; no hay ninguna venta ni ningún log.</td></tr>
 <tr><th align="left">Estado de la prueba</th><td colspan="2">Aprobada</td></tr>
 </table>
 
@@ -318,6 +319,7 @@ Los casos y las decisiones continúan la numeración global (CP-2080 y D-1152 en
 |---|---|
 | RNF-01, RNF-03: el registro de una venta y sus productos (D-1153, D-1154) | CP-2080 |
 | La venta con Mercado Pago (D-1156) | CP-2081, CP-2085 |
+| La venta con Mercado Pago, con la orden pasiva (D-1315) | CP-2081, CP-2082, CP-2085, CP-2097 |
 | Las órdenes de pago y la notificación de promociones no dejan log (D-1152) | CP-2081, CP-2082, CP-2085, CP-2095 |
 | RNF-01, RNF-03: la anulación de una venta y la cancelación de una reserva (D-1153) | CP-2083, CP-2087 |
 | La confirmación de una reserva (D-1155) | CP-2084 a CP-2086, CP-2096, CP-2097 |

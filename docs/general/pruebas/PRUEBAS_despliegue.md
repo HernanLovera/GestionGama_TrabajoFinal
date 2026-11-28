@@ -62,7 +62,7 @@ Precondición común: el despliegue terminó (código actualizado, dependencias,
 <tr><th align="left">Datos de prueba</th><td colspan="2">gama-web, gama-celery, gama-beat, nginx, postgresql y redis-server.</td></tr>
 <tr><th rowspan="2" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>Preguntar el estado de cada servicio (<code>systemctl is-active</code>).</td></tr>
 <tr><th align="left">Resultado esperado</th><td colspan="2">Los seis, &quot;active&quot;.</td></tr>
-<tr><th align="left">Estado de la prueba</th><td colspan="2"></td></tr>
+<tr><th align="left">Estado de la prueba</th><td colspan="2">Aprobada</td></tr>
 </table>
 
 #### CP-2277 — No faltan migraciones
@@ -77,7 +77,7 @@ Precondición común: el despliegue terminó (código actualizado, dependencias,
 <tr><th align="left">Datos de prueba</th><td colspan="2">Las migraciones del código desplegado; en la primera ejecución, entre ellas, <code>roles/0010_permiso_de_precio_en_masa</code>.</td></tr>
 <tr><th rowspan="2" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>Preguntar si faltan migraciones (<code>migrate --check</code>, que no aplica ninguna).</td></tr>
 <tr><th align="left">Resultado esperado</th><td colspan="2">No falta ninguna.</td></tr>
-<tr><th align="left">Estado de la prueba</th><td colspan="2"></td></tr>
+<tr><th align="left">Estado de la prueba</th><td colspan="2">Aprobada</td></tr>
 </table>
 
 #### CP-2278 — La configuración real pasa la revisión de seguridad
@@ -92,7 +92,7 @@ Precondición común: el despliegue terminó (código actualizado, dependencias,
 <tr><th align="left">Datos de prueba</th><td colspan="2">La configuración del servidor, con su archivo de valores (.env).</td></tr>
 <tr><th rowspan="2" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>Correr <code>check --deploy</code> con las advertencias como fallas.</td></tr>
 <tr><th align="left">Resultado esperado</th><td colspan="2">Sin advertencias.</td></tr>
-<tr><th align="left">Estado de la prueba</th><td colspan="2"></td></tr>
+<tr><th align="left">Estado de la prueba</th><td colspan="2">Aprobada</td></tr>
 </table>
 
 #### CP-2279 — HTTPS
@@ -107,7 +107,7 @@ Precondición común: el despliegue terminó (código actualizado, dependencias,
 <tr><th align="left">Datos de prueba</th><td colspan="2">La página de ingreso (<code>/login/</code>) del dominio del sistema.</td></tr>
 <tr><th rowspan="3" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>Pedir la página de ingreso por https.</td></tr><tr><td>2</td><td>Pedirla por http.</td></tr>
 <tr><th align="left">Resultado esperado</th><td colspan="2">Paso 1: responde 200. Paso 2: responde 301 y lleva a la misma página por https.</td></tr>
-<tr><th align="left">Estado de la prueba</th><td colspan="2"></td></tr>
+<tr><th align="left">Estado de la prueba</th><td colspan="2">Aprobada</td></tr>
 </table>
 
 #### CP-2280 — Los estáticos se sirven
@@ -122,7 +122,7 @@ Precondición común: el despliegue terminó (código actualizado, dependencias,
 <tr><th align="left">Datos de prueba</th><td colspan="2">La primera hoja de estilos que nombra la página de ingreso.</td></tr>
 <tr><th rowspan="2" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>Pedir esa hoja de estilos por https.</td></tr>
 <tr><th align="left">Resultado esperado</th><td colspan="2">Responde 200, como hoja de estilos (text/css).</td></tr>
-<tr><th align="left">Estado de la prueba</th><td colspan="2"></td></tr>
+<tr><th align="left">Estado de la prueba</th><td colspan="2">Aprobada</td></tr>
 </table>
 
 #### CP-2281 — Celery responde
@@ -137,7 +137,7 @@ Precondición común: el despliegue terminó (código actualizado, dependencias,
 <tr><th align="left">Datos de prueba</th><td colspan="2">—</td></tr>
 <tr><th rowspan="2" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>Preguntarles a los trabajadores si responden (<code>celery inspect ping</code>, que no ejecuta ninguna tarea).</td></tr>
 <tr><th align="left">Resultado esperado</th><td colspan="2">Al menos un trabajador responde.</td></tr>
-<tr><th align="left">Estado de la prueba</th><td colspan="2"></td></tr>
+<tr><th align="left">Estado de la prueba</th><td colspan="2">Aprobada</td></tr>
 </table>
 
 #### CP-2282 — El certificado no está por vencer
@@ -152,7 +152,7 @@ Precondición común: el despliegue terminó (código actualizado, dependencias,
 <tr><th align="left">Datos de prueba</th><td colspan="2">El certificado que presenta el dominio del sistema.</td></tr>
 <tr><th rowspan="2" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>Leer la fecha de vencimiento del certificado (<code>openssl</code>).</td></tr>
 <tr><th align="left">Resultado esperado</th><td colspan="2">Vence en más de 15 días.</td></tr>
-<tr><th align="left">Estado de la prueba</th><td colspan="2"></td></tr>
+<tr><th align="left">Estado de la prueba</th><td colspan="2">Aprobada</td></tr>
 </table>
 
 #### CP-2283 — El correo sale
@@ -167,7 +167,7 @@ Precondición común: el despliegue terminó (código actualizado, dependencias,
 <tr><th align="left">Datos de prueba</th><td colspan="2">La dirección que el autor le pasa al script.</td></tr>
 <tr><th rowspan="3" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>Mandar el correo de prueba de Django (<code>sendtestemail</code>) a esa dirección.</td></tr><tr><td>2</td><td>Mirar la casilla.</td></tr>
 <tr><th align="left">Resultado esperado</th><td colspan="2">Paso 1: se envía sin error. Paso 2: el correo llegó.</td></tr>
-<tr><th align="left">Estado de la prueba</th><td colspan="2"></td></tr>
+<tr><th align="left">Estado de la prueba</th><td colspan="2">Aprobada</td></tr>
 </table>
 
 ---

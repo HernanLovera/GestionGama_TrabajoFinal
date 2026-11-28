@@ -5,7 +5,7 @@ from django import forms  # noqa
 from django.core.exceptions import ValidationError
 from django.utils import timezone
 
-from apps.ventas.servicios import unidades_reservadas
+from apps.ventas.servicios import unidades_en_cobro, unidades_reservadas
 
 from .models import (
     Categoria,
@@ -602,18 +602,37 @@ class FraccionarForm(forms.Form):
 
     def __init__(self, *args, paquete, **kwargs):
         """
-        Guarda el paquete de origen y calcula sus paquetes reservados y los
-        disponibles para fraccionar.
+        Guarda el paquete de origen y calcula sus paquetes reservados, los que
+        están en un cobro pendiente y los disponibles para fraccionar.
         """
+        from apps.ventas.models import ItemOrdenPago, OrdenPago
+
         self.paquete = paquete
         self.en_reserva = int(unidades_reservadas(paquete))
-        self.disponibles = int(paquete.cant_stock) - self.en_reserva
+        self.en_cobro = int(unidades_en_cobro(paquete))
+        self.disponibles = int(paquete.cant_stock) - self.en_reserva - self.en_cobro
+        ordenes = (
+            ItemOrdenPago.objects.filter(producto=paquete, orden__estado=OrdenPago.Estado.PENDIENTE)
+            .values("orden")
+            .distinct()
+            .count()
+        )
+        cobro = "en un cobro pendiente" if ordenes == 1 else "en cobros pendientes"
+        # Lo apartado, como se lee entre paréntesis: "2 en reserva y 1 en un
+        # cobro pendiente"; vacío si no hay nada apartado.
+        apartado = []
+        if self.en_reserva:
+            apartado.append(f"{self.en_reserva} en reserva")
+        if self.en_cobro:
+            apartado.append(f"{self.en_cobro} {cobro}")
+        self.apartado = " y ".join(apartado)
         super().__init__(*args, **kwargs)
 
     def clean_cantidad_a_fraccionar(self):
         """
         La cantidad no puede superar los paquetes disponibles; el error los
-        informa, y también los reservados si los hay.
+        informa, y también los reservados y los que están en un cobro pendiente
+        si los hay.
         """
         cantidad = self.cleaned_data["cantidad_a_fraccionar"]
         disponibles = self.disponibles
@@ -623,8 +642,10 @@ class FraccionarForm(forms.Form):
                 if disponibles == 1
                 else f"Hay {disponibles} paquetes disponibles"
             )
-            if self.en_reserva:
-                paqt_disp += f" y {self.en_reserva} en reserva"
+            if self.en_reserva and self.en_cobro:
+                paqt_disp += f", {self.apartado}"
+            elif self.apartado:
+                paqt_disp += f" y {self.apartado}"
             raise forms.ValidationError(
                 f"La cantidad a fraccionar supera el stock disponible. ({paqt_disp})."
             )

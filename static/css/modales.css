@@ -363,6 +363,13 @@
     min-width: 96px;
 }
 
+/* El botón de autocompletar del alta va solo a la izquierda: el margen
+   automático empuja los demás botones a la derecha. */
+.modal-acciones .btn-autocompletar {
+    margin-right: auto;
+    align-self: center;
+}
+
 /* ---------------------------------------------------------------------------
    ACCESIBILIDAD
    --------------------------------------------------------------------------- */

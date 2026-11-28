@@ -48,7 +48,6 @@ A_LAS_1030 = timezone.make_aware(datetime(2026, 10, 18, 10, 30))
 
 # Puntos de contacto con otros módulos: se reemplazan donde inventario los usa.
 AVISO_A_DESCUENTOS = "apps.inventario.models.actualizar_descuento_expiracion"  # DEP-11
-NOTIFICAR_PROMOCION = "apps.clientes.servicios.notificar_promocion"
 
 
 def en(dias):
@@ -503,11 +502,10 @@ class TestLotesDeUnProductoDadoDeBaja:
         latex.refresh_from_db()
         return latex
 
-    def test_sus_lotes_no_se_descuentan_ni_se_devuelven(self, dado_de_baja):
+    def test_sus_lotes_no_se_descuentan(self, dado_de_baja):
         """[CP-508]"""
         assert dado_de_baja.descontar_lotes(Decimal("5"), fecha=HOY) == []
         dado_de_baja.descontar_del_lote(en(60), Decimal("2"))
-        dado_de_baja.devolver_a_lotes([(en(60), Decimal("5"))])
 
         assert lotes_de(dado_de_baja) == [(Decimal("10"), en(3)), (Decimal("20"), en(60))]
 
@@ -615,96 +613,8 @@ class TestCargaDeLotesConVentas:
 
 
 # ############################################################################
-# DEVOLVER UNIDADES A LOS LOTES — RNF-05, RNF-07; D-375, D-713, D-715, D-717
+# LA CARGA DE LOTES CON ÓRDENES VENCIDAS — CU-91; D-371, D-1313
 # ############################################################################
-
-
-DIA_27 = date(2026, 10, 27)
-
-
-@pytest.fixture
-def latex_27(datos_paquete):
-    """LAT001 "Látex interior 4 L" (precio de compra 100 → venta 224,00), stock 10."""
-    return ProductoEmpaquetado.crear(
-        **dict(
-            datos_paquete,
-            nombre="Látex interior 4 L",
-            cod_producto="LAT001",
-            precio_compra=Decimal("100.00"),
-            es_expirable=True,
-            cant_stock=Decimal("10"),
-        )
-    )
-
-
-class TestDevolverALosLotes:
-    """El 27/10/2026, con LAT001 (stock 10)."""
-
-    @pytest.fixture(autouse=True)
-    def reloj(self):
-        with freeze_time("2026-10-27 13:30:00"):  # 10:30 en la hora local
-            yield
-
-    def test_devolver_unidades_a_los_lotes(self, latex_27):
-        """[CP-738]"""
-        liquidacion = DescPorExpiracion.crear("Liquidación látex", 30, 5, latex_27)
-        latex_27.cargar_lotes([(Decimal("10"), date(2026, 12, 6))], fecha=DIA_27)
-        liquidacion.refresh_from_db()
-        assert liquidacion.estado_desc == "Inactivo"
-
-        with patch(NOTIFICAR_PROMOCION) as notificar:
-            latex_27.devolver_a_lotes(
-                [(date(2026, 10, 30), Decimal("6")), (date(2026, 12, 6), Decimal("4"))]
-            )
-
-            assert lotes_de(latex_27) == [
-                (Decimal("6"), date(2026, 10, 30)),
-                (Decimal("14"), date(2026, 12, 6)),
-            ]
-            liquidacion.refresh_from_db()
-            assert liquidacion.estado_desc == "Activo"
-            notificar.assert_not_called()
-
-            latex_27.devolver_a_lotes([(date(2026, 10, 20), Decimal("2"))])
-
-        assert (Decimal("2"), date(2026, 10, 20)) in lotes_de(latex_27)
-        assert stock_de(latex_27) == Decimal("10")
-
-    def test_devolver_sin_descuento_en_un_no_expirable_o_en_un_dado_de_baja(
-        self, latex_27, paquete, datos_paquete
-    ):
-        """[CP-739]"""
-        liquidacion = DescPorExpiracion.crear("Liquidación látex", 30, 5, latex_27)
-        latex_27.cargar_lotes([(Decimal("10"), date(2026, 12, 6))], fecha=DIA_27)
-        liquidacion.dar_baja()
-        otro = ProductoEmpaquetado.crear(
-            **dict(
-                datos_paquete,
-                nombre="Látex exterior 4 L",
-                cod_producto="LAT002",
-                es_expirable=True,
-                cant_stock=Decimal("5"),
-            )
-        )
-        otro.cargar_lotes([(Decimal("5"), date(2026, 12, 6))], fecha=DIA_27)
-        ProductoEmpaquetado.objects.filter(pk=otro.pk).update(baja=True)
-        otro.refresh_from_db()
-
-        latex_27.devolver_a_lotes([(date(2026, 10, 30), Decimal("6"))])
-        paquete.devolver_a_lotes([(date(2026, 10, 30), Decimal("2"))])
-        otro.devolver_a_lotes([(date(2026, 12, 6), Decimal("2"))])
-
-        assert lotes_de(latex_27) == [
-            (Decimal("6"), date(2026, 10, 30)),
-            (Decimal("10"), date(2026, 12, 6)),
-        ]
-        assert lotes_de(paquete) == []
-        assert lotes_de(otro) == [(Decimal("5"), date(2026, 12, 6))]
-        assert (stock_de(latex_27), stock_de(paquete), stock_de(otro)) == (
-            Decimal("10"),
-            Decimal("40"),
-            Decimal("5"),
-        )
 
 
 class TestCargaDeLotesConOrdenesVencidas:
@@ -727,8 +637,12 @@ class TestCargaDeLotesConOrdenesVencidas:
                 [(Decimal("6"), date(2026, 10, 30)), (Decimal("10"), date(2026, 12, 6))]
             )
             orden = OrdenPago.crear(cajero, [("LAT001", Decimal("6"))], "")
-            assert stock_de(latex) == Decimal("10")
-            assert lotes_de(latex) == [(Decimal("10"), date(2026, 12, 6))]
+            # La orden no descuenta el stock ni los lotes.
+            assert stock_de(latex) == Decimal("16")
+            assert lotes_de(latex) == [
+                (Decimal("6"), date(2026, 10, 30)),
+                (Decimal("10"), date(2026, 12, 6)),
+            ]
 
             reloj.move_to("2026-10-27 13:36:00")
             ProductoEmpaquetado.objects.get(pk=latex.pk).cargar_lotes(
@@ -859,7 +773,6 @@ class TestAvisoADescuentos:
             for operacion in (
                 lambda: latex.descontar_lotes(Decimal("5"), fecha=HOY),
                 lambda: latex.descontar_del_lote(en(5), Decimal("2")),
-                lambda: latex.devolver_a_lotes([(en(5), Decimal("1"))]),
                 lambda: latex.quitar_lotes_vencidos(fecha=en(6)),
             ):
                 aviso.reset_mock()
@@ -885,7 +798,6 @@ class TestAvisoADescuentos:
                 [(Decimal("15"), en(40)), (Decimal("15"), en(80))], fecha=HOY
             ),
             lambda: latex.descontar_lotes(Decimal("5"), fecha=HOY),
-            lambda: latex.devolver_a_lotes([(en(60), Decimal("1"))]),
             lambda: latex.quitar_lotes_vencidos(fecha=en(4)),
         ]
 

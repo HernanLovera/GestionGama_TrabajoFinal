@@ -3,11 +3,10 @@ Servicios que el módulo de ventas ofrece a otros módulos.
 """
 
 import logging
-from datetime import date
 from decimal import Decimal
 
 from django.db import transaction
-from django.db.models import Sum
+from django.db.models import Exists, OuterRef, Q, Sum
 from django.utils import timezone
 
 registro = logging.getLogger(__name__)
@@ -43,7 +42,8 @@ def producto_en_cobro_pendiente(producto):
 
     Lo usa inventario antes de dar de baja un producto: sus unidades están
     apartadas para un cliente que está pagando. El paquete y su fraccionado se
-    consultan por separado.
+    consultan por separado. La orden de una reserva no tiene items propios: su
+    producto ya está en una reserva pendiente.
 
     Recibe: el producto (empaquetado o fraccionado).
     Devuelve: True si una orden "Pendiente" tiene un item del producto; si no,
@@ -51,16 +51,52 @@ def producto_en_cobro_pendiente(producto):
     """
     # Importado acá: inventario importa este archivo y el modelo de ventas
     # importa el de inventario.
-    from apps.ventas.models import OrdenPago
+    from apps.ventas.models import ItemOrdenPago, OrdenPago
 
-    return OrdenPago.objects.filter(
-        estado=OrdenPago.Estado.PENDIENTE, items__contains=[{"producto_id": str(producto.pk)}]
+    return ItemOrdenPago.objects.filter(
+        producto=producto, orden__estado=OrdenPago.Estado.PENDIENTE
     ).exists()
+
+
+def unidades_en_cobro(producto):
+    """
+    Las unidades del producto apartadas por los cobros con Mercado Pago
+    pendientes de las ventas comunes: no se pueden vender, cobrar ni
+    fraccionar, aunque siguen en el stock. El paquete y su fraccionado se
+    consultan por separado.
+
+    Recibe: el producto (empaquetado o fraccionado).
+    Devuelve: la cantidad (0 si no está en ningún cobro).
+    """
+    from apps.ventas.models import ItemOrdenPago, OrdenPago
+
+    return ItemOrdenPago.objects.filter(
+        producto=producto, orden__estado=OrdenPago.Estado.PENDIENTE
+    ).aggregate(total=Sum("cantidad"))["total"] or Decimal("0")
+
+
+def unidades_en_cobro_por_lote(producto):
+    """
+    Las unidades de cada lote del producto apartadas por los cobros pendientes:
+    las de los items con descuento por expiración, que guardan de qué lote
+    salen.
+
+    Recibe: el producto (empaquetado o fraccionado).
+    Devuelve: {fecha de vencimiento: unidades}.
+    """
+    from apps.ventas.models import LoteOrdenPago, OrdenPago
+
+    por_lote = {}
+    for vence, cantidad in LoteOrdenPago.objects.filter(
+        item__producto=producto, item__orden__estado=OrdenPago.Estado.PENDIENTE
+    ).values_list("fecha_expiracion_lote", "cantidad"):
+        por_lote[vence] = por_lote.get(vence, Decimal("0")) + cantidad
+    return por_lote
 
 
 def vencer_cobros_pendientes():
     """
-    Vence las órdenes de Mercado Pago pasadas de plazo y devuelve su stock.
+    Vence las órdenes de Mercado Pago pasadas de plazo: sus unidades quedan libres.
 
     La llaman inventario y descuentos antes de usar el stock o los lotes, para
     no depender de que la tarea programada haya corrido. Nunca espera a otra
@@ -93,17 +129,21 @@ def items_reservados(producto, ahora=None):
     """
     Los items del producto que tienen sus unidades reservadas en ese momento
     (por defecto, ahora): los de las reservas pendientes que todavía no
-    vencieron. No cuentan las reservas con un cobro con Mercado Pago en curso:
-    su stock ya lo apartó la orden.
+    vencieron. Una reserva con un cobro con Mercado Pago en curso cuenta
+    siempre, aunque hayan pasado sus 48 horas: no se cancela mientras se espera
+    el pago, y la orden de una reserva no aparta nada aparte.
     """
     from apps.ventas.models import ItemReserva, OrdenPago, Reserva
 
     ahora = ahora or timezone.now()
+    en_cobro = OrdenPago.objects.filter(
+        reserva=OuterRef("reserva"), estado=OrdenPago.Estado.PENDIENTE
+    )
     return ItemReserva.objects.filter(
+        Q(reserva__fecha_hora_reservado__gt=ahora - Reserva.DURACION) | Q(Exists(en_cobro)),
         producto=producto,
         reserva__estado=Reserva.Estado.PENDIENTE,
-        reserva__fecha_hora_reservado__gt=ahora - Reserva.DURACION,
-    ).exclude(reserva__ordenes_de_pago__estado=OrdenPago.Estado.PENDIENTE)
+    )
 
 
 def unidades_reservadas(producto, ahora=None):
@@ -210,30 +250,12 @@ def cancelar_reservas_vencidas(ahora=None):
     return canceladas
 
 
-def lotes_apartados():
-    """
-    Las unidades que las órdenes de Mercado Pago pendientes apartaron de los
-    lotes, como {(código del producto, fecha de vencimiento): unidades}. Para
-    las reservas siguen contando como su lote: si la orden no se aprueba,
-    vuelven.
-    """
-    from apps.ventas.models import OrdenPago
-
-    apartados = {}
-    for orden in OrdenPago.objects.filter(estado=OrdenPago.Estado.PENDIENTE):
-        for codigo, lotes in (orden.lotes or {}).items():
-            for vence, unidades in lotes:
-                clave = (codigo, date.fromisoformat(vence))
-                apartados[clave] = apartados.get(clave, Decimal("0")) + Decimal(unidades)
-    return apartados
-
-
-def descuento_obsoleto(reserva, fecha, apartados):
+def descuento_obsoleto(reserva, fecha):
     """
     El descuento de un item de la reserva que dejó de estar vigente en la
     fecha, o None si todos siguen vigentes. Un plazo, si ya no se aplica; un
-    descuento por expiración, si ya no existe el lote del item (ni está
-    apartado por una orden pendiente) o si quedó fuera de la anticipación.
+    descuento por expiración, si ya no existe el lote del item o si quedó fuera
+    de la anticipación.
     Bajar las unidades de un lote no cuenta: se controla al confirmar.
     """
     from apps.descuentos.models import DescPorExpiracion, DescPorPlazo
@@ -251,9 +273,7 @@ def descuento_obsoleto(reserva, fecha, apartados):
         en_anticipacion = (
             vence is not None and 0 <= (vence - fecha).days <= expiracion.dias_anticipacion
         )
-        existe = (item.cod_producto, vence) in apartados or expiracion.producto.lotes.filter(
-            fecha_expiracion=vence
-        ).exists()
+        existe = expiracion.producto.lotes.filter(fecha_expiracion=vence).exists()
         if expiracion.baja or not en_anticipacion or not existe:
             return expiracion
     return None
@@ -270,9 +290,8 @@ def cancelar_reservas_obsoletas(fecha=None):
     su transacción y con sus productos ya bloqueados: cada reserva se bloquea
     después y se vuelve a leer (si otro la está cancelando o confirmando,
     espera y ve lo que dejó). Una reserva que ya no está pendiente no se toca,
-    ni una con un cobro con Mercado Pago en curso: el precio y el stock ya
-    están en la orden; si la orden no se aprueba, la revisa la llamada
-    siguiente.
+    ni una con un cobro con Mercado Pago en curso: se cobra con el precio de la
+    reserva; si la orden no se aprueba, la revisa la llamada siguiente.
 
     Recibe: la fecha.
     Devuelve: las reservas canceladas.
@@ -287,10 +306,9 @@ def cancelar_reservas_obsoletas(fecha=None):
     pendientes = Reserva.objects.filter(estado=Reserva.Estado.PENDIENTE).order_by("pk")
     if not pendientes.exists():
         return []
-    apartados = lotes_apartados()
     canceladas = []
     for reserva in pendientes:
-        descuento = descuento_obsoleto(reserva, fecha, apartados)
+        descuento = descuento_obsoleto(reserva, fecha)
         if descuento is None:
             continue
         try:
