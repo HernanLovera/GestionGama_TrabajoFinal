@@ -380,6 +380,14 @@
     }
 }
 
+/* Una ventana que reemplaza a otra ya abierta (un paso de la operación, o la
+   misma ventana con los desplegables actualizados) entra sin animación, para
+   que no parpadee. La marca la pone base.html justo antes del reemplazo. */
+#modal-contenedor.modal-reemplazo .modal-fondo,
+#modal-contenedor.modal-reemplazo .modal-caja {
+    animation: none;
+}
+
 /* Variante del modal para listados: más alto que los diálogos de confirmación,
    porque el contenido crece con la cantidad de categorías. */
 .modal-caja-lista {
