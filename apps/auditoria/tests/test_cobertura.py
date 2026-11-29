@@ -55,6 +55,7 @@ CASOS = {
     "Confirmación de reserva": "CP-2084",
     "Cancelación de reserva": "CP-2087",
     "Cancelación automática de reserva": "CP-2088",
+    "Pago sin registrar": "CP-2320",
     # Clientes (paso 2c)
     "Alta de cliente": "CP-2090",
     "Modificación de cliente": "CP-2091",

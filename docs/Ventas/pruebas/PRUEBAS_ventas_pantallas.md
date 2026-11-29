@@ -102,6 +102,9 @@ Los casos y las decisiones continúan la numeración global (CP-657 y D-351 en a
 | D-1055 | **La anulación y la finalización en pantalla** (paso 2a del plan de informes; respuestas del autor 724, 729 y 731, 20/11/2026; completa D-354, D-355 y D-404). Solo en una venta anulada, el detalle desplegable de la lista y la ventana &quot;Ver productos&quot; agregan &quot;Pérdida por anulación&quot; y &quot;Fecha de anulación&quot; (dd/mm/aaaa hh:mm), junto a la razón y las notas; &quot;Ganancia&quot; y &quot;Pérdida&quot; muestran las de la venta, que se conservan al anular (D-1053). Solo en una reserva confirmada o anulada, su ventana &quot;Ver productos&quot; agrega &quot;Fecha de finalización&quot; (dd/mm/aaaa hh:mm). La lista de reservas no cambia: &quot;Fecha y hora&quot; sigue siendo la de la reserva. |
 | D-1311 | **Volver a la carga desde los items de la orden** (respuesta 1263, opción b; cambia D-377). Cuando el pago se rechaza, vence o se cancela, la ventana vuelve a la carga con lo cargado rearmado desde los items de la orden (`ItemOrdenPago`): un par (código, cantidad) por producto, sumando sus items, en el orden en que se cargaron (`OrdenPago.cargas_de_la_orden()`). Es lo mismo que se había cargado: la carga ya guarda una entrada por producto (D-361), y las filas por descuento las vuelve a armar la ventana. El resto de D-377 no cambia. |
 | D-1312 | **El admin de las órdenes de pago** (cambia D-527). La orden de pago se muestra, de solo lectura, con sus items (`ItemOrdenPago`) dentro, cada uno con sus lotes, como la reserva con sus items; sin lo cargado, los items ni los lotes en JSON, que ya no existen. |
+| D-1320 | **La ventana del cobro con Mercado Pago real** (respuestas 1274, 1278 y 1291; cambia D-376 y D-522). Con la orden creada en Mercado Pago, en lugar del recuadro "QR simulado" se ve el QR real, dibujado en el servidor con `segno` como imagen SVG a partir del texto que devolvió Mercado Pago, con el total y "Vence a las HH:MM". Sin token, sigue el recuadro de hoy. En los dos casos, los botones "Simular pago aprobado" y "Simular pago rechazado" aparecen mientras `PASARELA_SIMULADA` sea verdadero; "Esperando el pago…" y "Cancelar el cobro" no cambian. Vale para la venta común y para la reserva. |
+| D-1322 | **El webhook con Mercado Pago real** (respuesta 1289; cambia D-378 y D-491). La misma dirección (`POST /ventas/pasarela/aviso/`, respuesta 1288) recibe dos formatos. Con el encabezado `X-Firma`, el aviso simulado, como hasta ahora (D-378, D-491). Sin él, es un aviso de Mercado Pago solo si trae `type=order` y el identificador de la orden (`data.id`, de la dirección o del cuerpo): del aviso solo se toma ese identificador y la orden se revisa con D-1321. Sin `X-Firma` ni esos datos, se rechaza con 403 como un aviso sin firma (D-378). Un aviso de Mercado Pago con el sistema sin token responde 200 y queda en el log, porque no hay cómo consultar la orden. La firma de Mercado Pago no se valida, porque Mercado Pago informa que los avisos de Código QR no se pueden validar con la clave secreta; por eso nada del aviso se cree. Responde 200, salvo una falla inesperada (500, para que Mercado Pago reintente); un identificador que no es de ninguna orden también responde 200 y queda en el log. |
+| D-1323 | **Cancelar y simular con Mercado Pago real** (respuestas 1278, 1293 y 1299; cambia D-377 y D-524). "Cancelar el cobro" y los dos botones de la simulación, si la orden está en Mercado Pago, primero la cancelan allá. Si Mercado Pago la cancela, siguen como hasta ahora. Si responde que el cliente está pagando, no se cancela ni se simula nada y la ventana muestra "El cliente está pagando. Espere el resultado.". Si la orden ya estaba pagada, se aprueba (D-1321). Si Mercado Pago no responde, no se cancela ni se simula nada y la ventana muestra "No se pudo comunicar con Mercado Pago. Intente nuevamente.". Vale para la venta común y para la reserva. |
 
 ---
 
@@ -2074,6 +2077,203 @@ Los casos y las decisiones continúan la numeración global (CP-657 y D-351 en a
 <tr><th align="left">Estado de la prueba</th><td colspan="2"></td></tr>
 </table>
 
+### 25. Mercado Pago real en pantalla (D-1316 a D-1329)
+
+#### CP-2308 — La ventana del cobro con el QR de Mercado Pago
+
+<table style="width:100%">
+<tr><th colspan="3" align="left">Identificador del caso de prueba (CP-2308)</th></tr>
+<tr><th align="left">Título</th><td colspan="2">La ventana del cobro con el QR de Mercado Pago</td></tr>
+<tr><th align="left">Descripción</th><td colspan="2">Verifica que, con la orden creada en Mercado Pago, la ventana muestre el QR real en lugar del recuadro simulado, con los botones de la simulación solo si la pasarela simulada está activa; y que sin token siga el recuadro.</td></tr>
+<tr><th align="left">Tipo de prueba</th><td colspan="2">Integración (vista, plantilla, modelos y conexión con Mercado Pago simulada), caja negra</td></tr>
+<tr><th align="left">Referencias</th><td colspan="2">CU-76 secuencia alternativa 6; RNF-17; D-1320, D-376</td></tr>
+<tr><th align="left">Precondición</th><td colspan="2">Fecha y hora de referencia: martes 27/10/2026 10:30. Hay una sesión iniciada con Ana López (empleada). La pasarela es la simulada (`PASARELA_SIMULADA` verdadero), la clave secreta del webhook está configurada y el plazo del cobro es de 5 minutos. `MERCADOPAGO_ACCESS_TOKEN` configurado con un token de prueba y `MERCADOPAGO_CAJA` con GAMA001CAJA1. Las respuestas de Mercado Pago se simulan (D-1328): ninguna prueba se conecta a Mercado Pago. Hay un oyente de prueba en el anuncio de operaciones. No hay ventas registradas.</td></tr>
+<tr><th align="left">Datos de prueba</th><td colspan="2">Los de CP-742: TOR001 (224,00, stock 40) con Primavera (20 %). Se cargaron 2 unidades de TOR001 (total 358,40), se eligió Mercado Pago con el comentario &quot;Retira en mostrador&quot;. Mercado Pago responde a la creación de la orden con ORD01JV3AW3NFSTSTB669F41NACDX y el texto del QR de CP-2296.</td></tr>
+<tr><th rowspan="4" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>Confirmar la venta.</td></tr><tr><td>2</td><td>Con `PASARELA_SIMULADA` falso, volver a cargar 2 unidades de TOR001 y confirmar la venta con Mercado Pago.</td></tr><tr><td>3</td><td>Sin `MERCADOPAGO_ACCESS_TOKEN` (vacío), volver a cargarlas y confirmar con Mercado Pago.</td></tr>
+<tr><th align="left">Resultado esperado</th><td colspan="2">Paso 1: se crea la orden pendiente en Mercado Pago; la ventana muestra el QR como imagen SVG (dibujada a partir del texto del QR), con $ 358,40 y Vence a las 10:35; no aparece el recuadro &quot;QR simulado&quot;; Esperando el pago…, &quot;Simular pago aprobado&quot;, &quot;Simular pago rechazado&quot; y &quot;Cancelar el cobro&quot;; la consulta cada 3 segundos. Paso 2: el QR y &quot;Cancelar el cobro&quot;, sin los botones de la simulación. Paso 3: no se hace ningún pedido a Mercado Pago y la ventana muestra el recuadro &quot;QR simulado&quot;, como en CP-742.</td></tr>
+<tr><th align="left">Estado de la prueba</th><td colspan="2">Aprobada</td></tr>
+</table>
+
+#### CP-2309 — Mercado Pago falla al crear la orden, en pantalla
+
+<table style="width:100%">
+<tr><th colspan="3" align="left">Identificador del caso de prueba (CP-2309)</th></tr>
+<tr><th align="left">Título</th><td colspan="2">Mercado Pago falla al crear la orden, en pantalla</td></tr>
+<tr><th align="left">Descripción</th><td colspan="2">Verifica que, si Mercado Pago no crea la orden, la venta vuelva a la carga y la reserva a la ventana de la confirmación, con el aviso, y que sus unidades queden libres.</td></tr>
+<tr><th align="left">Tipo de prueba</th><td colspan="2">Integración (vistas, plantillas, modelos y conexión con Mercado Pago simulada), caja negra</td></tr>
+<tr><th align="left">Referencias</th><td colspan="2">D-1319</td></tr>
+<tr><th align="left">Precondición</th><td colspan="2">Fecha y hora de referencia: martes 27/10/2026 10:30. Hay una sesión iniciada con Ana López (empleada). La pasarela es la simulada (`PASARELA_SIMULADA` verdadero), la clave secreta del webhook está configurada y el plazo del cobro es de 5 minutos. `MERCADOPAGO_ACCESS_TOKEN` configurado con un token de prueba y `MERCADOPAGO_CAJA` con GAMA001CAJA1. Las respuestas de Mercado Pago se simulan (D-1328): ninguna prueba se conecta a Mercado Pago. Hay un oyente de prueba en el anuncio de operaciones. No hay ventas registradas. Para el paso 2, los datos y la fecha de CP-1000 (10/11/2026, 10:00).</td></tr>
+<tr><th align="left">Datos de prueba</th><td colspan="2">Los de CP-742: TOR001 (224,00, stock 40) con Primavera (20 %). Se cargaron 2 unidades de TOR001 (total 358,40), se eligió Mercado Pago con el comentario &quot;Retira en mostrador&quot;. Mercado Pago no responde. Para el paso 2, los datos de CP-1000.</td></tr>
+<tr><th rowspan="3" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>Confirmar la venta.</td></tr><tr><td>2</td><td>En la ventana de RVA-00000001, tocar Aceptar con Mercado Pago.</td></tr>
+<tr><th align="left">Resultado esperado</th><td colspan="2">Paso 1: la ventana vuelve a la carga con TOR001 (2), Mercado Pago, el comentario y el aviso &quot;No se pudo generar el cobro con Mercado Pago. Intente nuevamente o elija otro método de pago.&quot;; la orden queda &quot;Cancelada&quot; y TOR001, con 40 y sin unidades en cobro. Paso 2: vuelve a la ventana de la confirmación de RVA-00000001 con el mismo aviso; la orden queda &quot;Cancelada&quot; y la reserva sigue &quot;Pendiente&quot;. No se registra ninguna venta y no se anuncia nada.</td></tr>
+<tr><th align="left">Estado de la prueba</th><td colspan="2">Aprobada</td></tr>
+</table>
+
+#### CP-2310 — La consulta cada 3 segundos le pregunta a Mercado Pago
+
+<table style="width:100%">
+<tr><th colspan="3" align="left">Identificador del caso de prueba (CP-2310)</th></tr>
+<tr><th align="left">Título</th><td colspan="2">La consulta cada 3 segundos le pregunta a Mercado Pago</td></tr>
+<tr><th align="left">Descripción</th><td colspan="2">Verifica que la consulta del estado de la ventana le pregunte a Mercado Pago y registre la venta en cuanto Mercado Pago dice que está pagada, sin esperar el aviso del webhook.</td></tr>
+<tr><th align="left">Tipo de prueba</th><td colspan="2">Integración (vista, modelos y conexión con Mercado Pago simulada), caja negra</td></tr>
+<tr><th align="left">Referencias</th><td colspan="2">CU-76 secuencia alternativa 6; RNF-17; D-1321, D-377</td></tr>
+<tr><th align="left">Precondición</th><td colspan="2">Fecha y hora de referencia: martes 27/10/2026 10:30. Hay una sesión iniciada con Ana López (empleada). La pasarela es la simulada (`PASARELA_SIMULADA` verdadero), la clave secreta del webhook está configurada y el plazo del cobro es de 5 minutos. `MERCADOPAGO_ACCESS_TOKEN` configurado con un token de prueba y `MERCADOPAGO_CAJA` con GAMA001CAJA1. Las respuestas de Mercado Pago se simulan (D-1328): ninguna prueba se conecta a Mercado Pago. Hay un oyente de prueba en el anuncio de operaciones. No hay ventas registradas.</td></tr>
+<tr><th align="left">Datos de prueba</th><td colspan="2">Los de CP-742: TOR001 (224,00, stock 40) con Primavera (20 %). Se cargaron 2 unidades de TOR001 (total 358,40), se eligió Mercado Pago con el comentario &quot;Retira en mostrador&quot; y se confirmó: la orden se creó en Mercado Pago con ORD01JV3AW3NFSTSTB669F41NACDX.</td></tr>
+<tr><th rowspan="4" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>Consultar el estado: Mercado Pago responde que espera el pago (&quot;created&quot;).</td></tr><tr><td>2</td><td>A las 10:32, consultar el estado: Mercado Pago responde que está pagada (&quot;processed&quot;, &quot;accredited&quot;), con la referencia de la orden y el monto de su total.</td></tr><tr><td>3</td><td>Pedir la pantalla de ventas.</td></tr>
+<tr><th align="left">Resultado esperado</th><td colspan="2">Paso 1: la ventana no cambia; no se registra nada. Paso 2: se registra VTA-00000001 con Mercado Pago; TOR001 queda con 38; se anuncia &quot;Registro de venta&quot; realizado, a nombre de Ana López; la respuesta le pide a la página que se recargue. Paso 3: arriba de la lista, &quot;Venta VTA-00000001 registrada con éxito.&quot;.</td></tr>
+<tr><th align="left">Estado de la prueba</th><td colspan="2">Aprobada</td></tr>
+</table>
+
+#### CP-2311 — El webhook con el aviso de Mercado Pago
+
+<table style="width:100%">
+<tr><th colspan="3" align="left">Identificador del caso de prueba (CP-2311)</th></tr>
+<tr><th align="left">Título</th><td colspan="2">El webhook con el aviso de Mercado Pago</td></tr>
+<tr><th align="left">Descripción</th><td colspan="2">Verifica que el webhook tome del aviso de Mercado Pago solo el identificador de la orden, la revise preguntándole a Mercado Pago y responda 200; también con un identificador desconocido o sin token.</td></tr>
+<tr><th align="left">Tipo de prueba</th><td colspan="2">Integración (vista, modelos y conexión con Mercado Pago simulada), caja negra (partición de equivalencias)</td></tr>
+<tr><th align="left">Referencias</th><td colspan="2">CU-76 secuencia alternativa 6; RNF-17; D-1322, D-1321</td></tr>
+<tr><th align="left">Precondición</th><td colspan="2">Fecha y hora de referencia: martes 27/10/2026 10:30. Hay una sesión iniciada con Ana López (empleada). La pasarela es la simulada (`PASARELA_SIMULADA` verdadero), la clave secreta del webhook está configurada y el plazo del cobro es de 5 minutos. `MERCADOPAGO_ACCESS_TOKEN` configurado con un token de prueba y `MERCADOPAGO_CAJA` con GAMA001CAJA1. Las respuestas de Mercado Pago se simulan (D-1328): ninguna prueba se conecta a Mercado Pago. Hay un oyente de prueba en el anuncio de operaciones. No hay ventas registradas.</td></tr>
+<tr><th align="left">Datos de prueba</th><td colspan="2">Ana López confirmó a las 10:30 dos ventas de 2 unidades de TOR001 con Mercado Pago: la orden A (ORD01JV3AW3NFSTSTB669F41NACDX) y la orden B (ORD01JV3AW3NFSTSTB669F41NACDY). Cuando se le pregunta, Mercado Pago responde que las dos están pagadas, cada una con su referencia y su monto.</td></tr>
+<tr><th rowspan="5" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>Enviar el aviso de Mercado Pago (sin `X-Firma`), a `/ventas/pasarela/aviso/?data.id=ORD01JV3AW3NFSTSTB669F41NACDX&amp;type=order`, con el cuerpo de ejemplo de la documentación de Mercado Pago (&quot;action&quot;: &quot;order.processed&quot;).</td></tr><tr><td>2</td><td>Enviar el aviso de Mercado Pago de B con el identificador y el tipo solo en el cuerpo (&quot;type&quot;: &quot;order&quot;, &quot;data&quot;: {&quot;id&quot;: &quot;ORD01JV3AW3NFSTSTB669F41NACDY&quot;}), sin datos en la dirección.</td></tr><tr><td>3</td><td>Enviar el aviso de Mercado Pago con el identificador &quot;ORD01JV3AW3NFSTSTB669F41NOEXI&quot;, que no es de ninguna orden.</td></tr><tr><td>4</td><td>Sin `MERCADOPAGO_ACCESS_TOKEN` (vacío), enviar otra vez el aviso del paso 1.</td></tr>
+<tr><th align="left">Resultado esperado</th><td colspan="2">Paso 1: se le pregunta a Mercado Pago por ORD01JV3AW3NFSTSTB669F41NACDX; A queda &quot;Aprobada&quot; con VTA-00000001; responde 200; se anuncia &quot;Registro de venta&quot;. Paso 2: B queda &quot;Aprobada&quot; con VTA-00000002; responde 200. Paso 3: responde 200, no cambia nada y queda en el log. Paso 4: responde 200, no se hace ningún pedido a Mercado Pago, no cambia nada y queda en el log. Ningún aviso pide sesión ni el token CSRF.</td></tr>
+<tr><th align="left">Estado de la prueba</th><td colspan="2">Aprobada</td></tr>
+</table>
+
+#### CP-2312 — El webhook no le cree al aviso
+
+<table style="width:100%">
+<tr><th colspan="3" align="left">Identificador del caso de prueba (CP-2312)</th></tr>
+<tr><th align="left">Título</th><td colspan="2">El webhook no le cree al aviso</td></tr>
+<tr><th align="left">Descripción</th><td colspan="2">Verifica que un aviso de Mercado Pago que dice que la orden está pagada no registre nada si Mercado Pago, al preguntarle, responde que sigue esperando el pago.</td></tr>
+<tr><th align="left">Tipo de prueba</th><td colspan="2">Integración (vista, modelos y conexión con Mercado Pago simulada), caja negra</td></tr>
+<tr><th align="left">Referencias</th><td colspan="2">R-02; D-1322, D-1321</td></tr>
+<tr><th align="left">Precondición</th><td colspan="2">Fecha y hora de referencia: martes 27/10/2026 10:30. Hay una sesión iniciada con Ana López (empleada). La pasarela es la simulada (`PASARELA_SIMULADA` verdadero), la clave secreta del webhook está configurada y el plazo del cobro es de 5 minutos. `MERCADOPAGO_ACCESS_TOKEN` configurado con un token de prueba y `MERCADOPAGO_CAJA` con GAMA001CAJA1. Las respuestas de Mercado Pago se simulan (D-1328): ninguna prueba se conecta a Mercado Pago. Hay un oyente de prueba en el anuncio de operaciones. No hay ventas registradas.</td></tr>
+<tr><th align="left">Datos de prueba</th><td colspan="2">Los de CP-742: TOR001 (224,00, stock 40) con Primavera (20 %). Se cargaron 2 unidades de TOR001 (total 358,40), se eligió Mercado Pago con el comentario &quot;Retira en mostrador&quot; y se confirmó: la orden se creó en Mercado Pago con ORD01JV3AW3NFSTSTB669F41NACDX. Cuando se le pregunta, Mercado Pago responde que espera el pago (&quot;created&quot;).</td></tr>
+<tr><th rowspan="2" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>Enviar el aviso de Mercado Pago (sin `X-Firma`), a `/ventas/pasarela/aviso/?data.id=ORD01JV3AW3NFSTSTB669F41NACDX&amp;type=order`, con el cuerpo de ejemplo de la documentación de Mercado Pago (&quot;action&quot;: &quot;order.processed&quot;), que dice que la orden está pagada.</td></tr>
+<tr><th align="left">Resultado esperado</th><td colspan="2">Se le pregunta a Mercado Pago por ORD01JV3AW3NFSTSTB669F41NACDX; responde 200; la orden sigue &quot;Pendiente&quot;, TOR001 con 40, no se registra ninguna venta y no se anuncia nada.</td></tr>
+<tr><th align="left">Estado de la prueba</th><td colspan="2">Aprobada</td></tr>
+</table>
+
+#### CP-2313 — El webhook sin firma ni datos de Mercado Pago, y la falla inesperada
+
+<table style="width:100%">
+<tr><th colspan="3" align="left">Identificador del caso de prueba (CP-2313)</th></tr>
+<tr><th align="left">Título</th><td colspan="2">El webhook sin firma ni datos de Mercado Pago, y la falla inesperada</td></tr>
+<tr><th align="left">Descripción</th><td colspan="2">Verifica que un aviso sin `X-Firma` y sin los datos de Mercado Pago se rechace como un aviso sin firma, y que una falla inesperada al revisar responda 500 para que Mercado Pago reintente.</td></tr>
+<tr><th align="left">Tipo de prueba</th><td colspan="2">Integración (vista, modelos y conexión con Mercado Pago simulada), caja negra (partición de equivalencias)</td></tr>
+<tr><th align="left">Referencias</th><td colspan="2">R-02; D-1322, D-378</td></tr>
+<tr><th align="left">Precondición</th><td colspan="2">Fecha y hora de referencia: martes 27/10/2026 10:30. Hay una sesión iniciada con Ana López (empleada). La pasarela es la simulada (`PASARELA_SIMULADA` verdadero), la clave secreta del webhook está configurada y el plazo del cobro es de 5 minutos. `MERCADOPAGO_ACCESS_TOKEN` configurado con un token de prueba y `MERCADOPAGO_CAJA` con GAMA001CAJA1. Las respuestas de Mercado Pago se simulan (D-1328): ninguna prueba se conecta a Mercado Pago. Hay un oyente de prueba en el anuncio de operaciones. No hay ventas registradas.</td></tr>
+<tr><th align="left">Datos de prueba</th><td colspan="2">Los de CP-742: TOR001 (224,00, stock 40) con Primavera (20 %). Se cargaron 2 unidades de TOR001 (total 358,40), se eligió Mercado Pago con el comentario &quot;Retira en mostrador&quot; y se confirmó: la orden se creó en Mercado Pago con ORD01JV3AW3NFSTSTB669F41NACDX. Cuando se le pregunta, Mercado Pago responde que está pagada (&quot;processed&quot;, &quot;accredited&quot;), con la referencia de la orden y el monto de su total.</td></tr>
+<tr><th rowspan="4" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>Enviar un aviso sin `X-Firma`, con el cuerpo {&quot;orden&quot;: la clave de la orden, &quot;estado&quot;: &quot;aprobado&quot;}.</td></tr><tr><td>2</td><td>Enviar un aviso sin `X-Firma`, con `data.id` pero sin el tipo &quot;order&quot;.</td></tr><tr><td>3</td><td>Enviar el aviso de Mercado Pago (sin `X-Firma`), a `/ventas/pasarela/aviso/?data.id=ORD01JV3AW3NFSTSTB669F41NACDX&amp;type=order`, con el cuerpo de ejemplo de la documentación de Mercado Pago (&quot;action&quot;: &quot;order.processed&quot;), con una falla inesperada al registrar la venta.</td></tr>
+<tr><th align="left">Resultado esperado</th><td colspan="2">Pasos 1 y 2: responden 403 y quedan en el log como avisos rechazados, sin preguntarle nada a Mercado Pago. Paso 3: responde 500 y se anuncia &quot;Registro de venta&quot; como no realizado. En los tres, la orden sigue &quot;Pendiente&quot;, TOR001 con 40 y no se registra ninguna venta.</td></tr>
+<tr><th align="left">Estado de la prueba</th><td colspan="2">Aprobada</td></tr>
+</table>
+
+#### CP-2314 — Cancelar el cobro con Mercado Pago
+
+<table style="width:100%">
+<tr><th colspan="3" align="left">Identificador del caso de prueba (CP-2314)</th></tr>
+<tr><th align="left">Título</th><td colspan="2">Cancelar el cobro con Mercado Pago</td></tr>
+<tr><th align="left">Descripción</th><td colspan="2">Verifica que &quot;Cancelar el cobro&quot; primero cancele la orden en Mercado Pago y que, si el cliente está pagando, la orden ya se pagó o Mercado Pago no responde, actúe según cada caso.</td></tr>
+<tr><th align="left">Tipo de prueba</th><td colspan="2">Integración (vista, plantilla, modelos y conexión con Mercado Pago simulada), caja negra (partición de equivalencias)</td></tr>
+<tr><th align="left">Referencias</th><td colspan="2">CU-76 secuencia alternativa 6; D-1323, D-377</td></tr>
+<tr><th align="left">Precondición</th><td colspan="2">Fecha y hora de referencia: martes 27/10/2026 10:30. Hay una sesión iniciada con Ana López (empleada). La pasarela es la simulada (`PASARELA_SIMULADA` verdadero), la clave secreta del webhook está configurada y el plazo del cobro es de 5 minutos. `MERCADOPAGO_ACCESS_TOKEN` configurado con un token de prueba y `MERCADOPAGO_CAJA` con GAMA001CAJA1. Las respuestas de Mercado Pago se simulan (D-1328): ninguna prueba se conecta a Mercado Pago. Hay un oyente de prueba en el anuncio de operaciones. No hay ventas registradas.</td></tr>
+<tr><th align="left">Datos de prueba</th><td colspan="2">Ana López confirmó a las 10:30 cuatro ventas de 2 unidades de TOR001 con Mercado Pago, cada una en su ventana: A (ORD01JV3AW3NFSTSTB669F41NACDX), B (ORD01JV3AW3NFSTSTB669F41NACDY), C (ORD01JV3AW3NFSTSTB669F41NACDZ) y D (ORD01JV3AW3NFSTSTB669F41NACEA).</td></tr>
+<tr><th rowspan="5" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>En la ventana de A, tocar &quot;Cancelar el cobro&quot;: Mercado Pago la cancela.</td></tr><tr><td>2</td><td>En la de B: Mercado Pago responde 409 con &quot;instore_order_locked_error&quot;.</td></tr><tr><td>3</td><td>En la de C: Mercado Pago responde que ya no se puede cancelar y, al preguntarle, que está pagada (&quot;processed&quot;, &quot;accredited&quot;), con la referencia de la orden y el monto de su total.</td></tr><tr><td>4</td><td>En la de D: Mercado Pago no responde.</td></tr>
+<tr><th align="left">Resultado esperado</th><td colspan="2">Paso 1: se pide la cancelación en Mercado Pago (`POST /v1/orders/ORD01JV3AW3NFSTSTB669F41NACDX/cancel`); A queda &quot;Cancelada&quot; y la ventana vuelve a la carga con TOR001 (2), sin aviso. Paso 2: B sigue &quot;Pendiente&quot; y la ventana sigue en el cobro con &quot;El cliente está pagando. Espere el resultado.&quot;. Paso 3: C queda &quot;Aprobada&quot; con su venta, se anuncia &quot;Registro de venta&quot; y la respuesta le pide a la página que se recargue. Paso 4: D sigue &quot;Pendiente&quot; y la ventana sigue en el cobro con &quot;No se pudo comunicar con Mercado Pago. Intente nuevamente.&quot;.</td></tr>
+<tr><th align="left">Estado de la prueba</th><td colspan="2">Aprobada</td></tr>
+</table>
+
+#### CP-2315 — Los botones de la simulación con Mercado Pago
+
+<table style="width:100%">
+<tr><th colspan="3" align="left">Identificador del caso de prueba (CP-2315)</th></tr>
+<tr><th align="left">Título</th><td colspan="2">Los botones de la simulación con Mercado Pago</td></tr>
+<tr><th align="left">Descripción</th><td colspan="2">Verifica que los botones de la simulación primero cancelen la orden en Mercado Pago y después simulen el resultado, y que no simulen nada si el cliente está pagando o Mercado Pago no responde.</td></tr>
+<tr><th align="left">Tipo de prueba</th><td colspan="2">Integración (vista, plantilla, modelos y conexión con Mercado Pago simulada), caja negra (partición de equivalencias)</td></tr>
+<tr><th align="left">Referencias</th><td colspan="2">D-1323, D-379</td></tr>
+<tr><th align="left">Precondición</th><td colspan="2">Fecha y hora de referencia: martes 27/10/2026 10:30. Hay una sesión iniciada con Ana López (empleada). La pasarela es la simulada (`PASARELA_SIMULADA` verdadero), la clave secreta del webhook está configurada y el plazo del cobro es de 5 minutos. `MERCADOPAGO_ACCESS_TOKEN` configurado con un token de prueba y `MERCADOPAGO_CAJA` con GAMA001CAJA1. Las respuestas de Mercado Pago se simulan (D-1328): ninguna prueba se conecta a Mercado Pago. Hay un oyente de prueba en el anuncio de operaciones. No hay ventas registradas.</td></tr>
+<tr><th align="left">Datos de prueba</th><td colspan="2">Ana López confirmó a las 10:30 cuatro ventas de 2 unidades de TOR001 con Mercado Pago, cada una en su ventana: A (ORD01JV3AW3NFSTSTB669F41NACDX), B (ORD01JV3AW3NFSTSTB669F41NACDY), C (ORD01JV3AW3NFSTSTB669F41NACDZ) y D (ORD01JV3AW3NFSTSTB669F41NACEA).</td></tr>
+<tr><th rowspan="5" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>En la ventana de A, tocar &quot;Simular pago aprobado&quot;: Mercado Pago la cancela.</td></tr><tr><td>2</td><td>En la de B, tocar &quot;Simular pago rechazado&quot;: Mercado Pago la cancela.</td></tr><tr><td>3</td><td>En la de C, tocar &quot;Simular pago aprobado&quot;: Mercado Pago responde 409 con &quot;instore_order_locked_error&quot;.</td></tr><tr><td>4</td><td>En la de D, tocar &quot;Simular pago rechazado&quot;: Mercado Pago no responde.</td></tr>
+<tr><th align="left">Resultado esperado</th><td colspan="2">Paso 1: se pide la cancelación de A en Mercado Pago; A queda &quot;Aprobada&quot; con VTA-00000001, TOR001 baja 2, se anuncia &quot;Registro de venta&quot; y la página se recarga, como en CP-746. Paso 2: se pide la cancelación de B; B queda &quot;Rechazada&quot; y la ventana vuelve a la carga con &quot;El pago fue rechazado. Reintente o elija otro método de pago.&quot;. Paso 3: C sigue &quot;Pendiente&quot;, la ventana sigue en el cobro con &quot;El cliente está pagando. Espere el resultado.&quot; y no se registra nada. Paso 4: D sigue &quot;Pendiente&quot; y la ventana sigue en el cobro con &quot;No se pudo comunicar con Mercado Pago. Intente nuevamente.&quot;.</td></tr>
+<tr><th align="left">Estado de la prueba</th><td colspan="2">Aprobada</td></tr>
+</table>
+
+#### CP-2316 — El cobro de una reserva con Mercado Pago
+
+<table style="width:100%">
+<tr><th colspan="3" align="left">Identificador del caso de prueba (CP-2316)</th></tr>
+<tr><th align="left">Título</th><td colspan="2">El cobro de una reserva con Mercado Pago</td></tr>
+<tr><th align="left">Descripción</th><td colspan="2">Verifica que en la ventana del cobro de una reserva la consulta le pregunte a Mercado Pago, y que cancelar y simular primero cancelen la orden allá.</td></tr>
+<tr><th align="left">Tipo de prueba</th><td colspan="2">Integración (vistas, plantillas, modelos y conexión con Mercado Pago simulada), caja negra (partición de equivalencias)</td></tr>
+<tr><th align="left">Referencias</th><td colspan="2">CU-80 secuencia alternativa 6 y excepción 6; D-1320, D-1321, D-1323, D-524</td></tr>
+<tr><th align="left">Precondición</th><td colspan="2">Hay una sesión iniciada con Ana López (empleada; puede ver las ventas y gestionar las reservas). Fecha de referencia: martes 10/11/2026, 10:00. Hay un oyente de prueba en el anuncio de operaciones; los correos quedan guardados en memoria y las tareas en segundo plano se ejecutan al confirmarse la operación. La pasarela es la simulada, la clave secreta del webhook está configurada y el plazo del cobro es de 5 minutos. `MERCADOPAGO_ACCESS_TOKEN` configurado con un token de prueba y `MERCADOPAGO_CAJA` con GAMA001CAJA1. Las respuestas de Mercado Pago se simulan (D-1328): ninguna prueba se conecta a Mercado Pago.</td></tr>
+<tr><th align="left">Datos de prueba</th><td colspan="2">Los de CP-1000. A las 10:00 Ana López tocó Aceptar con Mercado Pago en RVA-00000001 y en RVA-00000003: sus órdenes se crearon en Mercado Pago con ORD01JV3AW3NFSTSTB669F41NACDX y ORD01JV3AW3NFSTSTB669F41NACDY.</td></tr>
+<tr><th rowspan="5" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>Abrir la ventana del cobro de RVA-00000001.</td></tr><tr><td>2</td><td>Consultar el estado de la orden de RVA-00000001: Mercado Pago responde que está pagada (&quot;processed&quot;, &quot;accredited&quot;), con la referencia de la orden y el monto de su total.</td></tr><tr><td>3</td><td>En la ventana de RVA-00000003, tocar &quot;Cancelar el cobro&quot;: Mercado Pago responde 409 con &quot;instore_order_locked_error&quot;.</td></tr><tr><td>4</td><td>En la de RVA-00000003, tocar &quot;Simular pago rechazado&quot;: Mercado Pago la cancela.</td></tr>
+<tr><th align="left">Resultado esperado</th><td colspan="2">Paso 1: el QR como imagen SVG, sin el recuadro &quot;QR simulado&quot;, con $ 3.584,00 y Vence a las 10:05, y los botones. Paso 2: se registra VTA-00000001, RVA-00000001 queda &quot;Confirmada&quot;, se anuncia &quot;Confirmación de reserva&quot; y la respuesta pide recargar la página. Paso 3: la orden de RVA-00000003 sigue &quot;Pendiente&quot; y la ventana muestra &quot;El cliente está pagando. Espere el resultado.&quot;. Paso 4: se pide la cancelación en Mercado Pago; la orden queda &quot;Rechazada&quot; y vuelve a la ventana de la confirmación con &quot;El pago fue rechazado. Reintente o elija otro método de pago.&quot;; RVA-00000003 sigue &quot;Pendiente&quot;.</td></tr>
+<tr><th align="left">Estado de la prueba</th><td colspan="2">Aprobada</td></tr>
+</table>
+
+#### CP-2317 — Volver a abrir el cobro de una reserva muestra el mismo QR
+
+<table style="width:100%">
+<tr><th colspan="3" align="left">Identificador del caso de prueba (CP-2317)</th></tr>
+<tr><th align="left">Título</th><td colspan="2">Volver a abrir el cobro de una reserva muestra el mismo QR</td></tr>
+<tr><th align="left">Descripción</th><td colspan="2">Verifica que, al volver a abrir la ventana del cobro de una reserva con su orden pendiente, se dibuje el mismo QR guardado, sin crear otra orden en Mercado Pago.</td></tr>
+<tr><th align="left">Tipo de prueba</th><td colspan="2">Integración (vistas, plantillas, modelos y conexión con Mercado Pago simulada), caja negra</td></tr>
+<tr><th align="left">Referencias</th><td colspan="2">D-1318, D-523</td></tr>
+<tr><th align="left">Precondición</th><td colspan="2">Hay una sesión iniciada con Ana López (empleada; puede ver las ventas y gestionar las reservas). Fecha de referencia: martes 10/11/2026, 10:00. Hay un oyente de prueba en el anuncio de operaciones; los correos quedan guardados en memoria y las tareas en segundo plano se ejecutan al confirmarse la operación. La pasarela es la simulada, la clave secreta del webhook está configurada y el plazo del cobro es de 5 minutos. `MERCADOPAGO_ACCESS_TOKEN` configurado con un token de prueba y `MERCADOPAGO_CAJA` con GAMA001CAJA1. Las respuestas de Mercado Pago se simulan (D-1328): ninguna prueba se conecta a Mercado Pago.</td></tr>
+<tr><th align="left">Datos de prueba</th><td colspan="2">Los de CP-1000. Mercado Pago responde a la creación de la orden con ORD01JV3AW3NFSTSTB669F41NACDX y el texto del QR de CP-2296.</td></tr>
+<tr><th rowspan="3" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>A las 10:00, en la ventana de RVA-00000001, tocar Aceptar con Mercado Pago.</td></tr><tr><td>2</td><td>Cerrar la ventana y, a las 10:02, tocar Confirmar en RVA-00000001.</td></tr>
+<tr><th align="left">Resultado esperado</th><td colspan="2">Paso 1: se crea la orden en Mercado Pago (un pedido) y la ventana muestra el QR. Paso 2: se abre la ventana del cobro de la misma orden, con el mismo QR (dibujado del texto guardado) y Vence a las 10:05; no se hace ningún pedido de creación a Mercado Pago y no se crea otra orden.</td></tr>
+<tr><th align="left">Estado de la prueba</th><td colspan="2">Aprobada</td></tr>
+</table>
+
+#### CP-2318 — El pago sin registrar con la ventana abierta
+
+<table style="width:100%">
+<tr><th colspan="3" align="left">Identificador del caso de prueba (CP-2318)</th></tr>
+<tr><th align="left">Título</th><td colspan="2">El pago sin registrar con la ventana abierta</td></tr>
+<tr><th align="left">Descripción</th><td colspan="2">Verifica que, si Mercado Pago confirma el pago y la venta no se puede registrar, el cajero con la ventana abierta vea el aviso y vuelva a la carga (o a la confirmación de la reserva).</td></tr>
+<tr><th align="left">Tipo de prueba</th><td colspan="2">Integración (vistas, plantillas, modelos y conexión con Mercado Pago simulada), caja negra</td></tr>
+<tr><th align="left">Referencias</th><td colspan="2">D-1325</td></tr>
+<tr><th align="left">Precondición</th><td colspan="2">Fecha y hora de referencia: martes 27/10/2026 23:58. Hay una sesión iniciada con Ana López (empleada). La pasarela es la simulada y el plazo del cobro es de 5 minutos. `MERCADOPAGO_ACCESS_TOKEN` configurado con un token de prueba y `MERCADOPAGO_CAJA` con GAMA001CAJA1. Las respuestas de Mercado Pago se simulan (D-1328): ninguna prueba se conecta a Mercado Pago. Hay un oyente de prueba en el anuncio de operaciones. Para el paso 3, los datos y la fecha de CP-1000.</td></tr>
+<tr><th align="left">Datos de prueba</th><td colspan="2">Los de CP-2293: LAT001 (224,00) con stock 20 y &quot;Liquidación látex&quot; (30 %, 5 días), con el lote C de 4 que vence el 27/10/2026, el A de 6 que vence el 30/10/2026 y el B de 10 que vence el 06/12/2026.</td></tr>
+<tr><th rowspan="4" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>A las 23:58, cargar 4 unidades de LAT001, elegir Mercado Pago y confirmar la venta (la orden se crea en Mercado Pago con ORD01JV3AW3NFSTSTB669F41NACDX).</td></tr><tr><td>2</td><td>El 28/10/2026 a las 00:00, quitar los lotes vencidos; a las 00:01, consultar el estado: Mercado Pago responde que está pagada (&quot;processed&quot;, &quot;accredited&quot;), con la referencia de la orden y el monto de su total.</td></tr><tr><td>3</td><td>Con los datos de CP-1000, tocar Aceptar con Mercado Pago en RVA-00000002 (orden ORD01JV3AW3NFSTSTB669F41NACDY); quitar las 10 unidades del lote del 12/11 directamente en la base; consultar el estado: Mercado Pago responde que está pagada (&quot;processed&quot;, &quot;accredited&quot;), con la referencia de la orden y el monto de su total.</td></tr>
+<tr><th align="left">Resultado esperado</th><td colspan="2">Paso 2: la orden queda &quot;Sin registrar&quot;, no se registra ninguna venta y LAT001 sigue con 16; se anuncia &quot;Pago sin registrar&quot;; la ventana vuelve a la carga con LAT001 (4), Mercado Pago y el aviso &quot;El pago se aprobó en Mercado Pago, pero no se pudo registrar la venta: No hay stock suficiente para registrar la venta. LAT001: el lote del 27/10/2026 tiene 0. Avise al gerente.&quot;. Paso 3: la orden queda &quot;Sin registrar&quot;, RVA-00000002 sigue &quot;Pendiente&quot; y la ventana vuelve a la confirmación de RVA-00000002 con el aviso que empieza con &quot;El pago se aprobó en Mercado Pago, pero no se pudo registrar la venta:&quot; y termina con &quot;Avise al gerente.&quot;.</td></tr>
+<tr><th align="left">Estado de la prueba</th><td colspan="2">Aprobada</td></tr>
+</table>
+
+#### CP-2321 — Recorrido completo del registro de una venta con Mercado Pago
+
+<table style="width:100%">
+<tr><th colspan="3" align="left">Identificador del caso de prueba (CP-2321)</th></tr>
+<tr><th align="left">Título</th><td colspan="2">Recorrido completo del registro de una venta con Mercado Pago</td></tr>
+<tr><th align="left">Descripción</th><td colspan="2">Verifica el registro de una venta cobrada con Mercado Pago de principio a fin: la carga, la orden creada en Mercado Pago con su QR, el aviso del pago, la venta, el stock, el mensaje, el anuncio y el log.</td></tr>
+<tr><th align="left">Tipo de prueba</th><td colspan="2">Integración (recorrido completo del caso de uso: vistas, formularios, plantillas, modelos de ventas, descuentos, inventario y auditoría, conexión con Mercado Pago simulada), caja negra</td></tr>
+<tr><th align="left">Referencias</th><td colspan="2">CU-76 secuencia alternativa 6; RF-12, RNF-17; D-1316, D-1319, D-1320, D-1321, D-1322, D-1307</td></tr>
+<tr><th align="left">Precondición</th><td colspan="2">Fecha y hora de referencia: martes 27/10/2026, 10:30. Hay una sesión iniciada con Ana López (empleada; puede registrar ventas). La pasarela es la simulada y el plazo del cobro es de 5 minutos. `MERCADOPAGO_ACCESS_TOKEN` configurado con un token de prueba y `MERCADOPAGO_CAJA` con GAMA001CAJA1. Las respuestas de Mercado Pago se simulan (D-1328): ninguna prueba se conecta a Mercado Pago. Hay un oyente de prueba en el anuncio de operaciones; la reposición automática es la real.</td></tr>
+<tr><th align="left">Datos de prueba</th><td colspan="2">Los de CP-1703: TOR001 (compra 100,00, venta 224,00, stock 40) con Primavera (20 %); LAT001 (compra 100,00, venta 224,00, stock 16) con Liquidación látex (30 %, 5 días) y los lotes A de 6 (30/10/2026) y B de 10 (06/12/2026). Mercado Pago responde a la creación de la orden con ORD01JV3AW3NFSTSTB669F41NACDX y el texto del QR de CP-2296. No hay reservas.</td></tr>
+<tr><th rowspan="6" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>En la pantalla de ventas, tocar &quot;Registrar venta&quot;.</td></tr><tr><td>2</td><td>Agregar TOR001 con 2 y LAT001 con 8.</td></tr><tr><td>3</td><td>Elegir Mercado Pago y tocar &quot;Confirmar&quot;.</td></tr><tr><td>4</td><td>Llega el aviso de Mercado Pago (sin `X-Firma`), a `/ventas/pasarela/aviso/?data.id=ORD01JV3AW3NFSTSTB669F41NACDX&amp;type=order`, con el cuerpo de ejemplo de la documentación de Mercado Pago (&quot;action&quot;: &quot;order.processed&quot;); Mercado Pago, al preguntarle, responde que está pagada (&quot;processed&quot;, &quot;accredited&quot;), con la referencia de la orden y el monto de su total.</td></tr><tr><td>5</td><td>Consultar el estado y pedir la pantalla de ventas.</td></tr>
+<tr><th align="left">Resultado esperado</th><td colspan="2">Paso 2: el comprobante de CP-1703 (total $ 1.747,20). Paso 3: se crea la orden pendiente en Mercado Pago con `total_amount` &quot;1747.20&quot;; la ventana muestra el QR, $ 1.747,20 y Vence a las 10:35; TOR001 sigue con 40 y LAT001 con 16. Paso 4: el webhook responde 200; se registra VTA-00000001, &quot;Exitosa&quot;, con Mercado Pago, por Ana López, total 1747,20; TOR001 queda con 38 y LAT001 con 8 (el lote A se termina y el B queda con 8); la ganancia es 747,20; se anuncia &quot;Registro de venta&quot; realizado, con el detalle Total $ 1.747,20 con Mercado Pago, y queda su log. Paso 5: la consulta pide recargar y la lista muestra &quot;Venta VTA-00000001 registrada con éxito.&quot;.</td></tr>
+<tr><th align="left">Estado de la prueba</th><td colspan="2">Aprobada</td></tr>
+</table>
+
+#### CP-2322 — Recorrido completo de la confirmación de una reserva con Mercado Pago
+
+<table style="width:100%">
+<tr><th colspan="3" align="left">Identificador del caso de prueba (CP-2322)</th></tr>
+<tr><th align="left">Título</th><td colspan="2">Recorrido completo de la confirmación de una reserva con Mercado Pago</td></tr>
+<tr><th align="left">Descripción</th><td colspan="2">Verifica la confirmación de una reserva cobrada con Mercado Pago de principio a fin: la orden creada en Mercado Pago con su QR, la consulta que encuentra el pago, la venta, la reserva confirmada, el stock, el mensaje y el anuncio.</td></tr>
+<tr><th align="left">Tipo de prueba</th><td colspan="2">Integración (recorrido completo del caso de uso: vistas, plantillas, modelos de ventas e inventario, conexión con Mercado Pago simulada), caja negra</td></tr>
+<tr><th align="left">Referencias</th><td colspan="2">CU-80 secuencia alternativa 6; RNF-09, RNF-17; D-1316, D-1319, D-1320, D-1321, D-1307</td></tr>
+<tr><th align="left">Precondición</th><td colspan="2">Hay una sesión iniciada con Ana López (empleada; puede ver las ventas y gestionar las reservas). Fecha de referencia: martes 10/11/2026, 10:00. Hay un oyente de prueba en el anuncio de operaciones; los correos quedan guardados en memoria y las tareas en segundo plano se ejecutan al confirmarse la operación. La pasarela es la simulada, la clave secreta del webhook está configurada y el plazo del cobro es de 5 minutos. `MERCADOPAGO_ACCESS_TOKEN` configurado con un token de prueba y `MERCADOPAGO_CAJA` con GAMA001CAJA1. Las respuestas de Mercado Pago se simulan (D-1328): ninguna prueba se conecta a Mercado Pago.</td></tr>
+<tr><th align="left">Datos de prueba</th><td colspan="2">Los de CP-1000. Mercado Pago responde a la creación de la orden con ORD01JV3AW3NFSTSTB669F41NACDX y el texto del QR de CP-2296.</td></tr>
+<tr><th rowspan="5" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>En la pestaña de reservas, tocar Confirmar en RVA-00000001.</td></tr><tr><td>2</td><td>Elegir Mercado Pago y tocar Aceptar.</td></tr><tr><td>3</td><td>A las 10:02, consultar el estado: Mercado Pago responde que está pagada (&quot;processed&quot;, &quot;accredited&quot;), con la referencia de la orden y el monto de su total.</td></tr><tr><td>4</td><td>Pedir la pantalla de ventas.</td></tr>
+<tr><th align="left">Resultado esperado</th><td colspan="2">Paso 1: la ventana de la confirmación de RVA-00000001. Paso 2: se crea la orden pendiente en Mercado Pago con `total_amount` &quot;3584.00&quot;; la ventana muestra el QR, $ 3.584,00 y Vence a las 10:05; TOR001 sigue con 30. Paso 3: se registra VTA-00000001 con Mercado Pago; RVA-00000001 queda &quot;Confirmada&quot;; TOR001 queda con 28; se anuncia &quot;Confirmación de reserva&quot; con el detalle &quot;RVA-00000001 (venta VTA-00000001)&quot;; la respuesta pide recargar. Paso 4: arriba de la lista, &quot;Reserva RVA-00000001 confirmada: venta VTA-00000001 registrada con éxito.&quot;.</td></tr>
+<tr><th align="left">Estado de la prueba</th><td colspan="2">Aprobada</td></tr>
+</table>
+
 ### 3.2 Clasificación de los casos por sección
 
 | Sección | Casos de prueba |
@@ -2102,6 +2302,7 @@ Los casos y las decisiones continúan la numeración global (CP-657 y D-351 en a
 | 22. La fecha de finalización de la reserva en pantalla | CP-1971 |
 | 23. El rendimiento del registro (D-1297) | CP-2271 |
 | 24. La orden de pago pasiva en pantalla | CP-2292, CP-2293 |
+| 25. Mercado Pago real en pantalla | CP-2308 a CP-2318, CP-2321, CP-2322 |
 
 ---
 
@@ -2111,11 +2312,11 @@ Los casos y las decisiones continúan la numeración global (CP-657 y D-351 en a
 
 | Elemento | Casos de prueba |
 |---|---|
-| CU-76 | CP-689, CP-690, CP-691, CP-692, CP-693, CP-694, CP-695, CP-696, CP-698, CP-699, CP-700, CP-701, CP-702, CP-703, CP-704, CP-707, CP-709, CP-711, CP-742, CP-746, CP-748, CP-749, CP-750, CP-772, CP-773, CP-774, CP-942, CP-1311, CP-1703 |
+| CU-76 | CP-689, CP-690, CP-691, CP-692, CP-693, CP-694, CP-695, CP-696, CP-698, CP-699, CP-700, CP-701, CP-702, CP-703, CP-704, CP-707, CP-709, CP-711, CP-742, CP-746, CP-748, CP-749, CP-750, CP-772, CP-773, CP-774, CP-942, CP-1311, CP-1703, CP-2308, CP-2309, CP-2310, CP-2311, CP-2312, CP-2313, CP-2314, CP-2315, CP-2318, CP-2321 |
 | CU-77 | CP-761, CP-762, CP-763, CP-764, CP-765, CP-766, CP-767, CP-768, CP-770, CP-771, CP-776, CP-1704 |
 | CU-78 | CP-662, CP-663, CP-674, CP-675, CP-676, CP-677 |
 | CU-79 | CP-1629 |
-| CU-80 | CP-781, CP-974, CP-975, CP-976, CP-977, CP-978, CP-1000, CP-1001, CP-1002, CP-1003, CP-1629, CP-1696 |
+| CU-80 | CP-781, CP-974, CP-975, CP-976, CP-977, CP-978, CP-1000, CP-1001, CP-1002, CP-1003, CP-1629, CP-1696, CP-2309, CP-2316, CP-2317, CP-2318, CP-2322 |
 | CU-81 | CP-781, CP-798, CP-799, CP-800, CP-801, CP-802, CP-803, CP-959, CP-1696 |
 | CU-82 | CP-657, CP-658, CP-664, CP-665, CP-666, CP-671 |
 | CU-83 | CP-667 |
@@ -2247,6 +2448,9 @@ Los casos y las decisiones continúan la numeración global (CP-657 y D-351 en a
 | D-1307 (en PRUEBAS_ventas_modelos.md) | CP-746, CP-2293 |
 | D-1311 | CP-2292 |
 | D-1312 | CP-2291 (en PRUEBAS_ventas_modelos.md) |
+| D-1320 | CP-2308, CP-2316, CP-2321, CP-2322 |
+| D-1322 | CP-2311, CP-2312, CP-2313, CP-2321 |
+| D-1323 | CP-2314, CP-2315, CP-2316 |
 
 ---
 

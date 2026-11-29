@@ -101,6 +101,7 @@ enum estado_orden_pago {
   Rechazada
   Vencida
   Cancelada
+  "Sin registrar"
 }
 
 // -----------------------------------------------------
@@ -506,12 +507,38 @@ Table OrdenPago {
   id_venta               bigint            [unique, note: 'solo en una orden Aprobada, que la tiene siempre']
   estado                 estado_orden_pago [not null]
   comentario             varchar2(200)
-  cargas                 json              [not null, note: 'lo cargado: pares (código, cantidad)']
-  items                  json              [not null, note: 'los items que se cobran, con sus datos']
-  lotes                  json              [not null, note: 'lo apartado de cada lote, por producto: pares (vencimiento, cantidad)']
   precio_total           number(10,2)      [not null]
   fecha_hora_creacion    datetime          [not null]
   fecha_hora_vencimiento datetime          [not null]
+  id_mercadopago         varchar2(40)      [unique, note: 'la orden en Mercado Pago (empieza con ORD); vacío si no se creó allá']
+  qr_mercadopago         text              [note: 'el texto del QR que devuelve Mercado Pago']
+}
+
+Table ItemOrdenPago {
+  id_itemordenpago bigint [pk]
+  id_orden         bigint [not null]
+  id_producto      bigint [not null]
+  id_descuento     bigint
+  cantidad         number(8,2)  [not null]
+  precio_unit      number(10,2) [not null]
+  porcentaje_desc  integer      [not null]
+  sub_total        number(10,2) [not null]
+  descuento_monto  number(10,2) [not null]
+  precio_total     number(10,2) [not null]
+  nombre_producto  varchar2(100) [not null]
+  cod_producto     varchar2(20) [not null]
+  tipo_producto    tipo_producto [not null]
+}
+
+Table LoteOrdenPago {
+  id_loteordenpago      bigint [pk]
+  id_itemordenpago      bigint [not null]
+  fecha_expiracion_lote date [not null]
+  cantidad              number(8,2) [not null]
+
+  indexes {
+    (id_itemordenpago, fecha_expiracion_lote) [unique, name: 'loteordenpago_un_lote_por_item']
+  }
 }
 
 // -----------------------------------------------------
@@ -676,6 +703,10 @@ Ref InformeVenta_InformeRes_FK:     InformeVen_Reserva.id_informe  > InformeVent
 Ref OrdenPago_Usuario_FK:           OrdenPago.id_usuario           > Usuario.id_usuario
 Ref OrdenPago_Reserva_FK:           OrdenPago.id_reserva           > Reserva.id_reserva
 Ref OrdenPago_Venta_FK:             OrdenPago.id_venta             - Venta.id_venta
+Ref ItemOrdenPago_OrdenPago_FK:     ItemOrdenPago.id_orden         > OrdenPago.id_orden
+Ref ItemOrdenPago_Producto_FK:      ItemOrdenPago.id_producto      > Producto.id_producto
+Ref ItemOrdenPago_Descuento_FK:     ItemOrdenPago.id_descuento     > Descuento.id_descuento
+Ref LoteOrdenPago_ItemOrdenPago_FK: LoteOrdenPago.id_itemordenpago > ItemOrdenPago.id_itemordenpago
 
 // Reservas
 Ref Reserva_Cliente_FK:             Reserva.id_cliente             > Cliente.id_cliente

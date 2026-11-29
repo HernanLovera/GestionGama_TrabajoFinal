@@ -102,6 +102,21 @@ Los casos y las decisiones continúan la numeración global (CP-2220 y D-1255 en
 <tr><th align="left">Estado de la prueba</th><td colspan="2">Aprobada</td></tr>
 </table>
 
+#### CP-2319 — El pago sin registrar
+
+<table style="width:100%">
+<tr><th colspan="3" align="left">Identificador del caso de prueba (CP-2319)</th></tr>
+<tr><th align="left">Título</th><td colspan="2">El pago sin registrar</td></tr>
+<tr><th align="left">Descripción</th><td colspan="2">Verifica que &quot;Pago sin registrar&quot; les llegue al cajero que creó la orden y al gerente.</td></tr>
+<tr><th align="left">Tipo de prueba</th><td colspan="2">Unitaria, caja negra</td></tr>
+<tr><th align="left">Referencias</th><td colspan="2">D-1256; D-1325 (en PRUEBAS_ventas_modelos.md)</td></tr>
+<tr><th align="left">Precondición</th><td colspan="2">—</td></tr>
+<tr><th align="left">Datos de prueba</th><td colspan="2">Los de la sección 1. La operación &quot;Pago sin registrar&quot;, hecha por Ana (el cajero que creó la orden), que salió bien.</td></tr>
+<tr><th rowspan="2" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>Pedir sus destinatarios.</td></tr>
+<tr><th align="left">Resultado esperado</th><td colspan="2">Ana por &quot;Personal&quot; y la gerente por &quot;Personal&quot; y por &quot;Gestión&quot;. Nadie más.</td></tr>
+<tr><th align="left">Estado de la prueba</th><td colspan="2">Aprobada</td></tr>
+</table>
+
 ### 2. Las fallas y las operaciones sin notificación (D-1258, D-1259)
 
 #### CP-2224 — Las operaciones que no se notifican
@@ -191,6 +206,7 @@ Cuando la operación sale bien. Las fallas, según D-1258. En todas, salvo &quot
 | Ventas | Anulación de venta | Quien la hizo |
 | Ventas | Confirmación de reserva, Cancelación de reserva | Quien la hizo |
 | Ventas | Cancelación automática de reserva | Todos |
+| Ventas | Pago sin registrar | Quien la hizo (el cajero que creó la orden) y el gerente |
 | Clientes | Alta, Modificación, Baja y Reactivación de cliente | Quien la hizo |
 | Clientes | Nueva reserva | Todos |
 | Clientes | Notificación de promoción | Nadie |

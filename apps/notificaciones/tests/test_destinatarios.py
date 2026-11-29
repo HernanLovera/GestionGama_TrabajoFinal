@@ -152,6 +152,14 @@ class TestLasReglas:
         assert para("Alta de usuario", usuarios["gerente"]) == DEL_GERENTE
         assert para("Informe mensual generado", None) == DEL_GERENTE
 
+    def test_el_pago_sin_registrar(self, usuarios):
+        """[CP-2319]"""
+        # Ana es el cajero que creó la orden de Mercado Pago.
+        assert para("Pago sin registrar", usuarios["ana"]) == {
+            ("ana@gama.com", PERSONAL),
+            *DEL_GERENTE,
+        }
+
 
 # ############################################################################
 # 2. LAS FALLAS Y LAS OPERACIONES SIN NOTIFICACIÓN — D-1258, D-1259
@@ -274,6 +282,7 @@ TABLA = {
     "Confirmación de reserva": QUIEN,
     "Cancelación de reserva": QUIEN,
     "Cancelación automática de reserva": A_TODOS,
+    "Pago sin registrar": QUIEN_Y_GERENTE,
     # Clientes
     "Alta de cliente": QUIEN,
     "Modificación de cliente": QUIEN,

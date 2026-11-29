@@ -66,6 +66,9 @@ REGLAS = {
     "Confirmación de reserva": QUIEN,
     "Cancelación de reserva": QUIEN,
     "Cancelación automática de reserva": TODOS,
+    # El cajero que creó la orden y el gerente, que devuelve el dinero desde el
+    # panel de Mercado Pago si corresponde.
+    "Pago sin registrar": QUIEN_Y_GERENTE,
     # Clientes
     "Alta de cliente": QUIEN,
     "Modificación de cliente": QUIEN,

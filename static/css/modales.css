@@ -2217,6 +2217,20 @@
     color: var(--input-texto);
 }
 
+/* El QR real de Mercado Pago: fondo blanco siempre (también con el tema
+   oscuro), para que la cámara del celular lo lea. */
+.qr-mercadopago {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+    color: var(--input-texto);
+}
+
+.qr-mercadopago svg {
+    background: #ffffff;
+}
+
 .qr-simulado-titulo {
     font-size: 0.75rem;
     font-weight: 500;

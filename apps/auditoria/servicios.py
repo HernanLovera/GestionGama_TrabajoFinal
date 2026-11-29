@@ -63,6 +63,7 @@ OPERACIONES = {
     "Confirmación de reserva": (MODIFICACION, M.VENTAS),
     "Cancelación de reserva": (MODIFICACION, M.VENTAS),
     "Cancelación automática de reserva": (MODIFICACION, M.VENTAS),
+    "Pago sin registrar": (MODIFICACION, M.VENTAS),
     # Clientes
     "Alta de cliente": (ALTA, M.CLIENTES),
     "Modificación de cliente": (MODIFICACION, M.CLIENTES),

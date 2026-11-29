@@ -29,15 +29,16 @@ from ..auditoria import (
     despues_de_la_venta,
     fotos_de_la_venta,
 )
-from ..forms import AvisoPasarelaForm, OrdenCajeroForm, SimularPagoForm
+from ..forms import AvisoMercadoPagoForm, AvisoPasarelaForm, OrdenCajeroForm, SimularPagoForm
+from ..mercadopago import cancelar_en_mercadopago, revisar_en_mercadopago
 from ..models import OrdenPago
 from ..pasarela import firma_valida, firmar_aviso
-from .registro import ROTO, sin_acceso, ventana_de_carga
+from .registro import ROTO, sin_acceso, ventana_de_carga, ventana_de_cobro
 
 registro = logging.getLogger(__name__)
 
 
-def aprobar_y_anunciar(orden):
+def aprobar_y_anunciar(orden, confirmado_por_mercadopago=False):
     """
     Aprueba la orden y anuncia la operación, a nombre de quien creó la orden:
     la de una venta común, como "Registro de venta" con el total; la de una
@@ -45,7 +46,15 @@ def aprobar_y_anunciar(orden):
     rechazo (la orden ya no estaba pendiente o venció) no se anuncia; la falta
     de stock al aprobar y una falla inesperada se anuncian como no realizadas.
     Todos siguen hacia quien llamó.
+
+    Con el pago confirmado por Mercado Pago, la orden se aprueba aunque haya
+    pasado su plazo, y la falta de stock no se anuncia aquí: la orden queda
+    "Sin registrar", con su propio anuncio.
     """
+
+    def aprobar():
+        return orden.aprobar(confirmado_por_mercadopago=confirmado_por_mercadopago)
+
     if orden.reserva_id is None:
         total = number_format(orden.precio_total, 2, force_grouping=True)
         detalle = f"Total $ {total} con Mercado Pago"
@@ -55,12 +64,12 @@ def aprobar_y_anunciar(orden):
                 orden.usuario,
                 "Registro de venta",
                 detalle,
-                orden.aprobar,
+                aprobar,
                 antes=lambda: fotos_de_la_venta(fotos, antes_de_la_orden(orden)),
                 despues=lambda venta: despues_de_la_venta(venta, fotos),
             )
         except ValidationError as error:
-            if sin_stock(error):
+            if sin_stock(error) and not confirmado_por_mercadopago:
                 anunciar_falla(orden, "Registro de venta", detalle, error)
             raise
         return
@@ -71,10 +80,10 @@ def aprobar_y_anunciar(orden):
         # La confirmación y la venta dejan su log, juntos; los productos, como
         # estaban antes de crear la orden.
         venta = confirmar_con_logs(
-            orden.usuario, orden.reserva, orden.aprobar, lambda: antes_de_la_orden(orden)
+            orden.usuario, orden.reserva, aprobar, lambda: antes_de_la_orden(orden)
         )
     except ValidationError as error:
-        if sin_stock(error):
+        if sin_stock(error) and not confirmado_por_mercadopago:
             anunciar_falla(orden, "Confirmación de reserva", cod_reserva, error)
         raise
     except Exception as falla:
@@ -164,7 +173,23 @@ def orden_del_cajero(request):
     return form.cleaned_data["orden"] if form.is_valid() else None
 
 
-def segun_el_estado(request, orden):
+def aviso_sin_registrar(motivo):
+    """
+    El aviso del pago que Mercado Pago confirmó y no se pudo registrar: con el
+    motivo, si lo detectó este pedido; si no (lo detectó antes el webhook), sin
+    él: el motivo está en la notificación y en el log.
+    """
+    if motivo:
+        return (
+            f"El pago se aprobó en Mercado Pago, pero no se pudo registrar la venta: {motivo} "
+            "Avise al gerente."
+        )
+    return (
+        "El pago se aprobó en Mercado Pago, pero no se pudo registrar la venta. Avise al gerente."
+    )
+
+
+def segun_el_estado(request, orden, motivo=None):
     """
     Lo que ve el cajero según el estado de la orden: mientras está pendiente, la
     ventana no cambia; si se aprobó, la pantalla se recarga con el éxito; si no,
@@ -182,6 +207,7 @@ def segun_el_estado(request, orden):
         OrdenPago.Estado.VENCIDA: (
             "El pago no se confirmó dentro del plazo. Reintente o elija otro método de pago."
         ),
+        OrdenPago.Estado.SIN_REGISTRAR: aviso_sin_registrar(motivo),
     }
     return ventana_de_carga(
         request,
@@ -203,18 +229,31 @@ def estado_cobro(request):
         return ventana_de_carga(request, [], aviso=ROTO)
     OrdenPago.vencer_pendientes()
     orden.refresh_from_db()
-    return segun_el_estado(request, orden)
+    # Con Mercado Pago, se le pregunta: el pago se registra aunque el aviso del
+    # webhook no llegue.
+    motivo = None
+    if orden.estado == OrdenPago.Estado.PENDIENTE:
+        motivo = revisar_en_mercadopago(orden)
+        orden.refresh_from_db()
+    return segun_el_estado(request, orden, motivo)
 
 
 @login_required
 @require_POST
 def cancelar_cobro(request):
-    """ "Cancelar el cobro": cancela la orden y vuelve a la carga con lo cargado."""
+    """
+    "Cancelar el cobro": cancela la orden y vuelve a la carga con lo cargado.
+    Con Mercado Pago, primero la cancela allá; si el cliente está pagando o
+    Mercado Pago no responde, la ventana sigue en el cobro con el aviso.
+    """
     if not tiene_permiso(request.user, "ventas.registrar_venta"):
         return sin_acceso(request)
     orden = orden_del_cajero(request)
     if orden is None:
         return ventana_de_carga(request, [], aviso=ROTO)
+    aviso = cancelar_en_mercadopago(orden)
+    if aviso:
+        return ventana_de_cobro(request, orden, aviso=aviso)
     try:
         orden.terminar(OrdenPago.Estado.CANCELADA)
     except ValidationError:
@@ -239,6 +278,11 @@ def simular_pago(request):
     if form.has_error("orden"):
         return ventana_de_carga(request, [], aviso=ROTO)
     orden = form.cleaned_data["orden"]
+    # Con Mercado Pago, primero se cancela allá: así nadie puede pagar el QR
+    # de una orden cuyo resultado se simuló.
+    aviso = cancelar_en_mercadopago(orden)
+    if aviso:
+        return ventana_de_cobro(request, orden, aviso=aviso)
     resultado = form.resultado_elegido()
     cuerpo = json.dumps({"orden": str(orden.clave_cobro), "estado": resultado}).encode()
     codigo, sin_stock_mensaje = procesar_aviso(cuerpo, firmar_aviso(cuerpo))
@@ -253,12 +297,63 @@ def simular_pago(request):
     return segun_el_estado(request, orden)
 
 
+def procesar_aviso_mercadopago(id_mercadopago):
+    """
+    Procesa un aviso de Mercado Pago: del aviso solo se toma el identificador
+    de la orden, que se revisa preguntándole a Mercado Pago. Devuelve el código
+    de la respuesta: 200, también si la orden no existe o no hay token (queda
+    en el log); 500 si el registro falla de forma inesperada, para que Mercado
+    Pago reintente.
+    """
+    if not settings.MERCADOPAGO_ACCESS_TOKEN:
+        registro.warning(
+            "Aviso de Mercado Pago de la orden %s sin el token configurado.", id_mercadopago
+        )
+        return 200
+    orden = OrdenPago.objects.filter(id_mercadopago=id_mercadopago).first()
+    if orden is None:
+        registro.warning("Aviso de Mercado Pago de una orden que no existe: %s.", id_mercadopago)
+        return 200
+    try:
+        revisar_en_mercadopago(orden)
+    except Exception:
+        registro.exception("No se pudo registrar el pago de la orden %s.", id_mercadopago)
+        return 500
+    return 200
+
+
+def datos_del_aviso(request):
+    """
+    El tipo y el identificador de un aviso de Mercado Pago: de la dirección
+    (type y data.id) o, si no están, del cuerpo.
+    """
+    try:
+        cuerpo = json.loads(request.body)
+    except ValueError:
+        cuerpo = {}
+    if not isinstance(cuerpo, dict):
+        cuerpo = {}
+    datos = cuerpo.get("data") if isinstance(cuerpo.get("data"), dict) else {}
+    return {
+        "tipo": request.GET.get("type") or cuerpo.get("type"),
+        "orden": request.GET.get("data.id") or datos.get("id"),
+    }
+
+
 @csrf_exempt
 @require_POST
 def aviso_pasarela(request):
     """
     El webhook: la pasarela avisa el resultado del pago. No tiene sesión ni el
-    token CSRF; en su lugar, el aviso viene firmado (encabezado X-Firma).
+    token CSRF. El aviso simulado viene firmado (encabezado X-Firma). El de
+    Mercado Pago no se puede validar con su clave secreta: trae el tipo "order"
+    y el identificador de la orden, y nada de lo que dice se cree (la orden se
+    revisa preguntándole a Mercado Pago). Cualquier otro aviso se rechaza
+    como uno sin firma.
     """
+    if "X-Firma" not in request.headers:
+        form = AvisoMercadoPagoForm(datos_del_aviso(request))
+        if form.is_valid():
+            return HttpResponse(status=procesar_aviso_mercadopago(form.cleaned_data["orden"]))
     codigo, _ = procesar_aviso(request.body, request.headers.get("X-Firma"))
     return HttpResponse(status=codigo)

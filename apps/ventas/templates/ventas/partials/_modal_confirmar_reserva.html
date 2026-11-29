@@ -48,16 +48,28 @@
         <div class="reserva-confirmar">
             <p class="modal-detalle">Método de pago: Mercado Pago</p>
 
+            {% if aviso %}
+            <div class="modal-error" role="alert"><p>{{ aviso }}</p></div>
+            {% endif %}
+
             {# La consulta del estado: cada 3 segundos, con la clave de la orden, sin la pantalla de carga. #}
             <div class="cobro-qr" data-sin-carga
                  hx-post="{% url 'ventas:estado_cobro_reserva' reserva.pk %}"
                  hx-trigger="every 3s"
                  hx-vals='{"orden": "{{ orden.clave_cobro }}"}'
                  hx-target="#modal-contenedor" hx-swap="innerHTML">
+                {% if qr_svg %}
+                {# El QR de la orden de Mercado Pago, dibujado en el servidor. #}
+                <div class="qr-mercadopago">
+                    {{ qr_svg|safe }}
+                    <span class="qr-simulado-total">$ {{ orden.precio_total|floatformat:"2g" }}</span>
+                </div>
+                {% else %}
                 <div class="qr-simulado">
                     <span class="qr-simulado-titulo">QR simulado</span>
                     <span class="qr-simulado-total">$ {{ orden.precio_total|floatformat:"2g" }}</span>
                 </div>
+                {% endif %}
                 <p class="cobro-vence">Vence a las {{ orden.fecha_hora_vencimiento|time:"H:i" }}</p>
                 <p class="cobro-esperando">Esperando el pago…</p>
             </div>

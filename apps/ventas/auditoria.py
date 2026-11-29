@@ -34,6 +34,18 @@ def de_la_reserva(reserva):
     return {"reserva": {**instancia(reserva), "items": renglones(reserva, "reserva")}}
 
 
+def de_la_orden(orden, motivo=None):
+    """
+    La orden de pago, para el log del pago que no se pudo registrar: sus datos
+    (el estado, el identificador de Mercado Pago, el total) y, después, el
+    motivo.
+    """
+    datos = instancia(orden)
+    if motivo is not None:
+        datos["motivo"] = motivo
+    return {"orden": datos}
+
+
 def de_los_productos(codigos):
     """Cada producto, leído de la base, por su código, en el orden indicado."""
     return {

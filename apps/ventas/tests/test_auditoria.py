@@ -17,6 +17,7 @@ from datetime import date, datetime
 from decimal import Decimal
 
 import pytest
+from django.test import Client
 from django.utils import timezone
 from freezegun import freeze_time
 
@@ -30,13 +31,16 @@ from apps.usuarios.tests.ayudantes import crear_usuario
 from apps.ventas import tasks
 from apps.ventas.models import ItemReserva, OrdenPago, Reserva, Venta
 
+from . import test_mercadopago as mp
 from . import test_vistas_anular as anular
 from . import test_vistas_cancelar_reserva as cancelar
 from . import test_vistas_cobro as cobro
 from . import test_vistas_cobro_reserva as cobro_reserva
 from . import test_vistas_confirmar_reserva as confirmar_reserva
+from . import test_vistas_mercadopago as vistas_mp
 from . import test_vistas_registro as registro
 from .conftest import datos_item, datos_reserva, sin_avisos_de_promocion, vender
+from .test_mercadopago import mercado_pago  # noqa: F401 (fixture)
 
 pytestmark = pytest.mark.django_db
 
@@ -372,6 +376,44 @@ class TestLasVentas:
 def log_antes_de_los_productos(log):
     """Los productos afectados de la instancia anterior de un log."""
     return {clave: valor for clave, valor in log.instancia_anterior.items() if "producto" in clave}
+
+
+class TestElPagoSinRegistrar:
+    def test_deja_su_log(self, ana, datos_paquete, mercado_pago):  # noqa: F811
+        """[CP-2320] (D-1325, en PRUEBAS_ventas_modelos.md)"""
+        mp.crea(mercado_pago, mp.ORD, monto="627.20")
+        with freeze_time(cobro.momento(27, 23, 58)) as reloj_del_caso:
+            navegador_de_ana = Client()
+            navegador_de_ana.force_login(ana)
+            latex = vistas_mp.latex_con_lote_por_vencer(datos_paquete)
+            vistas_mp.esperar_el_pago(navegador_de_ana, ("LAT001", "4"))
+            # Paso 1: ningún log.
+            assert logs() == []
+
+            # Paso 2.
+            reloj_del_caso.move_to(cobro.momento(28, 0, 0))
+            ProductoEmpaquetado.objects.get(pk=latex.pk).quitar_lotes_vencidos(
+                fecha=date(2026, 10, 28)
+            )
+            reloj_del_caso.move_to(cobro.momento(28, 0, 1))
+            mp.consulta(mercado_pago, mp.ORD, mp.pagada(OrdenPago.objects.get(), mp.ORD))
+            assert vistas_mp.aviso_mp(mp.ORD).status_code == 200
+
+        [log] = logs()
+        assert log.operacion == "Pago sin registrar"
+        assert (log.tipo_operacion, log.modulo, log.usuario, log.nombre_usuario) == (
+            "Modificación",
+            "Ventas",
+            ana,
+            "Ana López",
+        )
+        assert log.instancia_anterior["orden"]["estado"] == "Pendiente"
+        despues = log.instancia_posterior["orden"]
+        assert despues["estado"] == "Sin registrar"
+        assert despues["id_mercadopago"] == mp.ORD
+        assert despues["precio_total"] == "627.20"
+        assert despues["motivo"].startswith("No hay stock suficiente para registrar la venta.")
+        assert logs("Registro de venta") == []
 
 
 # ############################################################################
