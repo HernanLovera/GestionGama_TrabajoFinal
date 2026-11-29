@@ -1341,6 +1341,11 @@ class OrdenPago(models.Model):
     Los items de la orden de una venta común están en `ItemOrdenPago`, y de qué
     lote sale cada unidad con descuento por expiración, en `LoteOrdenPago`. La
     orden de una reserva no tiene items propios: son los de la reserva.
+
+    Con el token de Mercado Pago configurado, la orden también se crea en
+    Mercado Pago, que devuelve su identificador y el texto del QR que paga el
+    cliente. "Sin registrar" es la orden que Mercado Pago dice pagada pero cuya
+    venta no se pudo registrar: el sistema no devuelve el dinero, avisa.
     """
 
     class Estado(models.TextChoices):
@@ -1349,6 +1354,7 @@ class OrdenPago(models.Model):
         RECHAZADA = "Rechazada", "Rechazada"
         VENCIDA = "Vencida", "Vencida"
         CANCELADA = "Cancelada", "Cancelada"
+        SIN_REGISTRAR = "Sin registrar", "Sin registrar"
 
     # La misma clave de cobro de la venta que genera: si la pasarela avisa dos
     # veces el mismo pago, se registra una sola venta.
@@ -1385,6 +1391,13 @@ class OrdenPago(models.Model):
         related_name="ordenes_de_pago",
         verbose_name="reserva",
     )
+    # La orden en Mercado Pago: su identificador (empieza con ORD) y el texto
+    # del QR, para volver a dibujarlo si se vuelve a abrir la ventana del cobro.
+    # Vacíos si la orden no se creó en Mercado Pago.
+    id_mercadopago = models.CharField(  # noqa: DJ001
+        "identificador en Mercado Pago", max_length=40, unique=True, null=True, blank=True
+    )
+    qr_mercadopago = models.TextField("QR de Mercado Pago", null=True, blank=True)  # noqa: DJ001
 
     class Meta:
         verbose_name = "Orden de pago"
@@ -1392,7 +1405,14 @@ class OrdenPago(models.Model):
         constraints = [
             models.CheckConstraint(
                 condition=Q(
-                    estado__in=["Pendiente", "Aprobada", "Rechazada", "Vencida", "Cancelada"]
+                    estado__in=[
+                        "Pendiente",
+                        "Aprobada",
+                        "Rechazada",
+                        "Vencida",
+                        "Cancelada",
+                        "Sin registrar",
+                    ]
                 ),
                 name="orden_pago_estado_valido",
             ),
@@ -1486,6 +1506,7 @@ class OrdenPago(models.Model):
                     lote.full_clean()
                     lote.save()
                     resto -= parte
+        orden.crear_en_mercadopago()
         return orden
 
     @classmethod
@@ -1523,7 +1544,36 @@ class OrdenPago(models.Model):
             )
             orden.full_clean()
             orden.save()
+        orden.crear_en_mercadopago()
         return orden
+
+    def crear_en_mercadopago(self):
+        """
+        Con el token de Mercado Pago, crea la orden también allá y guarda su
+        identificador y el texto del QR. Si Mercado Pago no la crea, la orden se
+        cancela (sus unidades quedan libres) y se rechaza con el aviso para el
+        cajero. Se llama con la orden ya guardada, fuera de la transacción: el
+        pedido a Mercado Pago no retiene los bloqueos de los productos.
+        """
+        from .mercadopago import FallaMercadoPago, crear_orden
+
+        if not settings.MERCADOPAGO_ACCESS_TOKEN:
+            return
+        try:
+            self.id_mercadopago, self.qr_mercadopago = crear_orden(self)
+        except FallaMercadoPago:
+            registro.warning(
+                "Mercado Pago no creó la orden de pago %s.", self.clave_cobro, exc_info=True
+            )
+            self.terminar(self.Estado.CANCELADA)
+            raise ValidationError(
+                "No se pudo generar el cobro con Mercado Pago. "
+                "Intente nuevamente o elija otro método de pago.",
+                code="orden_sin_mercadopago",
+            ) from None
+        type(self).objects.filter(pk=self.pk).update(
+            id_mercadopago=self.id_mercadopago, qr_mercadopago=self.qr_mercadopago
+        )
 
     def items_de_la_orden(self):
         """Los items que se cobraron, sin guardar, para registrar o mostrar la venta."""
@@ -1618,7 +1668,7 @@ class OrdenPago(models.Model):
                     parte.fecha_expiracion_lote, parte.cantidad
                 )
 
-    def aprobar(self):
+    def aprobar(self, confirmado_por_mercadopago=False):
         """
         El pago se aprobó: descuenta el stock y registra la venta con los items
         de la orden, tal como se cobraron, aunque después hayan cambiado los
@@ -1628,7 +1678,9 @@ class OrdenPago(models.Model):
         La orden queda bloqueada y se vuelve a leer: si dos avisos llegan a la
         vez, el segundo espera y se rechaza. Una orden que ya no está pendiente
         se rechaza (orden_no_pendiente) sin cambiar nada; una cuyo plazo terminó
-        se vence y se rechaza (orden_vencida). Antes de descontar se controla el
+        se vence y se rechaza (orden_vencida), salvo que el pago lo haya
+        confirmado Mercado Pago: el cliente pagó mientras la orden seguía
+        pendiente. Antes de descontar se controla el
         stock; si falta, se rechaza (orden_sin_stock) sin cambiar nada y la
         orden sigue pendiente. Si el registro falla, la orden sigue pendiente.
 
@@ -1640,7 +1692,9 @@ class OrdenPago(models.Model):
             orden = type(self).objects.select_for_update().get(pk=self.pk)
             if orden.estado != self.Estado.PENDIENTE:
                 raise ValidationError(NO_PENDIENTE, code="orden_no_pendiente")
-            vencida = timezone.now() >= orden.fecha_hora_vencimiento
+            vencida = (
+                not confirmado_por_mercadopago and timezone.now() >= orden.fecha_hora_vencimiento
+            )
             if vencida:
                 orden.terminar(self.Estado.VENCIDA)
             elif orden.reserva_id is None:
@@ -1712,17 +1766,25 @@ class OrdenPago(models.Model):
         Vence las órdenes pendientes cuyo plazo terminó: sus unidades quedan
         libres.
 
+        A una orden creada en Mercado Pago antes se le pregunta su estado, sin
+        bloquear nada: si ya está pagada, se aprueba en lugar de vencerla; si
+        no, se cancela allá y se vence.
+
         Nunca espera: si una orden está bloqueada por otra operación en curso,
         la saltea y la vence la llamada siguiente. Así la pueden llamar, antes
         de usar el stock, las operaciones que lo usan, sin trabarse con las que
         estén en curso. Si una orden falla, lo registra en el log y sigue con
         las demás.
         """
+        from .mercadopago import antes_de_vencer
+
         vencidas = cls.objects.filter(
             estado=cls.Estado.PENDIENTE, fecha_hora_vencimiento__lte=timezone.now()
         ).order_by("pk")
         for pk in vencidas.values_list("pk", flat=True):
             try:
+                if antes_de_vencer(cls.objects.get(pk=pk)):
+                    continue
                 with transaction.atomic():
                     orden = (
                         cls.objects.select_for_update(skip_locked=True)

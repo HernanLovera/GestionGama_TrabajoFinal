@@ -219,6 +219,21 @@ Los casos y las decisiones continúan la numeración global (CP-2080 y D-1152 en
 <tr><th align="left">Estado de la prueba</th><td colspan="2">Aprobada</td></tr>
 </table>
 
+#### CP-2320 — El log del pago sin registrar
+
+<table style="width:100%">
+<tr><th colspan="3" align="left">Identificador del caso de prueba (CP-2320)</th></tr>
+<tr><th align="left">Título</th><td colspan="2">El log del pago sin registrar</td></tr>
+<tr><th align="left">Descripción</th><td colspan="2">Verifica que el pago confirmado por Mercado Pago que no se pudo registrar deje su log de &quot;Pago sin registrar&quot;, como modificación del módulo Ventas, a nombre del cajero que creó la orden.</td></tr>
+<tr><th align="left">Tipo de prueba</th><td colspan="2">Integración (pantalla, modelos, conexión con Mercado Pago simulada y función de auditoría), caja negra</td></tr>
+<tr><th align="left">Referencias</th><td colspan="2">RNF-01; D-1325 (en PRUEBAS_ventas_modelos.md)</td></tr>
+<tr><th align="left">Precondición</th><td colspan="2">Hay una sesión del empleado Ana López; el reloj marca el 27/10/2026 a las 23:58. `MERCADOPAGO_ACCESS_TOKEN` configurado con un token de prueba y `MERCADOPAGO_CAJA` con GAMA001CAJA1. Las respuestas de Mercado Pago se simulan (D-1328): ninguna prueba se conecta a Mercado Pago.</td></tr>
+<tr><th align="left">Datos de prueba</th><td colspan="2">Los de CP-2293 (LAT001 con el lote C de 4 que vence el 27/10/2026).</td></tr>
+<tr><th rowspan="3" align="left">Pasos de la prueba</th><th>Paso</th><th>Acción</th></tr><tr><td>1</td><td>Ana carga 4 unidades de LAT001 y elige Mercado Pago (la orden se crea en Mercado Pago con ORD01JV3AW3NFSTSTB669F41NACDX).</td></tr><tr><td>2</td><td>El 28/10/2026 a las 00:00 se quitan los lotes vencidos; a las 00:01 llega el aviso de Mercado Pago y, al preguntarle, responde que la orden está pagada.</td></tr>
+<tr><th align="left">Resultado esperado</th><td colspan="2">Paso 1: ningún log. Paso 2: un solo log, &quot;Pago sin registrar&quot;, de tipo modificación, del módulo Ventas, a nombre de Ana López; antes, la orden &quot;Pendiente&quot;; después, la orden &quot;Sin registrar&quot;, con su identificador de Mercado Pago (ORD01JV3AW3NFSTSTB669F41NACDX), el monto (627,20) y el motivo. Ningún log de &quot;Registro de venta&quot;.</td></tr>
+<tr><th align="left">Estado de la prueba</th><td colspan="2">Aprobada</td></tr>
+</table>
+
 ### 2. Clientes (D-1153, D-1157)
 
 #### CP-2090 — El alta de un cliente
@@ -323,6 +338,7 @@ Los casos y las decisiones continúan la numeración global (CP-2080 y D-1152 en
 | Las órdenes de pago y la notificación de promociones no dejan log (D-1152) | CP-2081, CP-2082, CP-2085, CP-2095 |
 | RNF-01, RNF-03: la anulación de una venta y la cancelación de una reserva (D-1153) | CP-2083, CP-2087 |
 | La confirmación de una reserva (D-1155) | CP-2084 a CP-2086, CP-2096, CP-2097 |
+| RNF-01: el pago sin registrar (D-1325, en PRUEBAS_ventas_modelos.md) | CP-2320 |
 | Las cancelaciones automáticas (D-1157) | CP-2088, CP-2089 |
 | RNF-01, RNF-03: las operaciones de los clientes (D-1153) | CP-2090 a CP-2092 |
 | La nueva reserva (D-1157) | CP-2093, CP-2094 |
@@ -337,6 +353,7 @@ Los casos y las decisiones continúan la numeración global (CP-2080 y D-1152 en
 | Anulación de venta | la venta | la venta (estado, razón, notas, fecha y hora de anulación, pérdida por anulación) |
 | Confirmación de reserva | la reserva, con sus items | la reserva (estado y fecha de finalización); la venta, en su propio log de &quot;Registro de venta&quot; (D-1155) |
 | Cancelación de reserva / Cancelación automática de reserva (sistema, una por reserva) | la reserva, con sus items | la reserva (estado y fecha de finalización) |
+| Pago sin registrar | la orden de pago (estado "Pendiente", "Vencida" o "Cancelada") | la orden de pago ("Sin registrar", con su identificador de Mercado Pago, el monto y el motivo) |
 | Alta de cliente | — | el cliente |
 | Modificación / Baja / Reactivación de cliente | el cliente | el cliente, con lo que cambió |
 | Nueva reserva (sistema) | — | la reserva, con sus items; **afectado:** el enlace (fecha de uso; su código, protegido) |

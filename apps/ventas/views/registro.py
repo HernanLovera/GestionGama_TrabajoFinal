@@ -28,6 +28,7 @@ from ..forms import (
     QuitarProductoForm,
     leer_cargas,
 )
+from ..mercadopago import qr_en_svg
 from ..models import CAMPOS_ITEM, ItemVenta, OrdenPago, Venta
 
 PLANTILLA_CARGA = "ventas/partials/_modal_registrar_venta.html"
@@ -100,10 +101,11 @@ def ventana_de_carga(
     )
 
 
-def ventana_de_cobro(request, orden):
+def ventana_de_cobro(request, orden, aviso=None):
     """
-    La espera del pago con Mercado Pago: el resumen de la orden y el QR, con la
-    consulta del estado cada 3 segundos.
+    La espera del pago con Mercado Pago: el resumen de la orden y el QR (el de
+    Mercado Pago o, sin él, el simulado), con la consulta del estado cada 3
+    segundos. El aviso, si lo hay, es por qué no se pudo cancelar o simular.
     """
     items = orden.items_de_la_orden()
     for item in items:
@@ -123,7 +125,9 @@ def ventana_de_cobro(request, orden):
             "metodo_de_pago": Venta.MetodoPago.MERCADO_PAGO,
             "comentario": orden.comentario or "",
             "orden": orden,
+            "qr_svg": qr_en_svg(orden),
             "simulada": settings.PASARELA_SIMULADA,
+            "aviso": aviso,
         },
     )
 
@@ -246,6 +250,17 @@ def confirmar_venta(request):
             return ventana_de_cobro(request, OrdenPago.crear(request.user, cargas, comentario))
         return ventana_de_confirmacion(request, cargas, metodo_de_pago, comentario)
     except ValidationError as error:
+        # Los errores de stock vienen por producto (sin lista): solo la falla de
+        # Mercado Pago es un error suelto con su código.
+        if getattr(error, "code", None) == "orden_sin_mercadopago":
+            # Mercado Pago no creó la orden: vuelve a la carga con el aviso.
+            return ventana_de_carga(
+                request,
+                cargas,
+                aviso=" ".join(error.messages),
+                metodo_de_pago=metodo_de_pago,
+                comentario=comentario,
+            )
         # Otro vendió el stock entre el control y la operación.
         for mensaje in error.messages:
             form.add_error("cargas", mensaje)

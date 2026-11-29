@@ -392,6 +392,17 @@ class AvisoPasarelaForm(forms.Form):
     estado = forms.ChoiceField(choices=[("aprobado", "aprobado"), ("rechazado", "rechazado")])
 
 
+class AvisoMercadoPagoForm(forms.Form):
+    """
+    Los datos de un aviso de Mercado Pago: el tipo, que tiene que ser "order",
+    y el identificador de la orden. Es lo único que se toma del aviso: el
+    estado de la orden se le pregunta a Mercado Pago.
+    """
+
+    tipo = forms.ChoiceField(choices=[("order", "order")])
+    orden = forms.CharField(max_length=40)
+
+
 class ConfirmarReservaForm(forms.Form):
     """
     La confirmación de una reserva: el método de pago (efectivo o Mercado Pago)

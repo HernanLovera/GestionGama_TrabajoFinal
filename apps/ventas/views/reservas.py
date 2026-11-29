@@ -37,9 +37,10 @@ from apps.usuarios.servicios import tiene_permiso
 
 from ..auditoria import codigos, confirmar_con_logs, de_la_reserva, de_los_productos
 from ..forms import ConfirmarReservaForm, OrdenCajeroForm, SimularPagoForm
+from ..mercadopago import cancelar_en_mercadopago, qr_en_svg, revisar_en_mercadopago
 from ..models import OrdenPago, Reserva, Venta
 from ..pasarela import firmar_aviso
-from .cobro import procesar_aviso
+from .cobro import aviso_sin_registrar, procesar_aviso
 
 PLANTILLA_CANCELAR_RESERVA = "ventas/partials/_modal_cancelar_reserva.html"
 PLANTILLA_CONFIRMAR_RESERVA = "ventas/partials/_modal_confirmar_reserva.html"
@@ -162,11 +163,13 @@ def ventana_de_confirmacion(request, reserva, form=None, con_cobro=False, aviso=
     )
 
 
-def ventana_de_confirmacion_mp(request, reserva, orden):
+def ventana_de_confirmacion_mp(request, reserva, orden, aviso=None):
     """
     La ventana del cobro con Mercado Pago: el detalle de la reserva y, en lugar
-    de la casilla, el QR de la orden, que la ventana consulta cada 3 segundos.
-    Con la pasarela simulada, los botones que simulan el resultado del pago.
+    de la casilla, el QR de la orden (el de Mercado Pago o, sin él, el
+    simulado), que la ventana consulta cada 3 segundos. Con la pasarela
+    simulada, los botones que simulan el resultado del pago. El aviso, si lo
+    hay, es por qué no se pudo cancelar o simular.
     """
     items = list(reserva.items.order_by("pk"))
     # La cantidad sin ceros sobrantes: 2 y 2,5, no 2,00 y 2,50.
@@ -179,18 +182,25 @@ def ventana_de_confirmacion_mp(request, reserva, orden):
             "reserva": reserva,
             "items": items,
             "orden": orden,
+            "qr_svg": qr_en_svg(orden),
             "simulada": settings.PASARELA_SIMULADA,
+            "aviso": aviso,
         },
     )
 
 
-def resultado_del_cobro(request, orden):
+def resultado_del_cobro(request, orden, motivo=None):
     """
     Lo que se ve según el estado de la orden: mientras está pendiente, la
     ventana no cambia; si se aprobó, la pantalla se recarga con el éxito; si
     no, vuelve a la ventana de la confirmación (el método de pago), con el
     aviso del rechazo o del vencimiento, o sin aviso si se canceló. Al volver,
     la reserva se controla como al abrir la ventana.
+
+    Si Mercado Pago confirmó el pago y la venta no se pudo registrar, vuelve a
+    la ventana de la confirmación con ese aviso, sin volver a controlar la
+    reserva: el cajero tiene que ver el aviso aunque la reserva ya no se pueda
+    confirmar.
     """
     if orden.estado == OrdenPago.Estado.PENDIENTE:
         return HttpResponse(status=204)
@@ -203,6 +213,11 @@ def resultado_del_cobro(request, orden):
         respuesta = HttpResponse()
         respuesta["HX-Refresh"] = "true"
         return respuesta
+    if orden.estado == OrdenPago.Estado.SIN_REGISTRAR:
+        reserva, aviso = reserva_a_gestionar(request, orden.reserva_id)
+        if aviso:
+            return aviso
+        return ventana_de_confirmacion(request, reserva, aviso=aviso_sin_registrar(motivo))
 
     reserva, aviso = reserva_a_confirmar(request, orden.reserva_id)
     if aviso:
@@ -285,6 +300,9 @@ def cobro_confirmacion_reserva(request, pk):
     try:
         orden = OrdenPago.crear_de_reserva(request.user, reserva)
     except ValidationError as error:
+        if getattr(error, "code", None) == "orden_sin_mercadopago":
+            # Mercado Pago no creó la orden: vuelve al método de pago con el aviso.
+            return ventana_de_confirmacion(request, reserva, aviso=" ".join(error.messages))
         return render(request, PLANTILLA_AVISO, {"aviso": " ".join(error.messages)})
     except Exception as falla:
         registro.exception("No se pudo confirmar la reserva %s.", reserva.cod_reserva)
@@ -393,13 +411,24 @@ def estado_cobro_reserva(request, pk):
     orden = form.cleaned_data["orden"]
     OrdenPago.vencer_pendientes()
     orden.refresh_from_db()
-    return resultado_del_cobro(request, orden)
+    # Con Mercado Pago, se le pregunta: el pago se registra aunque el aviso del
+    # webhook no llegue.
+    motivo = None
+    if orden.estado == OrdenPago.Estado.PENDIENTE:
+        motivo = revisar_en_mercadopago(orden)
+        orden.refresh_from_db()
+    return resultado_del_cobro(request, orden, motivo)
 
 
 @login_required
 @require_POST
 def cancelar_cobro_reserva(request, pk):
-    """ "Cancelar el cobro": cancela la orden y vuelve a la ventana de la confirmación."""
+    """
+    "Cancelar el cobro": cancela la orden y vuelve a la ventana de la
+    confirmación. Con Mercado Pago, primero la cancela allá; si el cliente está
+    pagando o Mercado Pago no responde, la ventana sigue en el cobro con el
+    aviso.
+    """
     if not tiene_permiso(request.user, "ventas.gestionar_reservas"):
         return render(
             request, PLANTILLA_AVISO, {"aviso": "No tiene acceso para gestionar reservas."}
@@ -410,6 +439,9 @@ def cancelar_cobro_reserva(request, pk):
             request, PLANTILLA_AVISO, {"aviso": "No se pudo leer el cobro de la reserva."}
         )
     orden = form.cleaned_data["orden"]
+    aviso = cancelar_en_mercadopago(orden)
+    if aviso:
+        return ventana_de_confirmacion_mp(request, orden.reserva, orden, aviso)
     try:
         orden.terminar(OrdenPago.Estado.CANCELADA)
     except ValidationError:
@@ -439,6 +471,11 @@ def simular_pago_reserva(request, pk):
             request, PLANTILLA_AVISO, {"aviso": "No se pudo leer el cobro de la reserva."}
         )
     orden = form.cleaned_data["orden"]
+    # Con Mercado Pago, primero se cancela allá: así nadie puede pagar el QR
+    # de una orden cuyo resultado se simuló.
+    aviso = cancelar_en_mercadopago(orden)
+    if aviso:
+        return ventana_de_confirmacion_mp(request, orden.reserva, orden, aviso)
     cuerpo = json.dumps(
         {"orden": str(orden.clave_cobro), "estado": form.resultado_elegido()}
     ).encode()

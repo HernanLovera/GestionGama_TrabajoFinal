@@ -316,6 +316,14 @@ MERCADOPAGO_WEBHOOK_SECRET = config("MERCADOPAGO_WEBHOOK_SECRET", default="")
 # Tiempo que se espera la confirmación del pago antes de vencer la orden.
 MERCADOPAGO_PLAZO_MINUTOS = 5
 
+# El token con el que el sistema llama a Mercado Pago (el de las credenciales de
+# prueba). Sin él, la orden se crea solo en el sistema y el QR es el simulado.
+MERCADOPAGO_ACCESS_TOKEN = config("MERCADOPAGO_ACCESS_TOKEN", default="")
+
+# La caja de Mercado Pago en la que se cobra: la que crea el comando
+# configurar_mercadopago.
+MERCADOPAGO_CAJA = config("MERCADOPAGO_CAJA", default="GAMA001CAJA1")
+
 # Envío de correos por SMTP. Los datos del servidor están en el .env; los
 # valores por defecto permiten correr el proyecto y las pruebas sin ellos.
 EMAIL_BACKEND = "django.core.mail.backends.smtp.EmailBackend"

@@ -18,8 +18,9 @@
   Con Mercado Pago la orden ya se creo y su stock esta apartado: en lugar de la
   casilla aparece el QR que paga el cliente. La ventana consulta el estado de
   la orden cada 3 segundos; mientras sigue pendiente, el servidor no responde
-  nada y la ventana queda igual. Con la pasarela simulada, el QR es un recuadro
-  con el total y dos botones simulan el resultado del pago.
+  nada y la ventana queda igual. Con la orden creada en Mercado Pago, el QR es
+  el real; sin el token de Mercado Pago, un recuadro con el total. Con la
+  pasarela simulada, dos botones simulan el resultado del pago.
 {% endcomment %}
 
 <div class="modal-fondo">
@@ -87,10 +88,18 @@
                  hx-trigger="every 3s"
                  hx-vals='{"orden": "{{ orden.clave_cobro }}"}'
                  hx-target="#modal-contenedor" hx-swap="innerHTML">
+                {% if qr_svg %}
+                {# El QR de la orden de Mercado Pago, dibujado en el servidor. #}
+                <div class="qr-mercadopago">
+                    {{ qr_svg|safe }}
+                    <span class="qr-simulado-total">$ {{ orden.precio_total|floatformat:"2g" }}</span>
+                </div>
+                {% else %}
                 <div class="qr-simulado">
                     <span class="qr-simulado-titulo">QR simulado</span>
                     <span class="qr-simulado-total">$ {{ orden.precio_total|floatformat:"2g" }}</span>
                 </div>
+                {% endif %}
                 <p class="cobro-vence">Vence a las {{ orden.fecha_hora_vencimiento|time:"H:i" }}</p>
                 <p class="cobro-esperando">Esperando el pago…</p>
             </div>
