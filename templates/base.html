@@ -150,6 +150,23 @@
             const contenedor = document.getElementById("modal-contenedor");
             if (contenedor) contenedor.innerHTML = "";
         }
+
+        /**
+         * La animación de entrada solo al abrir una ventana.
+         *
+         * Cuando una respuesta reemplaza a una ventana que ya está abierta (un
+         * paso de la operación, o la misma ventana con los desplegables
+         * actualizados), la nueva entra sin animación: si no, la ventana
+         * parpadea, porque arranca invisible y vuelve a aparecer. Se decide
+         * justo antes del reemplazo; al cerrar, cerrarModal vacía el
+         * contenedor, así que la próxima ventana se abre con su animación.
+         */
+        document.body.addEventListener("htmx:beforeSwap", function (evento) {
+            const contenedor = evento.detail.target;
+            if (!contenedor || contenedor.id !== "modal-contenedor") return;
+            const yaAbierta = contenedor.querySelector(".modal-fondo") !== null;
+            contenedor.classList.toggle("modal-reemplazo", yaAbierta);
+        });
     </script>
 
     {% block extra_js %}{% endblock %}
